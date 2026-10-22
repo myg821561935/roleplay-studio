@@ -312,6 +312,13 @@ export function groundTurnLedgerEnvelope(memory, envelope, context = {}) {
     if (!direct && /(?:木匣|铁匣)的盒盖扣上/u.test(quote) && /丹|信|剑|玉牌/u.test(quote)) location=quote.match(/木匣|铁匣/u)[0];
     if (direct) location=direct[1].replace(/\*+/gu,'').split(/[—]/u)[0].trim().replace(/(?:里面|之中|之内|上面|里|内|(?<!正|当)中|上)$/u,'');
     else if (/落了进去/u.test(quote)) location=[...quote.matchAll(/暗屉|抽屉|木匣|铁匣|石柜/gu)].at(-1)?.[0]||'';
+    // A completed surface placement has its own object/count. A later spatial
+    // comparison ("放在台上，两封之间...") must not turn it into a two-item move.
+    // Keep an exact source span, retaining the clause's negations/conditions.
+    if (direct && /柜台|台面|桌面/u.test(location)) {
+      const boundary = quote.search(/[，,；;]/u);
+      if (boundary > direct.index + direct[0].length - 1) quote = quote.slice(0, boundary).replace(/\*+$/u, '').trim();
+    }
     const recipient=movementRecipient({quote,content:assistant,actors:[player,...actorNames],actor});
     if(recipient.ambiguous)continue;
     const receipt=/接过|接住|接下/u.test(quote);
@@ -345,14 +352,23 @@ export function groundTurnLedgerEnvelope(memory, envelope, context = {}) {
     if(!quote || speculative.test(quote.replace(/(?:没有|并未|没)(?:回头|停步)/gu, '')) || !assistant.includes(quote))continue;
     const name=observedActor(projected,assistant,quote), actor=list(projected.simulation?.actors).find(x=>x.name===name);
     if(!actor || name===player)continue;
-    const direction=quote.match(/(?:往|沿)([^，,；：*]{1,16}?)(?:去了|走去|走远)/u);
+    const direction=quote.match(/(?:往|沿着?)([^，,；：*]{1,16}?)(?:去了|走去|走远)/u);
     const located=quote.match(new RegExp(`^(?:${escape(name)}|她|他)(?:此刻|现在|目前|此时)?(?:正在|已经在|位于|在)([^，,；：*]{2,24})`,'u'));
     const stopped=quote.match(new RegExp(`^(?:${escape(name)}|她|他)(?:走|行|跑|退)出[^，,；：*]{1,12}步[，,](?:忽然|随后|然后)?在([^，,；：*]{2,16}?)(?:停住|停下|站定)`,'u'));
     const travel=direction || located || stopped || quote.match(/(?:前往|走向|走到|回到|返回|去了)([^，,；：*]{1,24})/u);
-    let location=travel?.[1]?.replace(/(?:送药|办事|继续|去送|去办|抓药|取药|停了脚|停住|站着|坐下|坐着).*$/u,'').trim() || '';
+    let location=travel?.[1]?.replace(/(?:送药|办事|继续|去送|去办|抓药|取药|整理|停了一下|停了脚|停住|站着|坐下|坐着).*$/u,'').trim() || '';
+    // Bare posture/relative-room descriptions do not establish a new scene.
+    // In particular a hand paused in mid-air is not an actor flying away.
+    if (/^(?:半空|空中|里侧|内侧|外侧|这边|那边)$/u.test(location)) continue;
     // A place relative to another person is a pose within the current scene,
     // not evidence of departure or arrival at a new geographical location.
     if (location && /(?:左肩|右肩|身旁|身边|面前|身后|肩旁)/u.test(location) && !/街|巷|城|镇|门外/u.test(location)) continue;
+    // "走向对齐" can describe an object's orientation. Only plausible place
+    // labels (or already known exact locations) can become actor coordinates;
+    // an unparsed real exit below still records an unknown off-scene location.
+    const knownLocations = [sceneLocation, ...list(memory.simulation?.actors).map(x=>clean(x.location).replace(/[·\s]/gu,''))];
+    if (location && !/街|巷|城|镇|村|山|谷|林|河|湖|桥|岸|岛|港|殿|堂|阁|楼|院|室|房|店|铺|馆|场|营|洞|窟|门|柜台|药柜|柜边|桌边|桌旁|走廊/u.test(location)
+      && !knownLocations.includes(location.replace(/[·\s]/gu,''))) location='';
     const departure=!/(?:不|没|未).{0,4}(?:出门|出去|跨出|迈出|踏出|走出|离去|退场)/u.test(quote) && /出(?:了)?门|侧身出去|走出去|掀帘出去|(?:跨出|迈出|踏出|出了|走出)(?:门槛|门外)|走后|离去|退场|走出(?:药铺|店门|屋门|房门)|离开(?:药铺|店铺|现场)/u.test(quote);
     if(location && location.length<=16) {
       const sceneMatch=sceneLocation && location.length>=2 && (sceneLocation.includes(location.replace(/[·\s]/gu,'')) || location.replace(/[·\s]/gu,'').includes(sceneLocation));

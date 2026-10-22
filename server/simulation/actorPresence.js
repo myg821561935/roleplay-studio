@@ -38,7 +38,12 @@ export function actorScenePresence(memory, name, sceneLocation = currentSceneLoc
     // Local positions extend a known room without changing the shared scene.
     const base = normalize(sceneLocation), spot = normalize(location);
     const bases = [base, ...(!/[·/]/u.test(spot) ? [base.split(/[·/]/u).at(-1)] : [])];
-    const local = localSpot.test(spot) || bases.some(place => spot.startsWith(place) && localSpot.test(spot.slice(place.length)));
+    const sceneLeaf = base.split(/[·/]/u).at(-1);
+    // A short unqualified venue can be refined by its proprietor/room in the
+    // frame. Treat that alias as uncertain, not evidence of physical absence.
+    const venueAlias = !/[·/]/u.test(spot) && /药铺|客栈|茶馆|书房|院子|大厅/u.test(spot)
+      && sceneLeaf.includes(spot) && /^(?:前堂|后堂|里间|外间|内|中|里)?$/u.test(sceneLeaf.slice(sceneLeaf.indexOf(spot) + spot.length));
+    const local = venueAlias || localSpot.test(spot) || bases.some(place => spot.startsWith(place) && localSpot.test(spot.slice(place.length)));
     if (!local) return 'absent';
   }
   return together ? 'present' : 'unknown';

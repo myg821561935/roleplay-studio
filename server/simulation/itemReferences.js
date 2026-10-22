@@ -98,7 +98,11 @@ export function referenceQuantity(quote,name,available,{resolved=false}={}){
   const exact=quote.match(new RegExp(`([一二两三四五六七八九十\\d]+)(?:枚|个|张|封|瓶|颗|把|件|块|份)${escape(name)}`,'u'));
   if(exact)return number(exact[1]);
   if(resolved){
-    const count=quote.match(/([一二两三四五六七八九十\d]+)(?:枚|个|张|封|瓶|颗|把|件|块|份)/u);
+    // Counts in a later description (two people, another tool, two adjacent
+    // letters) do not quantify this named object. Exact named counts above
+    // still take priority; unresolved aliases keep their conservative fallback.
+    const countScope=quote.includes(name)?quote.split(/[，,；;]/u).find(clause=>clause.includes(name)):quote;
+    const count=countScope.match(/([一二两三四五六七八九十\d]+)(?:枚|个|张|封|瓶|颗|把|件|块|份)/u);
     if(count)return number(count[1]);
     if(/(?:那|这)(?:一)?(?:枚|封|个|只)|前者|后者/u.test(quote))return 1;
   }

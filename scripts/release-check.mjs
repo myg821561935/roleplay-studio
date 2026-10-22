@@ -36,6 +36,7 @@ const requiredFiles = [
   'server/simulation/actorReferences.js',
   'server/simulation/actorPresence.js',
   'tests/actorPresence.test.js',
+  'tests/rc3FreshRegression.test.js',
   'server/simulation/commitmentAvailability.js',
   'tests/rc2StateConsistency.test.js',
   'server/simulation/groundedLedger.js',

@@ -54,10 +54,17 @@ export function inspectAgreementReply(content, memory, userMessage) {
   if (!scope.active || /(?:我要求|我要|请你|重新)(?:重新)?(?:协商|议价|谈条件)|我(?:同意|接受).{0,24}(?:新条件|新方案)/u.test(scope.user)) return grounding;
   const terms = scope.records.map(x=>x.terms).join('\n');
   const issues = [...grounding.issues];
+  const projected = projectLedgerReply(memory,scope.user,narrative);
+  const requestedItems=initialItemLedger(memory);
+  const surfaceTargets = requestedItems.filter(item => scope.user.split(/[。！？\n；;]/u).some(clause => clause.includes(item.name)
+    && /(?:请|麻烦).*(?:放回|放到|放在)(?:柜台|台面|桌面)/u.test(clause)));
+  const surfaceRequestCompleted = surfaceTargets.length > 0 && surfaceTargets.every(item => initialItemLedger(projected)
+    .some(after => after.id === item.id && !after.holder && /柜台|台面|桌面/u.test(after.location)));
   const delegatedPhysicalRequest = /实际收存|等.{0,12}收好|(?:请|麻烦)[^。！？]{0,40}(?:收存|收好|保管|放回|放到|放进|取出|交给|递给)/u.test(scope.user);
   for (const sentence of narrative.split(/[。！？\n]/u).map(x=>x.trim()).filter(Boolean)) {
     if(/随时可取回|随时取回/u.test(terms) && /不能取[^。！？]{0,16}另说|不得取回|不许取回/u.test(sentence)) { issues.push({kind:'changed-return-right',evidence:sentence.slice(0,260)});continue; }
-    const ordinaryPickup=/(?:我|她|他).{0,8}(?:拿|取).{0,8}(?:放|搁).{0,8}(?:台|桌).{0,12}你自己(?:收|取|拿)/u.test(sentence);
+    const ordinaryPickup=/(?:我|她|他).{0,8}(?:拿|取).{0,8}(?:放|搁).{0,8}(?:台|桌).{0,12}你自己(?:收|取|拿)/u.test(sentence)
+      || (surfaceRequestCompleted && /要(?:收|取|拿)[，,]你自己(?:收|取|拿)(?:[，,；;」]|$)/u.test(sentence));
     if(!ordinaryPickup && delegatedPhysicalRequest && /你自己(?:把(?!握)|将|放(?!心)|拿(?!主意)|收|取|装)|你来(?:放|装)|你先给我一句|由你(?:把|将|放|装)/u.test(sentence)) { issues.push({kind:'delegated-extra-step',evidence:sentence.slice(0,260)});continue; }
     const markers = [...sentence.matchAll(conditions)].map(x=>x[0]);
     const positiveClauses=sentence.split(/[，,；;]|但是|不过|但/u).filter(clause=>!/(?:不需要|无需|无须|不用|不收|不必|不要求|不增加|不附加|不另收)[^，,；;]{0,14}(?:押金|费用|手续|签字|凭据|封条)/u.test(clause)).join('，');
@@ -83,8 +90,6 @@ export function inspectAgreementReply(content, memory, userMessage) {
       }
     }
   }
-  const projected = projectLedgerReply(memory,scope.user,narrative);
-  const requestedItems=initialItemLedger(memory);
   // "乙的白信不动" is a separate constraint from the requested 青信 handoff.
   // Do not rely on an unrelated prose warning to accidentally repair that move.
   const projectedItems = initialItemLedger(projected);
