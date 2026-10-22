@@ -53,7 +53,11 @@ export function groundedItemHistory(memory = {}, { limit = 24 } = {}) {
     if (!record) receipts.push(record = { item: event.item, actor: event.holder, count: 0 });
     record.count++;
   }
-  return { events: events.slice(-Math.max(1, limit)), receipts, omitted: Math.max(0, events.length - limit) };
+  const handlers = unique(events.map(event => event.item)).map(item => {
+    const actors = unique(events.filter(event => event.item === item).flatMap(event => [event.fromHolder, event.holder]));
+    return { item, actors, count: actors.length };
+  });
+  return { events: events.slice(-Math.max(1, limit)), receipts, handlers, omitted: Math.max(0, events.length - limit) };
 }
 
 
@@ -107,6 +111,7 @@ export function renderTurnGrounding(memory = {}, userMessage = '') {
   const history = groundedItemHistory(memory);
   const events = history.events.filter(x => names.includes(x.item));
   const receipts = history.receipts.filter(x => names.includes(x.item));
+  const handlers = history.handlers.filter(x => names.includes(x.item));
   const examples = requestedActionExamples(memory, user);
   const travelRequested = /(?:^|[，,。：「」\n])(?:请|麻烦)[^。！？]{0,35}(?:出发|离开|去.{0,12}(?:送药|办事|救人))/u.test(user);
   if (!intent.verify && !events.length && !examples.length && !travelRequested) return '';
@@ -119,6 +124,7 @@ export function renderTurnGrounding(memory = {}, userMessage = '') {
     current.length ? `当前物品（同名分批数量相加）：${JSON.stringify(current)}` : '',
     events.length ? `经手与放置顺序：${events.map((x, i) => `${i + 1}. ${x.item}×${x.quantity}：${x.from}→${x.to}${x.container ? `（仍在${x.container}内）` : ''}`).join('；')}` : '',
     receipts.length ? `保留记录中的接收次数：${receipts.map(x => `${x.actor}接到${x.item}${x.count}次`).join('；')}` : '',
+    handlers.length ? `保留记录中的不同经手人（包含最初持有人，同一人重复接收只计一人）：${handlers.map(x => `${x.item}共${x.count}人：${x.actors.join('、')}`).join('；')}。人数与接收次数是不同问题；逐项列出人名时，不要另写一个与名单不一致的总人数。` : '',
     '接收次数只计持有人实际改变：换手姿势、包装、被提及、交出去、重复状态栏都不算再次接收。现在空手不等于此前没拿过；不要把拿过说成只看过、把一次说成两次，或把第一次放置说成又回到。没有记录不证明从未发生；更早经历不明确就不补写精确次数。',
     history.omitted ? `这里只列最近的${history.events.length}条变更，另有${history.omitted}条未展开；次数来自保留的公开变更，不能声称覆盖整个角色生平。` : '',
     examples.length ? `本轮明确动作的执行要点（尚未发生，不是完成证据）：${examples.join(' ')}\n确实办妥时，用上述人物、物品和去向写出一条完整的完成句，放在动作第一次发生的位置，再接其他描写；不能只写成代词、包装或递向，也不能用历史中的其他容器替换本轮指定容器；同一动作写一次即可，不在结尾重复做一遍。未执行就如实说明。` : '',

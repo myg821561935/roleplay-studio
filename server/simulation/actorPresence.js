@@ -1,0 +1,61 @@
+import { describesDeparture } from './commitmentAvailability.js';
+
+const rows = value => Array.isArray(value) ? value : [];
+const text = value => String(value || '').trim();
+const normalize = value => text(value).replace(/\s+/gu, '').toLocaleLowerCase();
+const traveling = value => /^(?:traveling|travelling|in[- ]transit|en[- ]route)$/iu.test(text(value)) || /途中|赶路中/u.test(text(value));
+const knownPlace = value => value && !/^(?:未知|未定|待确认|unknown|unspecified)$/iu.test(value);
+const localSpot = /^(?:的)?(?:柜台|药柜|桌|桌子|门|窗)(?:前|后|旁|边|内侧)?$/u;
+
+// Scene labels can be qualified ("望舒仙市·药铺") or local ("药铺").
+// Compare whole components, not arbitrary substrings such as 东巷 vs 东巷口.
+export function sameSceneLocation(left, right) {
+  const a = normalize(left), b = normalize(right);
+  if (!knownPlace(a) || !knownPlace(b)) return false;
+  return a === b || a.endsWith(`·${b}`) || b.endsWith(`·${a}`)
+    || a.endsWith(`/${b}`) || b.endsWith(`/${a}`);
+}
+
+export function currentSceneLocation(memory = {}) {
+  const location = memory.worldState?.location;
+  return text(typeof location === 'string' ? location : location?.current || location?.name);
+}
+
+// A negative spatial fact overrides a model frame, a speaker label, or a stale
+// current-act entry. Unknown actors remain unknown: mentioning someone is not
+// enough to manufacture a canonical location or move them back into the scene.
+export function actorScenePresence(memory, name, sceneLocation = currentSceneLocation(memory)) {
+  if (normalize(name) === normalize(memory?.worldState?.protagonist?.name)) return 'present';
+  const actor = rows(memory?.simulation?.actors).find(x => normalize(x.name) === normalize(name))
+    || rows(memory?.worldState?.characters).find(x => normalize(x.name) === normalize(name));
+  if (!actor) return 'unknown';
+  const location = text(actor.location), status = text(actor.status);
+  const together = sameSceneLocation(location, sceneLocation);
+  // Travel is relative to the player's scene: companions can travel together.
+  if (traveling(status)) return together ? 'present' : 'absent';
+  if (describesDeparture(status)) return 'absent';
+  if (knownPlace(location) && knownPlace(sceneLocation) && !together) {
+    // Local positions extend a known room without changing the shared scene.
+    const base = normalize(sceneLocation), spot = normalize(location);
+    const bases = [base, ...(!/[·/]/u.test(spot) ? [base.split(/[·/]/u).at(-1)] : [])];
+    const local = localSpot.test(spot) || bases.some(place => spot.startsWith(place) && localSpot.test(spot.slice(place.length)));
+    if (!local) return 'absent';
+  }
+  return together ? 'present' : 'unknown';
+}
+
+// Called after adjudication, both for the decision preview and the committed
+// turn. This only reconciles projections; it never writes actor/world facts.
+export function reconcileMessagePresence(message, memory) {
+  const frame = message?.turnFrame;
+  if (frame?.validation?.status !== 'accepted' || !frame.scene) return;
+  const location = currentSceneLocation(memory) || frame.scene.location;
+  const names = rows(frame.scene.presentActors);
+  frame.scene.presentActors = names.filter(name => actorScenePresence(memory, name, location) !== 'absent');
+  const line = `在场：${frame.scene.presentActors.join('、') || '未明确'}`;
+  for (const panels of [frame.panels, message.roleplayPanels]) {
+    if (typeof panels?.sceneStatus === 'string') {
+      panels.sceneStatus = panels.sceneStatus.replace(/^在场[：:][^\n]*$/gmu, line);
+    }
+  }
+}

@@ -109,3 +109,35 @@ test('an unambiguous item kind answers a question without mandatory repeated ful
  m.worldState.itemLedger.push({id:'other',name:'凝气丹',quantity:1,owner:'沈砚',holder:'陈舟'});
  assert.ok(inspectTurnGrounding('「丹色没变。」',m,user).issues.some(x=>x.kind==='confirmation-unanswered'));
 });
+
+test('confirmation assembly preserves preset text while suspending application plot and length mandates', () => {
+  const preset = '预设独特文风：对白短促；每轮至少写两千字，最后安排新来客推进剧情。';
+  for (const promptExecutionMode of ['agent', 'faithful']) {
+    const input = { characterCard: { name: '陈舟', description: '寡言，答话直接。', sourceSpec: 'chara_card_v3' },
+      promptModules: [{ id: 'style', name: '文风', enabled: true, content: preset, position: 'after-user', role: 'system' }],
+      worldBook: [], messages: [], memory: memory(), userMessage: '只核对青信经手历史。',
+      options: { promptExecutionMode, maxPromptTokens: 32000, agentEnhancements: { plotGuidance: true, actionSuggestions: true } } };
+    const before = structuredClone(input);
+    const assembled = assemblePrompt(input);
+    const prompt = assembled.messages.map(x => x.content).join('\n');
+    assert.ok(prompt.includes(preset));
+    assert.ok(prompt.indexOf('# 本轮确认回答范围') > prompt.indexOf(preset));
+    assert.match(prompt, /本轮不适用通用的最低篇幅/);
+    assert.doesNotMatch(prompt, /正文目标：1200-2000|完成 2-4 个相互承接的场景节拍|正文结尾必须留下用户可行动的局面/);
+    assert.deepEqual(input, before, 'source card, preset and state are unchanged');
+    input.userMessage = '请陈舟把青信递给林青，然后继续推进剧情。';
+    const actionPrompt = assemblePrompt(input).messages.map(x => x.content).join('\n');
+    assert.doesNotMatch(actionPrompt, /# 本轮确认回答范围/);
+    assert.match(actionPrompt, /正文目标：1200-2000/);
+  }
+});
+
+test('history supplies distinct handler totals separately from repeated receipts and surface placement', () => {
+  const m = memory();
+  m.eventLedger.splice(2, 0, event('via-su', '林青', '苏月白'), event('back-to-lin', '苏月白', '林青'));
+  const history = groundedItemHistory(m, { limit: 2 });
+  assert.deepEqual(history.handlers, [{ item: '青信', actors: ['沈砚', '陈舟', '林青', '苏月白'], count: 4 }]);
+  assert.equal(history.receipts.find(x => x.actor === '陈舟').count, 2);
+  assert.match(renderTurnGrounding(m, '核对青信经手历史'), /青信共4人：沈砚、陈舟、林青、苏月白/);
+  assert.equal(history.events.length, 2, 'handler count covers retained effects, not only the rendered event window');
+});

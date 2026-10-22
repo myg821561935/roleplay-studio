@@ -25,3 +25,11 @@ test('director long scenes retain source style and natural stopping points', () 
   assert.match(prompt, /专属文风与格式仍然有效/);
   assert.match(prompt, /应及时收束/);
 });
+
+test('fact checks have no minimum scene beats and stop after answering', () => {
+  const prompt = buildResponseContractPrompt('long', { pausePlot: true });
+  assert.match(prompt, /按问题顺序给出答案/);
+  assert.match(prompt, /原卡的称呼、语气、视角和辅助区块格式/);
+  assert.match(prompt, /requiresPlayerResponse 为 false/);
+  assert.doesNotMatch(prompt, /2000-3200|完成 3-5|正文目标/);
+});

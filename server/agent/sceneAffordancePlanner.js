@@ -1,3 +1,5 @@
+import { actorScenePresence } from '../simulation/actorPresence.js';
+
 export const SCENE_AFFORDANCE_SPEC = 'lra.scene-affordance/v2';
 
 const CAPABILITY_FIELD_PATTERN = /^(?:abilities|ability|skills|skill|techniques|technique|powers|power|talents|talent|spells|spell|功法|技能|能力|神通|术法|天赋)$/iu;
@@ -27,7 +29,8 @@ export function buildSceneAffordanceSnapshot({
     || (typeof worldState.location === 'string' ? text(worldState.location) : '')
     || text(narrativeScene.location);
 
-  const actors = collectActors(memory, { actor, protagonistName, presentActors: frameScene.actors });
+  const actors = collectActors(memory, { actor, protagonistName, presentActors: frameScene.actors })
+    .filter(entry => actorScenePresence(memory, entry.label, resolvedLocation) !== 'absent');
   const structured = collectExplicitProtagonistAffordances(protagonist);
   const ledger = collectOwnedResources(worldState.resourceLedger, protagonistName);
   const nearby = collectNearby(locationState);

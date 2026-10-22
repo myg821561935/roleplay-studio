@@ -1,5 +1,6 @@
 import { renderAgreementGuard } from './agreementGuard.js';
 import { renderTurnGrounding } from './turnGrounding.js';
+import { classifyGroundingRequest } from './turnIntent.js';
 import { resolveProtagonistIdentity, replaceProtagonistPlaceholders, renderProtagonistIdentity } from './protagonistIdentity.js';
 import { buildSceneContinuity, renderSceneContinuity, renderExplicitTurnBoundary } from './sceneContinuity.js';
 import { inspectNarrativeQuality, renderQualityGuidance } from './narrativeQuality.js';
@@ -90,6 +91,8 @@ export function assemblePrompt({
   const faithful = executionMode === 'faithful';
   const preserveSources = faithful || resolvePromptExecutionMode({ promptExecutionMode: 'auto' }, characterCard, safePromptModules) === 'faithful';
   const enhancements = resolveEnhancements(options, executionMode);
+  const turnIntent = classifyGroundingRequest(userMessage);
+  const proactivePlot = enhancements.plotGuidance && !turnIntent.pausePlot;
   const changes = createPromptChangeRecorder(options.inspectPromptChanges === true);
   if (!enhancements.memoryRecall) { memoryContext = null; vectorHits = []; }
   const budgetEntries = preserveSources ? budgetWholeWorldBookEntries : budgetWorldBookEntries;
@@ -424,10 +427,10 @@ export function assemblePrompt({
 
   const coreSystemSections = faithful ? [faithfulControlPrompt(roleplayMode), beforeCharCardsText].filter(Boolean) : [
     defaultPromptLayer,
-    !preserveSources && enhancements.plotGuidance ? narrativeControlPrompt : '',
+    !preserveSources && proactivePlot ? narrativeControlPrompt : '',
     roleplayModePrompt,
-    !preserveSources && enhancements.plotGuidance ? agentProfilePrompt : '',
-    !preserveSources && enhancements.plotGuidance ? authoringLedgerPrompt : '',
+    !preserveSources && proactivePlot ? agentProfilePrompt : '',
+    !preserveSources && proactivePlot ? authoringLedgerPrompt : '',
     beforeCharCardsText
   ].filter(Boolean);
 
@@ -464,7 +467,7 @@ export function assemblePrompt({
 
   const interactionProtocolSections = faithful ? [] : [
     renderSpeakerInstruction({ groupMembers, targetSpeaker, characterCard }),
-    renderRoleplayPresentationContract(),
+    renderRoleplayPresentationContract(turnIntent),
     enhancements.actionSuggestions ? renderRecommendationInstruction({
       characterCard: expandedCharacterCard,
       groupMembers: expandedGroupMembers,
@@ -699,7 +702,7 @@ export function assemblePrompt({
     });
   }
 
-  if (preserveSources && enhancements.plotGuidance) assembledMessages.splice(1, 0, { role: 'system', content: [narrativeControlPrompt, agentProfilePrompt, authoringLedgerPrompt].filter(Boolean).join('\n\n'), _promptKind: 'agent-plot-guidance', _promptOptional: true });
+  if (preserveSources && proactivePlot) assembledMessages.splice(1, 0, { role: 'system', content: [narrativeControlPrompt, agentProfilePrompt, authoringLedgerPrompt].filter(Boolean).join('\n\n'), _promptKind: 'agent-plot-guidance', _promptOptional: true });
   if (!faithful && castIndex.prompt) {
     assembledMessages.push({
       role: 'system',
@@ -709,8 +712,8 @@ export function assemblePrompt({
   }
 
   const responseLengthMode = normalizeResponseLengthMode(options.responseLength);
-  if (!enhancements.plotGuidance) assembledMessages.push({ role: 'system', _promptKind: 'response-contract', content: `篇幅偏好：${responseLengthMode === 'compact' ? '简短回应' : responseLengthMode === 'long' ? '较详细的连续场景' : '适中的对话和叙述'}。按原卡风格自然收束，不为凑字数补写玩家决定。` });
-  if (enhancements.plotGuidance) {
+  if (!enhancements.plotGuidance && !turnIntent.pausePlot) assembledMessages.push({ role: 'system', _promptKind: 'response-contract', content: `篇幅偏好：${responseLengthMode === 'compact' ? '简短回应' : responseLengthMode === 'long' ? '较详细的连续场景' : '适中的对话和叙述'}。按原卡风格自然收束，不为凑字数补写玩家决定。` });
+  if (proactivePlot) {
     assembledMessages.push({
       role: 'system',
       _promptOptional: true,
@@ -723,16 +726,19 @@ export function assemblePrompt({
       content: interactionControl.prompt,
       _promptKind: 'interaction-contract'
     });
+  }
+  if (enhancements.plotGuidance) {
     assembledMessages.push({
       role: 'system',
       content: enhancements.actionSuggestions ? renderNarrativeTurnFrameContract() : renderNarrativeTurnFrameContract().replace('正文和 <recommended_actions> 之后', '正文之后'),
       _promptKind: 'interaction-contract'
     });
-    assembledMessages.push({
+    if (!turnIntent.pausePlot) assembledMessages.push({
       role: 'system',
       content: buildResponseContractPrompt(responseLengthMode, {
         generationType: activationContext.generationType,
-        roleplayMode
+        roleplayMode,
+        pausePlot: turnIntent.pausePlot
       }),
       _promptKind: 'response-contract'
     });
@@ -745,7 +751,7 @@ export function assemblePrompt({
     assembledMessages.push({ role: 'system', content: characterSourcePriority, _promptKind: 'character-anchor' });
   }
 
-  if (enhancements.plotGuidance && psychologicalProgression.prompt) {
+  if (proactivePlot && psychologicalProgression.prompt) {
     assembledMessages.push({
       role: 'system',
       content: psychologicalProgression.prompt,
@@ -792,6 +798,13 @@ export function assemblePrompt({
   }
 
   assembledMessages.push(...afterUserInjections);
+  // Imported post-history injections may ask for a hook/minimum length every
+  // turn. Preserve their text and order, but scope those generic requirements
+  // to the player's current intent at the actual tail sent to the provider.
+  if (turnIntent.pausePlot) assembledMessages.push({
+    role: 'system', _promptKind: 'character-anchor',
+    content: buildResponseContractPrompt(responseLengthMode, { pausePlot: true })
+  });
   if (preserveSources) {
     const exampleText = expandedCharacterCard?.extensions?.local_roleplay_agent?.enrichment?.generatedFields?.includes('exampleDialog')
       ? '' : (expandedCharacterCard?.exampleDialog || []).join('\n');
@@ -1615,6 +1628,7 @@ function renderRecommendationInstruction({
   characterContentMode = '',
   userMessage = ''
 } = {}) {
+  if (classifyGroundingRequest(userMessage).pausePlot) return '# 推荐选项输出规则\n本轮是事实核对。回答后不另造必须回应的剧情节点；已有未决事项可保留为可选建议，没有合适建议时允许省略 <recommended_actions> 或使用空列表。';
   const lines = [
     '# 推荐选项输出规则',
     '标准 DM、对白流、叙事流与导演/共创流的正常回合，必须在回复正文之后给出 3 个行动建议；自由输入由界面单独提供，不要把“自定义”作为第四个伪选项。只有用户明确要求“不要选项”、纯改写/设定任务，或没有任何可用的当前场景事实时才可省略。',
@@ -2016,7 +2030,7 @@ function promptStudioBlockTitle(message = {}, modules = []) {
   return labels[message.kind] || '本地提示词区块';
 }
 
-function renderRoleplayPresentationContract() {
+function renderRoleplayPresentationContract({ pausePlot = false } = {}) {
   return [
     '# 沉浸式呈现契约',
     '无论角色卡来自内置内容还是社区导入，角色卡与当前已启用世界书都是人物、关系、地点、世界规则和秘密边界的最高事实源；用户明确行动次之。摘要、World State、模型推断或预设补充发生冲突时必须服从事实源，不能保留两套互斥版本。',
@@ -2027,6 +2041,8 @@ function renderRoleplayPresentationContract() {
     '用 <NextCharacterPanel> 简短记录下一幕建议登场或退场的角色与原因。这些控制区不会显示在正文中，内容应简洁、可更新。',
     '在正文之前用 <emotion> 标签用单个英文或中文词标注当前发言角色的主要情绪（如 happy、sad、angry、neutral、微笑、愤怒、悲伤），用于驱动角色立绘表情切换。该标签不会显示在正文中。',
     '同一回复只能推进一条连续叙事，不得在后半段重新从同一起点出发、改写另一套人物或地点版本。',
-    '不要输出内部推理过程。正文结尾必须留下用户可行动的局面，再按推荐选项协议给出 3 个互有差异的行动；自由输入由界面单独承接。'
+    pausePlot
+      ? '不要输出内部推理过程。事实核对回答完整后自然结束，不新增剧情节点；可用建议遵循本轮推荐选项规则，自由输入由界面单独承接。'
+      : '不要输出内部推理过程。正文结尾必须留下用户可行动的局面，再按推荐选项协议给出 3 个互有差异的行动；自由输入由界面单独承接。'
   ].join('\n');
 }

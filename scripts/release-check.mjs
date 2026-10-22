@@ -34,6 +34,8 @@ const requiredFiles = [
   'tests/turnGrounding.test.js',
   'server/simulation/itemReferences.js',
   'server/simulation/actorReferences.js',
+  'server/simulation/actorPresence.js',
+  'tests/actorPresence.test.js',
   'server/simulation/commitmentAvailability.js',
   'tests/rc2StateConsistency.test.js',
   'server/simulation/groundedLedger.js',

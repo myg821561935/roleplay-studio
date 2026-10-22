@@ -34,7 +34,7 @@ export function custodyTransferAuthorized(memory,itemId,recipient,user='') {
 
 // Status descriptions may affirm staying ("没有离开") rather than departing.
 export function describesDeparture(value='') {
-  if(/^(?:away|departed|off-?scene)$/iu.test(String(value).trim()))return true;
+  if(/^(?:away|departed|off-?scene|traveling|travelling|in[- ]transit|en[- ]route)$/iu.test(String(value).trim()))return true;
   return String(value).split(/[，,。；;]|但是|不过|但/u).some(clause=>/离场|离开|外出|不在场/u.test(clause)
     && !/(?:没有|并未|尚未|未曾|不会|不要|不再|不|未)(?:已经|立即|再)?(?:离场|离开|外出)/u.test(clause));
 }

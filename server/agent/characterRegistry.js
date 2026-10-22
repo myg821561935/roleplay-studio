@@ -1,4 +1,5 @@
 import { resolveCharacterContentMode } from '../character/characterContentMode.js';
+import { actorScenePresence } from '../simulation/actorPresence.js';
 
 export const CHARACTER_REGISTRY_SPEC = 'lra.character-registry/v1';
 
@@ -172,7 +173,7 @@ export function syncCharacterRegistry(memory, {
     ...explicitEntries,
     ...continuityEntries,
     ...recoveredEntries
-  ]);
+  ]).filter(entry => actorScenePresence(next, entry.name) !== 'absent');
   const currentActMembers = [];
   const shouldRefreshCurrentAct = Boolean(assistantMessage) || recoveredEntries.length > 0;
   if (shouldRefreshCurrentAct) {
@@ -196,7 +197,7 @@ export function syncCharacterRegistry(memory, {
     }
     const speakerName = cleanName(assistantMessage?.speaker);
     const speakerId = speakerName ? byName.get(normalizeName(speakerName)) : '';
-    if (speakerId && !currentActMembers.some((item) => item.characterId === speakerId)) {
+    if (speakerId && actorScenePresence(next, speakerName) !== 'absent' && !currentActMembers.some((item) => item.characterId === speakerId)) {
       const record = records.get(speakerId);
       if (record) currentActMembers.push(toActMember(record, { state: 'on-stage', role: 'speaker' }));
     }

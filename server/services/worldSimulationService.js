@@ -14,6 +14,7 @@ import {
   recordCardRuntimeFeedback
 } from '../agent/cardRuntime.js';
 import { syncCharacterRegistry } from '../agent/characterRegistry.js';
+import { reconcileMessagePresence } from '../simulation/actorPresence.js';
 
 export class WorldSimulationService {
   constructor({ sessionService, resolveCharacterPresets }) {
@@ -44,6 +45,7 @@ export class WorldSimulationService {
   }
 
   refreshCurrentAct(session, assistantMessage) {
+    reconcileMessagePresence(assistantMessage, session.memory);
     session.memory = syncCharacterRegistry(session.memory, {
       ...sessionSeedFromSession(session),
       assistantMessage,
@@ -72,6 +74,7 @@ export class WorldSimulationService {
       const projected = adjudicateActionEnvelope({ memory, envelope: actionEnvelope, evidenceContext: { userMessage, assistantMessage } });
       if (projected.result?.status !== 'rejected') memory = projected.memory;
     }
+    reconcileMessagePresence(assistantMessage, memory);
     return syncCharacterRegistry(memory, {
       ...sessionSeedFromSession(session || {}),
       assistantMessage,
@@ -126,6 +129,7 @@ export class WorldSimulationService {
         detail: String(actionError.detail || actionError.message || '')
       };
     }
+    reconcileMessagePresence(assistantMessage, session.memory);
     const runtimeTurn = recordCardRuntimeFeedback(session.memory, {
       userMessage,
       assistantMessage,

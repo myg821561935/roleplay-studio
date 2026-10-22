@@ -23,7 +23,14 @@ export function normalizeResponseLengthMode(value) {
   return RESPONSE_LENGTH_MODES.includes(mode) ? mode : 'balanced';
 }
 
-export function buildResponseContractPrompt(value, { generationType = 'normal', roleplayMode = 'dm' } = {}) {
+export function buildResponseContractPrompt(value, { generationType = 'normal', roleplayMode = 'dm', pausePlot = false } = {}) {
+  if (pausePlot) return [
+    '# 本轮确认回答范围',
+    '本轮只核对事实：按问题顺序给出答案，或说明人物所知的边界，然后自然结束。保留原卡的称呼、语气、视角和辅助区块格式。',
+    '本轮不适用通用的最低篇幅、推进节拍、可见变化或结尾悬念要求；无需为了满足这些要求新增来客、任务、交接、倒计时或反问催促玩家选择。',
+    '已有事实按记录回答，不能为了润色补造过去的动作、次序、姿势、对白或经过的时间。已存在的危机可以作为背景，不能借确认把它推进到新阶段。',
+    '辅助状态区只反映当前事实。没有未决问题时决策类型用 open-state、requiresPlayerResponse 为 false；没有适当选项时可省略行动建议，原预设要求该区块时保留空区块。'
+  ].join('\n');
   const mode = normalizeResponseLengthMode(value);
   const profile = RESPONSE_LENGTH_PROFILES[mode];
 
