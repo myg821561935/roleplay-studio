@@ -10,12 +10,22 @@ const locationKey = value => text(value).replace(/木匣|铁匣/g,'匣').replace
 
 // Discussion can refer to an item without moving it. Unlike physical custody
 // resolution, answering a question must not require the speaker to hold it.
-export function mentionedItemNames({ items = [], content = '' } = {}) {
+export function mentionedItemNames({ items = [], content = '', question = '' } = {}) {
   const names = new Set(items.filter(item => text(content).includes(item.name)).map(item => item.name));
   for (const [suffix, pattern] of kinds) {
     if (!pattern.test(text(content))) continue;
     const candidates = [...new Set(items.filter(item => item.name.endsWith(suffix)).map(item => item.name))];
     if (candidates.length === 1) names.add(candidates[0]);
+  }
+  // Count-only replies ("三枚都在") answer an identified object only when
+  // that classifier has a unique tracked item kind. Do not infer new assets,
+  // use the requested count to break ties, or treat this as movement evidence.
+  if (question) {
+    const units = item => item.unit || (item.name.endsWith('丹') ? '枚颗' : item.name.endsWith('信') ? '封张' : item.name.endsWith('剑') ? '把' : item.name.endsWith('灯') ? '盏' : item.name.endsWith('玉牌') ? '枚块' : '');
+    for (const match of text(content).matchAll(/(?:^|[，,。！？”」\s*])([一二两三四五六七八九十\d]+)(枚|颗|封|张|把|盏|块)[，,\s*]*(?:都(?:还)?在|全在|一(?:枚|颗|封|张|把|盏|块)不(?:多|少))/gu)) {
+      const candidates = [...new Set(items.filter(item => units(item).includes(match[2])).map(item => item.name))];
+      if (candidates.length === 1 && question.includes(candidates[0])) names.add(candidates[0]);
+    }
   }
   return [...names];
 }
@@ -24,13 +34,16 @@ export function isItemReceipt(quote,name) {
   return new RegExp(`(?:接过|接住|接下)(?:了)?(?:这|那)?(?:一)?(?:枚|封|个|把|张)?${escape(name)}`,'u').test(quote);
 }
 
-export function resolveItemReferences({items=[],quote='',content='',actors=[],player='',actor='',source='user'}={}) {
+export function resolveItemReferences({items=[],quote='',content='',actors=[],player='',actor='',source='user',messageId=''}={}) {
   content=text(content);quote=text(quote);
   const at=content.indexOf(quote);
   const prior=physicalContext(at<0?'':content.slice(0,at)).slice(-500);
+  const knownContainers=[...new Set(items.flatMap(item=>[item.container, ...['木匣','铁匣'].filter(c=>text(item.location).includes(c))]).filter(Boolean))];
+  const wholeContainer=source==='assistant' && knownContainers.find(c=>new RegExp(`(?:把|将)(?:那只|这只|整只|那|这)?${escape(c)}(?:放|移|搬|端|取)|^${escape(c)}被(?:放|移|搬)`, 'u').test(quote));
   const named=items.filter(x=>quote.includes(x.name));
   let candidates=named.length?named:items.filter(x=>kinds.some(([suffix,re])=>x.name.endsWith(suffix)&&re.test(quote)));
   let basis=named.length?'name':candidates.length?'kind':'';
+  if(wholeContainer){candidates=items.filter(x=>x.container===wholeContainer || (!x.container && text(x.location).includes(wholeContainer)));basis='container-move';}
   const containers=[...new Set(items.map(x=>x.container).filter(Boolean))];
   const container=containers.find(c=>quote.includes(c));
   if(!candidates.length && container){candidates=items.filter(x=>x.container===container);basis='container';}
@@ -88,9 +101,11 @@ export function resolveItemReferences({items=[],quote='',content='',actors=[],pl
   else if(/取回|拿回|收回/u.test(quote)) candidates=candidates.filter(x=>x.holder!==player);
   else candidates=candidates.filter(x=>x.holder===player);
   const explicitMultiple=named.length>0 && new Set(named.map(x=>x.name)).size>1;
-  const interchangeable=candidates.length>1 && new Set(candidates.map(x=>JSON.stringify([x.name,x.owner,x.holder,x.location,x.container||'']))).size===1;
-  const ambiguous=candidates.length>1 && !explicitMultiple && !interchangeable;
-  return {matches:ambiguous?[]:candidates.map(x=>x.id),ambiguous,basis,interchangeable};
+  const anyCarriedUnit=source==='user' && /(?:一|1)(?:枚|颗|封|张|把|件|块)/u.test(quote) && candidates.every(x=>x.holder===player && x.location==='随身');
+  const interchangeable=candidates.length>1 && new Set(candidates.map(x=>JSON.stringify([x.name,x.owner,x.holder,x.location,anyCarriedUnit?'':x.container||'']))).size===1;
+  const containerAmbiguous=wholeContainer && new Set(candidates.filter(x=>!messageId || x.evidence?.messageId!==messageId || x.evidence?.quote!==quote).map(x=>JSON.stringify([x.holder,x.location]))).size>1;
+  const ambiguous=!!containerAmbiguous || (candidates.length>1 && !explicitMultiple && !interchangeable && !wholeContainer);
+  return {matches:ambiguous?[]:candidates.map(x=>x.id),ambiguous,basis,interchangeable,wholeContainer:wholeContainer||''};
 }
 
 export function referenceQuantity(quote,name,available,{resolved=false}={}){

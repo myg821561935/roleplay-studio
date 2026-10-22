@@ -18,7 +18,7 @@ export function agreementScope(memory, userMessage) {
   const records = rows(memory?.worldState?.commitments).filter(x => ['committed', 'executed'].includes(x.status));
   const user = text(userMessage);
   const items=initialItemLedger(memory);
-  const itemRequest=items.length>0 && (items.some(x=>user.includes(x.name)) || /那封|这封|那枚|这枚|手里的|手中的/u.test(user)) && /交给|递给|转交|放回|放到|拿在手|不要移动/u.test(user);
+  const itemRequest=items.length>0 && (items.some(x=>user.includes(x.name)) || /那封|这封|那枚|这枚|手里的|手中的/u.test(user)) && /交给|递给|转交|放回|放到|拿在手|不要移动|不动|别动|留在原处/u.test(user);
   return { active: records.length > 0 || extraBoundary.test(user) || itemRequest, records, user };
 }
 export function renderAgreementGuard(memory, userMessage) {
@@ -95,7 +95,7 @@ export function inspectAgreementReply(content, memory, userMessage) {
   const projectedItems = initialItemLedger(projected);
   for (const item of requestedItems) {
     const escapedName = item.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    if (!new RegExp(`${escapedName}(?:仍然|仍|保持)?(?:不动|留在原处)`, 'u').test(scope.user)) continue;
+    if (!new RegExp(`${escapedName}(?:仍然|仍|保持|先|暂时)?(?:不动|别动|不要移动|不要动|留在原处)`, 'u').test(scope.user)) continue;
     const after = projectedItems.find(x => x.id === item.id);
     if (!after || ['owner', 'holder', 'location', 'container', 'quantity'].some(key => (item[key] ?? '') !== (after[key] ?? ''))) {
       issues.push({ kind: 'stationary-item-moved', evidence: `玩家明确要求${item.name}不动，不能在执行另一个物品的交接时把它放下或转交。保留本轮前的持有人、位置和所有权。` });
@@ -147,7 +147,7 @@ export function inspectAgreementReply(content, memory, userMessage) {
     if(targets.length && !declined && targets.some(x=>prose.includes(x.name))) {
       const projected=projectLedgerReply(memory,scope.user,narrative);
       for(const item of targets) {
-        if(!initialItemLedger(projected).some(x=>x.id===item.id&&!x.holder&&/柜台|台面|桌面/u.test(x.location))) {
+        if(!initialItemLedger(projected).some(x=>x.id===item.id&&!x.holder&&/柜台|柜面|台面|桌面/u.test(x.location))) {
           issues.push({kind:'unresolved-return-evidence',evidence:`归还叙述尚不能落实到${item.name}。若确实已经放回，请用独立自然短句明确“${item.holder}把${item.name}放回柜台”，然后延续原卡文风；不要把这句夹在否定或旁人动作的长句中。若未执行，应如实说明，不能声称已经还了。`});
         }
       }

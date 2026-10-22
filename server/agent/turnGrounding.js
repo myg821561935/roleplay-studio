@@ -141,7 +141,7 @@ export function inspectTurnGrounding(content, memory = {}, userMessage = '') {
   if (intent.verify) {
     const items = initialItemLedger(memory);
     const named = unique(items.filter(x => user.includes(x.name)).map(x => x.name));
-    const mentioned = mentionedItemNames({ items, content: narrative.slice(0, 900) });
+    const mentioned = mentionedItemNames({ items, content: narrative.slice(0, 900), question: user });
     const missing = named.filter(name => !mentioned.includes(name));
     if (missing.length) issues.push({ kind: 'confirmation-unanswered', evidence: `正文开头未回应核对对象：${missing.join('、')}。先逐项回答当前问题，再自然收束，不以新剧情替代。` });
   }
