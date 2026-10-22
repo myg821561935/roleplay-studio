@@ -1,3 +1,4 @@
+import { actorDepartureEvents } from '../simulation/actorMovementEvidence.js';
 import { extractActionEnvelope } from '../simulation/actionProtocol.js';
 import { parseRoleplayResponse } from './roleplayResponse.js';
 import { applyGroundedLedgerAction, groundTurnLedgerEnvelope, initialItemLedger } from '../simulation/groundedLedger.js';
@@ -124,14 +125,10 @@ export function inspectAgreementReply(content, memory, userMessage) {
     const held=activeCustodyCommitments(memory).filter(x=>x.counterparty===acting).flatMap(x=>x.items);
     if(recipient.mentioned && held.some(item=>!custodyTransferAuthorized(memory,item.id,recipient.matches[0],scope.user)))issues.push({kind:'unauthorized-custody-delegation',evidence:sentence.slice(0,240)});
     if((!acting || recipient.ambiguous) && /^(?:随后|然后)?(?:她|他|前者|后者)把/u.test(sentence) && /交给|递给|放在|放回|收进/u.test(sentence) && initialItemLedger(memory).some(x=>sentence.includes(x.name)))issues.push({kind:'ambiguous-actor-evidence',evidence:'人物代词不唯一，不能按最近名字猜测动作执行者或接收者：'+sentence.slice(0,180)});
-    // Bind departure to its own clause, not to an earlier actor who merely
-    // waits for a customer to leave ("甲收钱，等人走远才开口").
-    for(const clause of sentence.split(/[，,；;]/u).filter(Boolean)) {
-      if (!/离开|离去|走远|外出|出门|退场|消失在|没入|去了.{0,12}(?:街|市|城|镇)/u.test(clause)) continue;
-      const actor=resolveActingPerson({content:narrative,quote:clause,actors});
-      const obligation=custodians.find(x=>x.counterparty===actor);
-      if(obligation)issues.push({kind:'custodian-departure',evidence:`${actor}仍保管${obligation.items.map(x=>x.name).join('、')}且承诺随时可取，本轮离场会破坏可取回性：${clause.slice(0,180)}。保持在场完成当前交接，不要编造玩家同意或自动委托他人。`});
-    }
+  }
+  for (const {actor,evidence:clause} of actorDepartureEvents({content:continuityProse(narrative),actors})) {
+    const obligation=custodians.find(x=>x.counterparty===actor);
+    if(obligation)issues.push({kind:'custodian-departure',evidence:`${actor}仍保管${obligation.items.map(x=>x.name).join('、')}且承诺随时可取，本轮离场会破坏可取回性：${clause.slice(0,180)}。保持在场完成当前交接，不要编造玩家同意或自动委托他人。`});
   }
   // The same consistency check applies to returning a held item to a surface.
   // A wrapped object can be clear to a reader yet impossible to bind safely to

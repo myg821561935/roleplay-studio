@@ -54,7 +54,7 @@ export function resolveActingPerson({content='',quote='',actors=[]}={}) {
   if(ordered)return resolveActorReference({reference:ordered[1],content,quote,actors:names}).matches[0]||'';
   // Only pronouns and an omitted subject may inherit the preceding actor.
   // A fresh noun subject (for example a passing customer) is not that actor.
-  if(!/^(?:她|他|其|说完(?:她|他)?|随后|然后|接着|于是|却|又|便|把|将|伸手|拿|取|放|收|走|送|递|转身|转过身|端|抬|低头|点|俯|捏|木匣|铁匣|(?:这句是对.{1,20}说的[，,])?脚步|不是.{0,24}而是)/u.test(quote))return '';
+  if(!/^(?:她|他|其|说完(?:她|他)?|随后|然后|接着|于是|却|又|便|把|将|伸手|拿|取|放|收|走|送|递|离开|离去|出门|跨出|迈出|踏出|转身|转过身|端|抬|低头|点|俯|捏|木匣|铁匣|(?:这句是对.{1,20}说的[，,])?脚步|不是.{0,24}而是)/u.test(quote))return '';
   const at=String(content).indexOf(quote), prior=prose(at<0?'':String(content).slice(0,at)).slice(-700);
   const mentioned=namesIn(prior,names);
   const meaningful=prior.split(/[。！？\n]/u).filter(s=>names.some(n=>s.includes(n)) && !names.some(n=>new RegExp(`^\\s*${escape(n)}(?:没讲|没说|没有说话|没有开口)[*\\s]*$`,'u').test(s)));

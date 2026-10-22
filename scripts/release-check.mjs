@@ -38,6 +38,8 @@ const requiredFiles = [
   'tests/actorPresence.test.js',
   'tests/rc3FreshRegression.test.js',
   'server/simulation/itemMovementEvidence.js',
+  'server/simulation/actorMovementEvidence.js',
+  'tests/custodyExecutionEvidence.test.js',
   'tests/itemMovementSequence.test.js',
   'scripts/validation-request-budget.mjs',
   'tests/validationRequestBudget.test.js',

@@ -1,3 +1,4 @@
+import { actorDepartureEvents, hasPersonMovementSubject } from '../simulation/actorMovementEvidence.js';
 import { collectWorldBookCharacterNames } from '../character/characterContentMode.js';
 
 const rows = value => Array.isArray(value) ? value : [];
@@ -21,6 +22,7 @@ export function actorPresenceEvents(content, name, knownActors = [name]) {
       events.push({ actor: name, status: 'departed', evidence: sentence.trim().slice(0, 200), basis: 'sole-remaining-actor' });
     }
     for (const occurrence of sentence.matchAll(new RegExp(escape(name), 'gu'))) {
+      if (!hasPersonMovementSubject(sentence.slice(occurrence.index).split(/[，,；;]/u)[0],name)) continue;
       let tail = sentence.slice(occurrence.index + name.length);
       // Stop at another named subject; do not attribute their movement to this actor.
       const nextActor = knownActors.map(actor => tail.indexOf(actor)).filter(index => index >= 0);
@@ -30,6 +32,7 @@ export function actorPresenceEvents(content, name, knownActors = [name]) {
         if (/还没|尚未|没有|并未|未曾|不曾|想要|正要|即将|身影|背影|目送|看着|看向|望着|看见|望见|听见|朝|对着/.test(tail.slice(0, movement.index))) continue;
         if (/^的(?:方向|身影|地方|背影)/.test(tail.slice(movement.index + movement[0].length))) continue;
         const status = /^(?:返回|回到|折返|重新出现|走回)$/.test(movement[0]) ? 'present' : 'departed';
+        if (status==='departed' && !actorDepartureEvents({content:continuityProse(content),quote:sentence,actors:knownActors}).some(event=>event.actor===name)) continue;
         events.push({ actor: name, status, evidence: sentence.trim().slice(0, 200) });
       }
     }

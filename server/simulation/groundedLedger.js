@@ -3,6 +3,7 @@ import { custodyTransferAuthorized } from './commitmentAvailability.js';
 import { resolveActingPerson, movementRecipient } from './actorReferences.js';
 import { resolveItemReferences, referenceQuantity, isItemReceipt } from './itemReferences.js';
 import { createHash } from 'node:crypto';
+import { actorDepartureEvents, hasPersonMovementSubject } from './actorMovementEvidence.js';
 import { continuityProse } from '../agent/sceneContinuity.js';
 
 const clean = value => String(value || '').trim();
@@ -98,6 +99,29 @@ function evidence(action, context, { physical = false, itemName = '' } = {}) {
   if (physical && (!continuityProse(content).includes(quote) || notExecuted)) fail('LEDGER_EVENT_NOT_EXECUTED');
   return { source, quote, sentence, messageId: message.id || '', userMessageId: context?.userMessage?.id || '' };
 }
+// Completion consumes the same accepted, current-turn receipts as item custody.
+// A model's "finished" claim is not a second, independent source of truth.
+function custodyExecutionReceipts(memory, record, context) {
+  const user=clean(context.userMessage?.content), message=context.assistantMessage;
+  if (!message?.id || !context.userMessage?.id || !user.includes(record.title)
+    || !/现在可以|实际收存|请.{0,24}收好/u.test(user)
+    || /(?:不要|尚未|不能|不可以).{0,12}(?:收存|收好|执行)/u.test(user)) return [];
+  const items=initialItemLedger(memory);
+  const namedInTerms=items.filter(item=>clean(record.terms).includes(item.name));
+  const names=[...new Set((namedInTerms.length?namedInTerms:items.filter(item=>user.includes(item.name))).map(item=>item.name))];
+  if (!names.length) return [];
+  const receipts=items.filter(item=>names.includes(item.name) && item.owner===(record.actor||playerName(memory))
+    && (item.custodian||item.holder)===record.counterparty
+    && item.evidence?.source==='assistant' && item.evidence.messageId===message.id
+    && item.evidence.userMessageId===context.userMessage.id);
+  for (const name of names) {
+    const quantityText=clean(record.terms).includes(name)?clean(record.terms):user;
+    const explicit=quantityText.match(new RegExp(`([一二两三四五六七八九十\\d]+)(?:枚|个|张|封|瓶|颗|把|件|块|份)${escape(name)}`,'u'));
+    const required=explicit?number(explicit[1]):1;
+    if (receipts.filter(item=>item.name===name).reduce((sum,item)=>sum+item.quantity,0)<required) return [];
+  }
+  return receipts;
+}
 function syncViews(state, player) {
   const items = state.itemLedger;
   if (Array.isArray(items)) {
@@ -144,8 +168,10 @@ export function applyGroundedLedgerAction(memory, action, context) {
       } else {
         if (old.status !== 'committed') fail('LEDGER_COMMITMENT_REQUIRED');
         const physical = evidence(action, context, { physical: true });
-        const authorizedCustody = /寄存|暂存|短存/u.test(old.title) && clean(context?.userMessage?.content).includes(old.title) && /现在可以|实际收存|请.{0,24}收好/u.test(clean(context?.userMessage?.content)) && /收进|放进|封存|收存|收好|落了进去|送到|托进|放入|置于|落进|送回|收入|置入|搁在|搁上|盒盖扣上/u.test(physical.quote);
-        if ((!physical.quote.includes(old.title) || !/完成|履行|办妥|交付|封存|收存|归还/u.test(physical.quote)) && !authorizedCustody) fail('LEDGER_EXECUTION_REQUIRED');
+        if (/寄存|暂存|短存/u.test(old.title)) {
+          const receipts=custodyExecutionReceipts(memory,old,context);
+          if (!receipts.some(item=>item.evidence.source===physical.source && item.evidence.quote===physical.quote)) fail('LEDGER_EXECUTION_REQUIRED');
+        } else if (!physical.quote.includes(old.title) || !/完成|履行|办妥|交付|封存|收存|归还/u.test(physical.quote)) fail('LEDGER_EXECUTION_REQUIRED');
         if (physical.source === 'assistant' && (!old.counterparty || (!physical.quote.includes(old.counterparty) && observedActor(memory, clean(context?.assistantMessage?.content),physical.quote)!==old.counterparty))) fail('LEDGER_PLAYER_EXECUTION_REQUIRED');
         // An assistant cannot invent a player's act of performance.
         if (physical.source === 'assistant' && physical.quote.includes(player)) {
@@ -282,7 +308,6 @@ export function groundTurnLedgerEnvelope(memory, envelope, context = {}) {
   const projected = structuredClone(memory);
   for (const action of generated) { try { applyGroundedLedgerAction(projected,action,context); } catch {} }
   const assistant = clean(context.assistantMessage?.content);
-  const npcMoves = [];
   // Removing a quoted container label must not concatenate two noncontiguous
   // spans and then discard the whole physical sentence as nonliteral evidence.
   // Each remaining segment is still an exact substring; quoted claims stay out.
@@ -344,7 +369,7 @@ export function groundTurnLedgerEnvelope(memory, envelope, context = {}) {
       const containedMove=wholeContainer || /(?:装了|装着|盛着)[^，]{0,20}(?:木匣|铁匣)/u.test(quote);
       const action={type:'item.move',itemId:item.id,quantity:wholeContainer?item.quantity:1,actor,holder,location:carried?'随身':location,...(container && (carried || containedMove || (!quote.includes(item.name) && !quote.includes('丹')))?{container}:{}),evidence:{source:'assistant',quote}};
       const count=generated.length;add(action);
-      try { applyGroundedLedgerAction(projected,generated.at(-1),context);npcMoves.push(generated.at(-1));movedNames.add(item.name); }
+      try { applyGroundedLedgerAction(projected,generated.at(-1),context);movedNames.add(item.name); }
       catch { generated.length=count; }
     }
   }
@@ -356,7 +381,7 @@ export function groundTurnLedgerEnvelope(memory, envelope, context = {}) {
     const quote=raw.replace(/^[*\s]+|[*\s]+$/gu,'').trim();
     if(!quote || speculative.test(quote.replace(/(?:没有|并未|没)(?:回头|停步)/gu, '')) || !assistant.includes(quote))continue;
     const name=observedActor(projected,assistant,quote), actor=list(projected.simulation?.actors).find(x=>x.name===name);
-    if(!actor || name===player)continue;
+    if(!actor || name===player || !hasPersonMovementSubject(quote,name))continue;
     const direction=quote.match(/(?:往|沿着?)([^，,；：*]{1,16}?)(?:去了|走去|走远)/u);
     const located=quote.match(new RegExp(`^(?:${escape(name)}|她|他)(?:此刻|现在|目前|此时)?(?:正在|已经在|位于|在)([^，,；：*]{2,24})`,'u'));
     const stopped=quote.match(new RegExp(`^(?:${escape(name)}|她|他)(?:走|行|跑|退)出[^，,；：*]{1,12}步[，,](?:忽然|随后|然后)?在([^，,；：*]{2,16}?)(?:停住|停下|站定)`,'u'));
@@ -374,7 +399,7 @@ export function groundTurnLedgerEnvelope(memory, envelope, context = {}) {
     const knownLocations = [sceneLocation, ...list(memory.simulation?.actors).map(x=>clean(x.location).replace(/[·\s]/gu,''))];
     if (location && !/街|巷|城|镇|村|山|谷|林|河|湖|桥|岸|岛|港|殿|堂|阁|楼|院|室|房|店|铺|馆|场|营|洞|窟|门|柜台|药柜|柜边|桌边|桌旁|走廊/u.test(location)
       && !knownLocations.includes(location.replace(/[·\s]/gu,''))) location='';
-    const departure=!/(?:不|没|未).{0,4}(?:出门|出去|跨出|迈出|踏出|走出|离去|退场)/u.test(quote) && /出(?:了)?门|侧身出去|走出去|掀帘出去|(?:跨出|迈出|踏出|出了|走出)(?:门槛|门外)|走后|离去|退场|走出(?:药铺|店门|屋门|房门)|离开(?:药铺|店铺|现场)/u.test(quote);
+    const departure=actorDepartureEvents({content:prose,quote,actors:[player,...actorNames]}).some(event=>event.actor===name);
     if(location && location.length<=16) {
       const sceneMatch=sceneLocation && location.length>=2 && (sceneLocation.includes(location.replace(/[·\s]/gu,'')) || location.replace(/[·\s]/gu,'').includes(sceneLocation));
       const local=!direction && (sceneMatch || (/柜台|药柜|柜边|门边|门前/u.test(location) && !/街|巷|城|市口/u.test(location)));
@@ -391,13 +416,8 @@ export function groundTurnLedgerEnvelope(memory, envelope, context = {}) {
   }
   for (const record of list(memory.worldState?.commitments).filter(x=>x.status==='committed' && /寄存|暂存|短存/u.test(x.title))) {
     if (!user.includes(record.title)||!/现在可以|实际收存|请.{0,24}收好/u.test(user)) continue;
-    const namedItems=[...new Set(items.filter(x=>user.includes(x.name)).map(x=>x.name))];
-    const finalItems=initialItemLedger(projected);
-    if (!namedItems.length || !namedItems.every(name=>npcMoves.some(m=>finalItems.some(x=>x.id===m.itemId&&x.name===name&&x.holder===record.counterparty)))) continue;
-    // Use the actual receipt as execution evidence, not a later relocation of
-    // its box whose verbs may not themselves establish accepting the deposit.
-    const last=npcMoves.findLast(m=>m.holder===record.counterparty && /收进|放进|封存|收存|收好|落了进去|送到|托进|放入|置于|落进|送回|收入|置入|搁在|搁上|盒盖扣上/u.test(m.evidence.quote));
-    if (last) add({type:'commitment.update',commitmentId:record.id,status:'executed',evidence:last.evidence});
+    const receipt=custodyExecutionReceipts(projected,record,context).at(-1);
+    if (receipt) add({type:'commitment.update',commitmentId:record.id,status:'executed',evidence:{source:receipt.evidence.source,quote:receipt.evidence.quote}});
   }
   const handledItems = new Set(generated.filter(x=>x.type.startsWith('item.')).map(x=>x.itemId));
   const handledPromises = new Set(generated.filter(x=>x.type==='commitment.update').map(x=>x.commitmentId));

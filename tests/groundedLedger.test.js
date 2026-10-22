@@ -36,7 +36,7 @@ test('promise and performance are separate, immutable and replayable stages',()=
  const a=apply(p,[commit],commit.evidence.quote).memory;
  assert.equal(apply(a,[{...execute,evidence:proof('assistant','苏月白准备完成寄存封存')}],'','苏月白准备完成寄存封存').result.accepted.length,0);
  assert.equal(apply(a,[{...execute,terms:'立刻赠送'}],'',execute.evidence.quote).result.rejected[0].code,'LEDGER_TERMS_IMMUTABLE');
- assert.equal(apply(a,[execute],'',execute.evidence.quote).memory.worldState.commitments[0].status,'executed');
+ assert.equal(apply(a,[execute],'',execute.evidence.quote).result.rejected[0].code,'LEDGER_EXECUTION_REQUIRED','a bare completion claim has no accepted item receipt');
 });
 test('rejection does not become consent later without a new proposal',()=>{
  const p=apply(memory(),[proposal],'',proposal.evidence.quote).memory;
