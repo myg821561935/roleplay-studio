@@ -7,6 +7,30 @@ import { adjudicateActionEnvelope, replayActionHistory } from '../server/simulat
 import { WorldSimulationService } from '../server/services/worldSimulationService.js';
 import { ACTION_PROTOCOL_SPEC } from '../server/simulation/actionProtocol.js';
 
+test('confirmation keeps the settled clock and due events stable, ignores model clock advance and replays unchanged', () => {
+  const service = new WorldSimulationService({ sessionService: {} });
+  const session = { id: 'verify-clock', config: {}, messages: [], memory: ensureSimulationMemory({
+    worldState: { protagonist: { name: '沈砚', inventory: ['青信'] }, timeline: [{ id: 'fire', title: '火情', dueDay: 1, dueAt: '08:05', status: 'active' }] },
+    simulation: { clock: { day: 1, minuteOfDay: 480 }, actors: [] }
+  }) };
+  session.memory.simulationBaseline = structuredClone(session.memory.simulation);
+  session.memory.worldStateBaseline = structuredClone(session.memory.worldState);
+  const revision = session.memory.simulation.revision;
+  const userMessage = { id: 'verify', content: '先确认青信是否仍在我身上。' };
+  service.prepareInteraction({ session, userMessage });
+  assert.equal(session.memory.simulation.clock.minuteOfDay, 480);
+  const assistantMessage = { id: 'answer', role: 'assistant', content: '青信仍在沈砚身上。' };
+  service.applyTurn({ session, userMessage, assistantMessage, actionEnvelope: { spec: ACTION_PROTOCOL_SPEC, actions: [{ type: 'clock.advance', minutes: 10 }] } });
+  assert.equal(assistantMessage.chronicle.minutes, 0);
+  assert.equal(session.memory.simulation.clock.minuteOfDay, 480);
+  assert.equal(session.memory.simulation.revision, revision);
+  assert.equal(session.memory.worldState.timeline[0].status, 'active');
+  assert.equal(assistantMessage.adjudication, undefined);
+  const replay = replayActionHistory({ memory: session.memory, messages: [assistantMessage] });
+  assert.equal(replay.memory.simulation.clock.minuteOfDay, 480);
+  assert.equal(inferTurnDuration({ content: '我等半小时再确认青信。' }).minutes, 30);
+});
+
 test('chronicle classifies user actions into bounded, explainable time costs', () => {
   assert.deepEqual(inferTurnDuration({ content: '我沿着血迹调查整栋楼。' }), {
     minutes: 30,

@@ -1,4 +1,5 @@
 import { renderAgreementGuard } from './agreementGuard.js';
+import { renderTurnGrounding } from './turnGrounding.js';
 import { resolveProtagonistIdentity, replaceProtagonistPlaceholders, renderProtagonistIdentity } from './protagonistIdentity.js';
 import { buildSceneContinuity, renderSceneContinuity, renderExplicitTurnBoundary } from './sceneContinuity.js';
 import { inspectNarrativeQuality, renderQualityGuidance } from './narrativeQuality.js';
@@ -781,6 +782,7 @@ export function assemblePrompt({
       renderNarrationPerspective(narrationPerspective, promptUserName),
       renderExplicitTurnBoundary(userMessage),
       renderSourceExecutionPriority(),
+      renderTurnGrounding(memory, userMessage),
       '历史回复只提供已发生的事实，不是必须模仿的文风范本。正文人称、视角和格式遵循当前原卡与已启用预设；即使旧回复写错，也从本轮纠正，不重置剧情。',
       '从玩家本轮动作的反馈开始，已完成的观察和询问要得到回应；不要重新等待玩家做已经声明的事。对方不知道或不愿回答时，用符合其性格与所知的反应呈现。',
       '避免再次复述上一轮的环境开场、相同神态和比喻；优先写出这次行动引起的具体变化。不要为求新奇杜撰与设定冲突的秘密。',

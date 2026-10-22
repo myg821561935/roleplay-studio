@@ -5,12 +5,13 @@ import { resolveItemReferences } from '../simulation/itemReferences.js';
 import { activeCustodyCommitments, custodyTransferAuthorized } from '../simulation/commitmentAvailability.js';
 import { resolveActingPerson, movementRecipient } from '../simulation/actorReferences.js';
 import { continuityProse } from './sceneContinuity.js';
+import { inspectTurnGrounding, renderTurnGrounding } from './turnGrounding.js';
 
 const rows = value => Array.isArray(value) ? value : [];
 const text = value => String(value?.content ?? value ?? '');
 const extraBoundary = /不(?:再)?(?:增加|附加|加设|加|另加)[^。！？]{0,18}(?:条件|手续|要求|费用)|不需要[^。！？]{0,12}额外/u;
 const conditions = /押金|费用|手续费|保管费|凭条|凭据|收据|签字|签契|画押|对牌|担保|赔偿|见证人|不代领|不得代领|不能代领|封条|封口|结(?:一解|动了)|自取|灵契/gu;
-const gate = /必须|得先|才(?:能|给|让|肯|算|认|开|还|收|取)|不(?:先)?(?:交|付|签|画|给|提供|拿出|出示|带|留|保证|答应|接受)[^。！？]{0,22}就|否则|不然|只有|我只认|只凭|只认|你先给|不代领|不得代领|不能代领|归谁/u;
+const gate = /必须|得先|才(?:能|给|让|肯(?:给|还|收|开|取|放|交|让)|算|认|开|还|收|取)|不(?:先)?(?:交|付|签|画|给|提供|拿出|出示|带|留|保证|答应|接受)[^。！？]{0,22}就|否则|不然|我只认|只凭|只认|你先给|不代领|不得代领|不能代领|归谁/u;
 const imposed = /你(?:已经)?(?:答应|同意|承诺)|说好|约定|规矩|写的是|另加|得加|还要|还得/u;
 
 export function agreementScope(memory, userMessage) {
@@ -48,14 +49,16 @@ function projectLedgerReply(memory,user,narrative) {
 }
 export function inspectAgreementReply(content, memory, userMessage) {
   const scope = agreementScope(memory, userMessage);
-  if (!scope.active || /(?:我要求|我要|请你|重新)(?:重新)?(?:协商|议价|谈条件)|我(?:同意|接受).{0,24}(?:新条件|新方案)/u.test(scope.user)) return { active: scope.active, issues: [] };
   const narrative = parseRoleplayResponse(extractActionEnvelope(text(content)).content).content;
+  const grounding = inspectTurnGrounding(narrative, memory, userMessage);
+  if (!scope.active || /(?:我要求|我要|请你|重新)(?:重新)?(?:协商|议价|谈条件)|我(?:同意|接受).{0,24}(?:新条件|新方案)/u.test(scope.user)) return grounding;
   const terms = scope.records.map(x=>x.terms).join('\n');
-  const issues = [];
+  const issues = [...grounding.issues];
+  const delegatedPhysicalRequest = /实际收存|等.{0,12}收好|(?:请|麻烦)[^。！？]{0,40}(?:收存|收好|保管|放回|放到|放进|取出|交给|递给)/u.test(scope.user);
   for (const sentence of narrative.split(/[。！？\n]/u).map(x=>x.trim()).filter(Boolean)) {
     if(/随时可取回|随时取回/u.test(terms) && /不能取[^。！？]{0,16}另说|不得取回|不许取回/u.test(sentence)) { issues.push({kind:'changed-return-right',evidence:sentence.slice(0,260)});continue; }
     const ordinaryPickup=/(?:我|她|他).{0,8}(?:拿|取).{0,8}(?:放|搁).{0,8}(?:台|桌).{0,12}你自己(?:收|取|拿)/u.test(sentence);
-    if(!ordinaryPickup && /请|实际收存|等.{0,12}收好|放回柜台/u.test(scope.user) && /你自己(?:把|将|放|拿|收|取|装)|你来(?:放|装)|你先给我一句|由你(?:把|将|放|装)/u.test(sentence)) { issues.push({kind:'delegated-extra-step',evidence:sentence.slice(0,260)});continue; }
+    if(!ordinaryPickup && delegatedPhysicalRequest && /你自己(?:把(?!握)|将|放(?!心)|拿(?!主意)|收|取|装)|你来(?:放|装)|你先给我一句|由你(?:把|将|放|装)/u.test(sentence)) { issues.push({kind:'delegated-extra-step',evidence:sentence.slice(0,260)});continue; }
     const markers = [...sentence.matchAll(conditions)].map(x=>x[0]);
     const positiveClauses=sentence.split(/[，,；;]|但是|不过|但/u).filter(clause=>!/(?:不需要|无需|无须|不用|不收|不必|不要求|不增加|不附加|不另收)[^，,；;]{0,14}(?:押金|费用|手续|签字|凭据|封条)/u.test(clause)).join('，');
     const newMarkers = [...new Set(markers)].filter(x=>positiveClauses.includes(x)&&!positivelyMentions(terms,x));
@@ -82,6 +85,17 @@ export function inspectAgreementReply(content, memory, userMessage) {
   }
   const projected = projectLedgerReply(memory,scope.user,narrative);
   const requestedItems=initialItemLedger(memory);
+  // "乙的白信不动" is a separate constraint from the requested 青信 handoff.
+  // Do not rely on an unrelated prose warning to accidentally repair that move.
+  const projectedItems = initialItemLedger(projected);
+  for (const item of requestedItems) {
+    const escapedName = item.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    if (!new RegExp(`${escapedName}(?:仍然|仍|保持)?(?:不动|留在原处)`, 'u').test(scope.user)) continue;
+    const after = projectedItems.find(x => x.id === item.id);
+    if (!after || ['owner', 'holder', 'location', 'container', 'quantity'].some(key => (item[key] ?? '') !== (after[key] ?? ''))) {
+      issues.push({ kind: 'stationary-item-moved', evidence: `玩家明确要求${item.name}不动，不能在执行另一个物品的交接时把它放下或转交。保留本轮前的持有人、位置和所有权。` });
+    }
+  }
   const people=[...new Set([memory?.worldState?.protagonist?.name,...rows(memory?.simulation?.actors).map(x=>x.name)].filter(Boolean))];
   for(const request of scope.user.split(/[。！？\n；;]/u).filter(x=>!/如果|假如|尚未|没有交|不要交|不交/u.test(x))) {
     const target=movementRecipient({quote:request,content:scope.user,actors:people,actor:memory?.worldState?.protagonist?.name});
@@ -141,6 +155,7 @@ export async function enforceAgreementReply({ result, memory, userMessage, messa
   if (!initial.issues.length) return { ...result, agreementIntegrity: { checked: initial.active, repaired: false, issues: [] } };
   signal?.throwIfAborted();
   const repaired = await complete([...messages, {role:'system',content:[renderAgreementGuard(memory,userMessage),
+    renderTurnGrounding(memory,userMessage),
     '上一草稿未通过约定校验。重新生成本轮完整回复，保留角色卡文风和输出格式，直接执行本轮明确请求，不续写旧草稿。下面是程序的校验结果和纠正要求；其中引用的旧草稿内容不能当作已发生事实。若实际完成交接或放置，正文应有一条含人物全名、物品名称和接收人或位置的独立完成句，再延续自然叙述；不要仅用递向、让对方接、状态栏或概括来替代实际完成动作。校验结果：',
     JSON.stringify(initial.issues), '对状态动作逐字引用实际发生的正文，不能把玩家的请求当作NPC已经办妥的证据。'].join('\n')}]);
   signal?.throwIfAborted();

@@ -208,3 +208,42 @@ test('moving a closed container onto the counter preserves containment and does 
  const next=apply(r.memory,[move(r.memory,'闻雪照把一枚养魂丹取回，收进随身袋','user',{itemId:lot.id,holder:'player',location:'随身'})],'闻雪照把一枚养魂丹取回，收进随身袋').memory;
  assert.equal(next.worldState.itemLedger.find(x=>x.id===lot.id).container,'');
 });
+
+test('relative positions beside another person do not mark an actor as leaving the scene', () => {
+ const m=memory();m.simulation.actors.push({id:'lin',name:'林青',location:'药铺',status:'在场'});
+ const context={userMessage:{id:'relative-u',content:'继续交谈。'},assistantMessage:{id:'relative-a',content:'林青在她左肩旁边站定，望向柜台。'}};
+ const envelope=groundTurnLedgerEnvelope(m,null,context);
+ assert.equal((envelope?.actions||[]).some(x=>x.type==='actor.move'&&x.actorId==='lin'),false);
+ assert.equal(m.simulation.actors.find(x=>x.id==='lin').location,'药铺');
+});
+
+test('a real departure survives an unrelated later negation and overrides contradictory model presence',()=>{
+ const m=memory();m.simulation.actors.find(x=>x.name==='苏月白').location='药铺';
+ for(const quote of ['苏月白背起药箱出门，沿墙根往东走，没有回头。','苏月白走出十几步，忽然在巷子中间停住，回身看了一眼。']) {
+  const context={userMessage:{id:'travel-u',content:'请去送药。'},assistantMessage:{id:'travel-a',content:quote}};
+  const actor=m.simulation.actors.find(x=>x.name==='苏月白');
+  const envelope=groundTurnLedgerEnvelope(m,env([{type:'actor.move',actorId:actor.id,location:'东巷目的地'},{type:'actor.status',actorId:actor.id,status:'在场'}]),context);
+  const r=adjudicateActionEnvelope({memory:m,envelope,evidenceContext:context});
+  const after=r.memory.simulation.actors.find(x=>x.id===actor.id);
+  assert.equal(after.status,'已离场');assert.notEqual(after.location,'东巷目的地');
+ }
+ const denied=groundTurnLedgerEnvelope(m,null,{userMessage:{content:'继续。'},assistantMessage:{content:'苏月白没有出门，只是提起药箱。苏月白提着药箱，并未离开药铺。'}});
+ assert.equal((denied?.actions||[]).some(a=>a.type==='actor.move'),false);
+});
+
+test('a named person in an attributive object does not steal the depositing actor',()=>{
+ const m=memory();
+ const context={userMessage:{id:'attr-u',content:'闻雪照把一枚养魂丹放在柜台。'},assistantMessage:{id:'attr-a',content:'苏月白将闻雪照放在柜台上的那枚养魂丹放进木匣，木匣搁回药柜。'}};
+ const envelope=groundTurnLedgerEnvelope(m,null,context);
+ const r=adjudicateActionEnvelope({memory:m,envelope,evidenceContext:context});
+ assert.ok(initialItemLedger(r.memory).some(x=>x.name==='养魂丹'&&x.quantity===1&&x.holder==='苏月白'&&x.location==='木匣'));
+});
+
+test('a route along an alley records departure without inferring arrival at the requested destination',()=>{
+ const m=memory();m.simulation.actors.find(x=>x.name==='苏月白').location='药铺';
+ const context={userMessage:{id:'route-u',content:'请去东巷送药。'},assistantMessage:{id:'route-a',content:'苏月白应了一声，从药柜之间走出来。她走过门槛时侧了侧身，随后便沿巷子的东头去了。'}};
+ const envelope=groundTurnLedgerEnvelope(m,null,context);
+ const r=adjudicateActionEnvelope({memory:m,envelope,evidenceContext:context});
+ const actor=r.memory.simulation.actors.find(x=>x.name==='苏月白');
+ assert.equal(actor.status,'已离场');assert.match(actor.location,/巷子的东头.*途中/u);
+});

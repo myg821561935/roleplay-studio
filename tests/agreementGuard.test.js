@@ -127,3 +127,29 @@ test('placement checks isolate the requested item from a separate unchanged item
  assert.ok(inspectAgreementReply('陈舟俯身。灰信落到杉木上。苏月白仍拿朱信。',m,user).issues.some(x=>x.kind==='unresolved-return-evidence'));
  assert.equal(inspectAgreementReply('陈舟把灰信放回柜台。苏月白仍拿朱信。',m,user).issues.length,0);
 });
+
+test('an invitation-response request does not turn returning a messenger fee into a delegated player step',()=>{
+ const m=custodyMemory();
+ const user='门口有人请乙去东巷送药。我还没有结束保管，请她自行回应邀请并照顾已经答应的事，不要代替我授权别人接手。';
+ assert.deepEqual(inspectAgreementReply('乙对跑腿的人说：「跑腿费你自己收着，我不要。」乙留下继续保管灰信。',m,user).issues,[]);
+ assert.ok(inspectAgreementReply('「你自己把灰信放进去，我只管挪匣子。」',m,'请把灰信实际收存。').issues.some(x=>x.kind==='delegated-extra-step'));
+});
+
+test('descriptive only and an optional decision do not add a contractual gate',()=>{
+ const m=custodyMemory();
+ for(const reply of ['这匣里只有我垫的这层纸，你的封口原样在丹上，我一指头都没碰。','她看了一眼封口，没有蜡，只有一道折边，像用指甲掐到尽头才肯停。','「要不要再看，你自己拿主意。」','「你自己放心。」'])assert.deepEqual(inspectAgreementReply(reply,m,'请把灰信放回柜台。').issues,[],reply);
+ for(const reply of ['「只有签字才能取回。」','「封口完好才肯还给你。」','「必须付押金才能取回。」','「你自己把灰信放进去，我只管挪匣子。」'])assert.ok(inspectAgreementReply(reply,m,'请把灰信放回柜台。').issues.length,reply);
+});
+
+test('a descriptive seal inspection is allowed but moving the other explicitly stationary letter is not',()=>{
+ const m={worldState:{protagonist:{name:'甲'},itemLedger:[{id:'blue',name:'青信',quantity:1,owner:'甲',holder:'乙',location:'随身'},{id:'white',name:'白信',quantity:1,owner:'甲',holder:'甲',location:'随身'}]},simulation:{actors:[{id:'yi',name:'乙'},{id:'bing',name:'丙'}]}};
+ const user='甲把白信交给丙，请她拿在手中。乙的青信不动。';
+ assert.ok(inspectAgreementReply('丙接过白信，拿在手中。乙把青信放回柜台。',m,user).issues.some(x=>x.kind==='stationary-item-moved'));
+ assert.deepEqual(inspectAgreementReply('丙接过白信，拿在手中。她看了一眼封口，只有一道压紧的纸边。乙仍拿着青信。',m,user).issues,[]);
+});
+
+test('an NPC storing the item placed by the player can fulfill custody without attributing performance to the player',()=>{
+ const m={worldState:{protagonist:{name:'甲',inventory:['三枚养魂丹']},commitments:[{id:'p',title:'暂存',terms:'免费保管一枚养魂丹，随时可取回',status:'committed',counterparty:'乙',history:[]}]},simulation:{actors:[{id:'yi',name:'乙'}]}};
+ const u='甲把一枚养魂丹放在柜台。暂存现在可以实际收存，请乙把养魂丹放进木匣。';
+ assert.deepEqual(inspectAgreementReply('乙将甲放在柜台上的那枚养魂丹放进木匣，木匣搁回药柜。',m,u).issues,[]);
+});

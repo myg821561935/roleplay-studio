@@ -42,7 +42,9 @@ export function resolveActingPerson({content='',quote='',actors=[]}={}) {
   if(handoff)return handoff.sender;
   const firstClause=quote.split(/[，,；;]/u)[0];
   const sender=names.find(name=>firstClause.startsWith(name+'把') || firstClause.startsWith(name+'将'));
-  if(sender && movementRecipient({quote:firstClause,content,actors:names,actor:sender}).matches.length===1)return sender;
+  // 把/将 already marks the grammatical subject. Another name inside an
+  // attributive object (甲将乙放在柜台上的丹放进匣子) is not a second actor.
+  if(sender)return sender;
   const explicit=names.filter(name=>new RegExp(`(?:^|[，,；：*\\s])${escape(name)}(?:把|将|从|伸手|拿|取|放|收|走|送|递|离|转|退|点|说|端|擦)`, 'u').test(quote));
   if(explicit.length===1)return explicit[0];
   if(explicit.length>1)return '';

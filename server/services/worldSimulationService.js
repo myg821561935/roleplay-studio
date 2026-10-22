@@ -104,10 +104,12 @@ export class WorldSimulationService {
         acceptedModelActions: modelEnvelope?.actions || []
       });
       const commitMemory = restoreChronicleBaseline(session.memory, chronicle.memoryBefore);
-      const adjudicated = adjudicateActionEnvelope({ memory: commitMemory, envelope: combinedEnvelope, evidenceContext: { userMessage, assistantMessage } });
-      session.memory = adjudicated.memory;
-      adjudication = orderChronicleEffects(adjudicated.result, chronicle.envelope);
-      assistantMessage.actionEnvelope = combinedEnvelope;
+      if (combinedEnvelope.actions.length) {
+        const adjudicated = adjudicateActionEnvelope({ memory: commitMemory, envelope: combinedEnvelope, evidenceContext: { userMessage, assistantMessage } });
+        session.memory = adjudicated.memory;
+        adjudication = orderChronicleEffects(adjudicated.result, chronicle.envelope);
+        assistantMessage.actionEnvelope = combinedEnvelope;
+      }
       assistantMessage.chronicle = structuredClone(chronicle.metadata);
     } else if (modelEnvelope) {
       const adjudicated = adjudicateActionEnvelope({ memory: session.memory, envelope: modelEnvelope, evidenceContext: { userMessage, assistantMessage } });
@@ -175,9 +177,13 @@ export class WorldSimulationService {
     const plan = buildTurnChroniclePlan({ memory: session.memory, userMessage, generationType });
     if (!plan) return null;
     const memoryBefore = structuredClone(session.memory);
-    const adjudicated = adjudicateActionEnvelope({ memory: session.memory, envelope: plan.envelope });
-    if (adjudicated.result.status === 'rejected') return null;
-    session.memory = adjudicated.memory;
+    // A verification turn still owns the clock, including filtering model clock
+    // actions at commit, but must not manufacture an empty rejected action.
+    if (plan.envelope.actions.length) {
+      const adjudicated = adjudicateActionEnvelope({ memory: session.memory, envelope: plan.envelope });
+      if (adjudicated.result.status === 'rejected') return null;
+      session.memory = adjudicated.memory;
+    }
     const chronicle = { ...plan, memoryBefore };
     this.preparedChronicles.set(session, chronicle);
     return chronicle;

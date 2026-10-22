@@ -147,7 +147,10 @@ export function applyGroundedLedgerAction(memory, action, context) {
         if ((!physical.quote.includes(old.title) || !/完成|履行|办妥|交付|封存|收存|归还/u.test(physical.quote)) && !authorizedCustody) fail('LEDGER_EXECUTION_REQUIRED');
         if (physical.source === 'assistant' && (!old.counterparty || (!physical.quote.includes(old.counterparty) && observedActor(memory, clean(context?.assistantMessage?.content),physical.quote)!==old.counterparty))) fail('LEDGER_PLAYER_EXECUTION_REQUIRED');
         // An assistant cannot invent a player's act of performance.
-        if (physical.source === 'assistant' && physical.quote.includes(player)) fail('LEDGER_PLAYER_EXECUTION_REQUIRED');
+        if (physical.source === 'assistant' && physical.quote.includes(player)) {
+          const executor = observedActor(memory, clean(context?.assistantMessage?.content), physical.quote);
+          if (!executor || executor === player) fail('LEDGER_PLAYER_EXECUTION_REQUIRED');
+        }
       }
       old.status = action.status; old.history.push({ status: action.status, ...proof });
     }
@@ -209,7 +212,7 @@ export function applyGroundedLedgerAction(memory, action, context) {
   }
   syncViews(state, player);
   const changes = ['commitments', 'itemLedger', 'protagonist', 'resourceLedger', 'obligations'].filter(key => JSON.stringify(state[key]) !== JSON.stringify(memory?.worldState?.[key]));
-  const effects = changes.map(key => ({ actionId: action.id, type: action.type, path: `worldState.${key}`, before: structuredClone(memory?.worldState?.[key]), after: structuredClone(state[key]), visibility: action.visibility, reason: action.reason }));
+  const effects = changes.map(key => ({ actionId: action.id, type: action.type, path: `worldState.${key}`, before: key === 'itemLedger' ? initialItemLedger(memory) : structuredClone(memory?.worldState?.[key]), after: structuredClone(state[key]), visibility: action.visibility, reason: action.reason }));
   memory.worldState = state;
   return effects;
 }
@@ -297,7 +300,14 @@ export function groundTurnLedgerEnvelope(memory, envelope, context = {}) {
     const placements=[...quote.matchAll(/放在|放到|放回|放进|塞进|收进|收回|落在|送到|托进|放入|置于|落进|送回|收入|置入|搁在|搁上/gu)];
     if(anchor>=0 && placements[0]?.index<anchor && placements.some(m=>m.index>anchor))quote=quote.slice(anchor);
     let location='';
-    const direct=quote.match(/(?:放在|放到|放回|放进|塞进|收进|收回|落在|送到|托进|放入|置于|落进|送回|收入|置入|搁在|搁上)(?:了)?([^，,；：]{1,24})/u);
+    // In 甲将乙放在柜台上的丹放进匣子, 柜台 is an attributive source,
+    // not the destination. Keep the original quote intact as evidence.
+    const objectNames = [...new Set(initialItemLedger(projected).filter(x => quote.includes(x.name)).map(x => x.name))];
+    const objectAt = objectNames.length === 1 ? quote.indexOf(objectNames[0]) : -1;
+    const relativeObject = objectAt >= 0 && new RegExp(`^${escape(actor)}(?:把|将)`, 'u').test(quote)
+      && /的(?:那|这)?(?:一)?(?:枚|封|把|个)?$/u.test(quote.slice(0, objectAt));
+    const directText = relativeObject ? quote.slice(objectAt + objectNames[0].length) : quote;
+    const direct=directText.match(/(?:放在|放到|放回|放进|塞进|收进|收回|落在|送到|托进|放入|置于|落进|送回|收入|置入|搁在|搁上)(?:了)?([^，,；：]{1,24})/u);
     if (!direct && /(?:走回|移到)(柜台正中|柜台|台面)[^。]{0,16}放下/u.test(quote)) location=quote.match(/(?:走回|移到)(柜台正中|柜台|台面)/u)[1];
     if (!direct && /(?:木匣|铁匣)的盒盖扣上/u.test(quote) && /丹|信|剑|玉牌/u.test(quote)) location=quote.match(/木匣|铁匣/u)[0];
     if (direct) location=direct[1].replace(/\*+/gu,'').split(/[—]/u)[0].trim().replace(/(?:里面|之中|之内|上面|里|内|(?<!正|当)中|上)$/u,'');
@@ -332,13 +342,17 @@ export function groundTurnLedgerEnvelope(memory, envelope, context = {}) {
   const sceneLocation=clean(typeof memory.worldState?.location==='string'?memory.worldState.location:memory.worldState?.location?.current).replace(/[·\s]/gu,'');
   for(const raw of prose.split(/[。！？\n]/u)) {
     const quote=raw.replace(/^[*\s]+|[*\s]+$/gu,'').trim();
-    if(!quote || speculative.test(quote) || !assistant.includes(quote))continue;
+    if(!quote || speculative.test(quote.replace(/(?:没有|并未|没)(?:回头|停步)/gu, '')) || !assistant.includes(quote))continue;
     const name=observedActor(projected,assistant,quote), actor=list(projected.simulation?.actors).find(x=>x.name===name);
     if(!actor || name===player)continue;
-    const direction=quote.match(/往([^，,；：*]{1,16}?)(?:去了|走去|走远)/u);
+    const direction=quote.match(/(?:往|沿)([^，,；：*]{1,16}?)(?:去了|走去|走远)/u);
     const located=quote.match(new RegExp(`^(?:${escape(name)}|她|他)(?:此刻|现在|目前|此时)?(?:正在|已经在|位于|在)([^，,；：*]{2,24})`,'u'));
-    const travel=direction || located || quote.match(/(?:前往|走向|走到|回到|返回|去了)([^，,；：*]{1,24})/u);
+    const stopped=quote.match(new RegExp(`^(?:${escape(name)}|她|他)(?:走|行|跑|退)出[^，,；：*]{1,12}步[，,](?:忽然|随后|然后)?在([^，,；：*]{2,16}?)(?:停住|停下|站定)`,'u'));
+    const travel=direction || located || stopped || quote.match(/(?:前往|走向|走到|回到|返回|去了)([^，,；：*]{1,24})/u);
     let location=travel?.[1]?.replace(/(?:送药|办事|继续|去送|去办|抓药|取药|停了脚|停住|站着|坐下|坐着).*$/u,'').trim() || '';
+    // A place relative to another person is a pose within the current scene,
+    // not evidence of departure or arrival at a new geographical location.
+    if (location && /(?:左肩|右肩|身旁|身边|面前|身后|肩旁)/u.test(location) && !/街|巷|城|镇|门外/u.test(location)) continue;
     const departure=!/(?:不|没|未).{0,4}(?:出门|出去|跨出|迈出|踏出|走出|离去|退场)/u.test(quote) && /出(?:了)?门|侧身出去|走出去|掀帘出去|(?:跨出|迈出|踏出|出了|走出)(?:门槛|门外)|走后|离去|退场|走出(?:药铺|店门|屋门|房门)|离开(?:药铺|店铺|现场)/u.test(quote);
     if(location && location.length<=16) {
       const sceneMatch=sceneLocation && location.length>=2 && (sceneLocation.includes(location.replace(/[·\s]/gu,'')) || location.replace(/[·\s]/gu,'').includes(sceneLocation));
@@ -367,7 +381,7 @@ export function groundTurnLedgerEnvelope(memory, envelope, context = {}) {
   const handledItems = new Set(generated.filter(x=>x.type.startsWith('item.')).map(x=>x.itemId));
   const handledPromises = new Set(generated.filter(x=>x.type==='commitment.update').map(x=>x.commitmentId));
   const actions = modelActions.filter(action => {
-    if(action.type==='actor.move' && generated.some(x=>x.type==='actor.move'&&x.actorId===action.actorId))return false;
+    if(['actor.move','actor.status'].includes(action.type) && generated.some(x=>x.type===action.type&&x.actorId===action.actorId))return false;
     if (action.type.startsWith('item.') && handledItems.has(action.itemId) && generated.some(x=>x.itemId===action.itemId && x.evidence.source===action.evidence?.source)) return false;
     if (action.type==='commitment.update' && (handledPromises.has(action.commitmentId) || (action.status==='proposed' && generated.some(x=>x.type==='commitment.update' && x.status==='proposed' && action.evidence?.source==='user')))) return false;
     return true;

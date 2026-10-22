@@ -8,6 +8,18 @@ const kinds = [ ['丹', /丹(?:药)?|药丸/u], ['信', /(?<!相|自|确|深|坚
 const physicalContext = value => text(value).replace(/“[^”]*”|「[^」]*」|『[^』]*』|"[^"\n]*"/gu,'');
 const locationKey = value => text(value).replace(/木匣|铁匣/g,'匣').replace(/柜台|桌面|台面|青石/g,'台').replace(/正中|里面|之中|内|中|上|里/g,'');
 
+// Discussion can refer to an item without moving it. Unlike physical custody
+// resolution, answering a question must not require the speaker to hold it.
+export function mentionedItemNames({ items = [], content = '' } = {}) {
+  const names = new Set(items.filter(item => text(content).includes(item.name)).map(item => item.name));
+  for (const [suffix, pattern] of kinds) {
+    if (!pattern.test(text(content))) continue;
+    const candidates = [...new Set(items.filter(item => item.name.endsWith(suffix)).map(item => item.name))];
+    if (candidates.length === 1) names.add(candidates[0]);
+  }
+  return [...names];
+}
+
 export function isItemReceipt(quote,name) {
   return new RegExp(`(?:接过|接住|接下)(?:了)?(?:这|那)?(?:一)?(?:枚|封|个|把|张)?${escape(name)}`,'u').test(quote);
 }

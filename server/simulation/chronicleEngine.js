@@ -1,3 +1,4 @@
+import { classifyGroundingRequest } from '../agent/turnIntent.js';
 import { ACTION_PROTOCOL_SPEC } from './actionProtocol.js';
 import { deriveCalendarContext } from './calendarEngine.js';
 import { isContinuationSignal } from '../agent/interactionContract.js';
@@ -40,7 +41,7 @@ export function buildTurnChroniclePlan({ memory, userMessage, generationType = '
     triggeredAt: endCalendar.label
   });
   const reference = safeId(userMessage?.id || `${start.day}-${start.minuteOfDay}`);
-  const actions = [{
+  const actions = duration.minutes === 0 ? [] : [{
     id: `${AUTO_CLOCK_ACTION_ID}-${reference}`,
     type: 'clock.advance',
     minutes: duration.minutes,
@@ -94,6 +95,7 @@ export function combineChronicleActionEnvelope({ chronicleEnvelope, modelEnvelop
 export function inferTurnDuration({ content, defaultMinutes = DEFAULT_TURN_ADVANCE_MINUTES, start } = {}) {
   if (!String(content || '').trim()) return null;
   const text = currentNarrativeClauses(content).join('。').replace(/\s+/g, ' ').trim();
+  if (classifyGroundingRequest(content).pausePlot) return { minutes: 0, reason: '核对既有事实，不推进场景' };
   const explicit = explicitDuration(text, start);
   if (explicit) return explicit;
   if (/(?:睡一觉|过夜|直到天亮|次日|明日)/u.test(text)) {
