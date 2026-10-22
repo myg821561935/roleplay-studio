@@ -5,6 +5,7 @@ import { applyGroundedLedgerAction, groundTurnLedgerEnvelope, initialItemLedger 
 import { resolveItemReferences, mentionedItemNames } from '../simulation/itemReferences.js';
 import { activeCustodyCommitments, custodyTransferAuthorized } from '../simulation/commitmentAvailability.js';
 import { resolveActingPerson, movementRecipient } from '../simulation/actorReferences.js';
+import { playerItemClauses, inheritsPlayerItemSubject } from '../simulation/itemMovementEvidence.js';
 import { continuityProse } from './sceneContinuity.js';
 import { inspectTurnGrounding, renderTurnGrounding } from './turnGrounding.js';
 
@@ -123,11 +124,17 @@ export function inspectAgreementReply(content, memory, userMessage) {
     }
   }
   const people=[...new Set([memory?.worldState?.protagonist?.name,...rows(memory?.simulation?.actors).map(x=>x.name)].filter(Boolean))];
-  for(const request of scope.user.split(/[。！？\n；;]/u).filter(x=>!/如果|假如|尚未|没有交|不要交|不交/u.test(x))) {
+  const player=memory?.worldState?.protagonist?.name;
+  const playerProjection=initialItemLedger(projectLedgerReply(memory,scope.user,''));
+  for(const request of playerItemClauses(scope.user,requestedItems,people).filter(x=>!/如果|假如|尚未|还没|并未|没有|不要|暂时不|暂不|不交|不是|并非|准备|打算/u.test(x))) {
     const target=movementRecipient({quote:request,content:scope.user,actors:people,actor:memory?.worldState?.protagonist?.name});
     if(!target.mentioned || target.ambiguous || !target.matches[0])continue;
     for(const name of [...new Set(requestedItems.filter(x=>request.includes(x.name)).map(x=>x.name))]) {
-      const explicitGiven=request.startsWith(memory?.worldState?.protagonist?.name||'我') || /^我把/u.test(request);
+      const explicitGiven=request.startsWith(player||'我') || /^我把/u.test(request)
+        || inheritsPlayerItemSubject(request,scope.user,requestedItems,people,player);
+      // A later completed player action supersedes an intermediate handoff in
+      // the same command (give, then take back). Compare final accepted custody.
+      if(explicitGiven && playerProjection.some(item=>item.name===name && item.evidence?.messageId==='guard-user' && item.holder!==target.matches[0]))continue;
       if(!explicitGiven && !(/请|麻烦/u.test(request)&&continuityProse(narrative).includes(name)&&/交|递|接|收|滑到|移到/u.test(continuityProse(narrative))))continue;
       const senders=[...new Set(requestedItems.filter(x=>x.name===name).map(x=>x.holder).filter(Boolean))];
       const sender=senders.length===1?senders[0]:'实际递出人';

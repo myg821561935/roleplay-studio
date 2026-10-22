@@ -42,6 +42,7 @@ const requiredFiles = [
   'tests/custodyExecutionEvidence.test.js',
   'server/agent/questionHistory.js',
   'tests/subjectContainerDialogue.test.js',
+  'tests/compoundPresenceQuestion.test.js',
   'tests/itemMovementSequence.test.js',
   'scripts/validation-request-budget.mjs',
   'tests/validationRequestBudget.test.js',

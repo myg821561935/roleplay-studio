@@ -1,4 +1,4 @@
-import { itemMovementClauses, resolvedSurface } from './itemMovementEvidence.js';
+import { itemMovementClauses, playerItemClauses, inheritsPlayerItemSubject, resolvedSurface } from './itemMovementEvidence.js';
 import { custodyTransferAuthorized } from './commitmentAvailability.js';
 import { resolveActingPerson, movementRecipient } from './actorReferences.js';
 import { resolveItemReferences, referenceQuantity, isItemReceipt } from './itemReferences.js';
@@ -73,11 +73,17 @@ function itemMention(memory, quote, item, source, context = {}) {
     && /^(?:不是.{0,24}而是|(?:然后|随后)?她把(?:它|(?:那|这)?(?:油)?纸包))/u.test(quote) && prefix.includes(kind)
     && !initialItemLedger(memory).some(x=>x.name!==name && prefix.includes(x.name));
 }
-function evidence(action, context, { physical = false, itemName = '' } = {}) {
-  const source = action.evidence?.source, quote = clean(action.evidence?.quote);
+function evidence(action, context, { physical = false, itemName = '', items = [], actors = [] } = {}) {
+  const source = action.evidence?.source;
+  let quote = clean(action.evidence?.quote);
   const message = source === 'user' ? context?.userMessage : source === 'assistant' ? context?.assistantMessage : null;
   const content = clean(message?.content);
   if (!quote || quote.length < 4 || !content.includes(quote)) fail('LEDGER_EVIDENCE_MISSING');
+  if (physical && source === 'user' && itemName && quote.includes(itemName)) {
+    const candidates = playerItemClauses(content, items, actors).filter(row => row.includes(itemName) && (row.includes(quote) || quote.includes(row)));
+    if (candidates.length !== 1) fail('LEDGER_EVENT_NOT_EXECUTED');
+    quote = candidates[0];
+  }
   const position = content.indexOf(quote);
   const start = Math.max(content.lastIndexOf('。', position), content.lastIndexOf('\n', position), content.lastIndexOf('！', position)) + 1;
   const end = content.slice(position + quote.length).search(/[。！？\n]/u);
@@ -91,11 +97,13 @@ function evidence(action, context, { physical = false, itemName = '' } = {}) {
   const scopeEnd=motion?sentence.indexOf(quote)+motion.index+motion[0].length:sentence.length;
   // A later denial of a different act (handed over, but not put in a sleeve)
   // must not negate the completed transfer. Conditions before this act remain.
-  const eventSentence=sentence.slice(0,scopeEnd).replace(/没有用手[^，。]*[，,]/u, '');
+  const eventSentence=(source==='user' && physical ? quote.slice(0,motion ? motion.index+motion[0].length : quote.length) : sentence.slice(0,scopeEnd)).replace(/没有用手[^，。]*[，,]/u, '');
   const narratedRequest=source==='assistant' && /(?:请|麻烦)\s*$/u.test(sentence.slice(0,sentence.indexOf(quote)));
   const notExecuted = narratedRequest || /如果|假如|要是|也许|可能|准备|打算|将要|想要|未曾|不曾|回忆|昨日|昨天|曾经|谎称|声称|假装/u.test(eventSentence)
-    || /(?:尚未|还没|并未|没有|没|不要|别)(?:[^，。；—]{0,32})(?:放|收|取|拿|交|接|赠|送|滑|移|松手|松开|落(?!锁)|完成|履行|封存|办妥)/u.test(eventSentence)
-    || /(?:没有|并未|尚未|未曾).{0,4}(?:发生|完成|执行|办妥)/u.test(sentence.slice(scopeEnd));
+    || (source==='user' && /不是|并非/u.test(eventSentence))
+    || /(?:尚未|还没|并未|没有|没|不要|别|暂时不|暂不)(?:[^，。；—]{0,32})(?:放|收|取|拿|交|接|赠|送|滑|移|松手|松开|落(?!锁)|完成|履行|封存|办妥)/u.test(eventSentence)
+    || /不(?:再|曾|直接)?(?:放|收|取|拿|交|接|赠|送|滑|移|完成|履行)/u.test(eventSentence)
+    || /(?:没有|并未|尚未|未曾).{0,4}(?:发生|完成|执行|办妥)/u.test(source==='user' && physical ? quote.slice(motion ? motion.index+motion[0].length : quote.length) : sentence.slice(scopeEnd));
   if (physical && (!continuityProse(content).includes(quote) || notExecuted)) fail('LEDGER_EVENT_NOT_EXECUTED');
   return { source, quote, sentence, messageId: message.id || '', userMessageId: context?.userMessage?.id || '' };
 }
@@ -183,7 +191,7 @@ export function applyGroundedLedgerAction(memory, action, context) {
     }
     state.commitments = records;
   } else {
-    const proof = evidence(action, context, { physical: true, itemName: initialItemLedger(memory).find(x=>x.id===action.itemId)?.name || action.name });
+    const proof = evidence(action, context, { physical: true, itemName: initialItemLedger(memory).find(x=>x.id===action.itemId)?.name || action.name, items: initialItemLedger(memory), actors: [player,...list(memory.simulation?.actors).map(x=>x.name)] });
     const items = initialItemLedger(memory);
     if (action.type === 'item.register') {
       if (!action.name) fail('LEDGER_ITEM_NAME_REQUIRED');
@@ -205,7 +213,8 @@ export function applyGroundedLedgerAction(memory, action, context) {
       if (proof.source === 'assistant' && (actor === player || observedActor(memory, clean(context?.assistantMessage?.content), proof.quote)!==actor)) fail('LEDGER_NPC_ACTION_REQUIRED');
       if (!/放在|放到|放回|放进|塞进|收进|收下|收起|收回|取回|拿回|取出|拿起|递给|交给|交到|递到|滑到|移到|接过|接住|接下|交还|归还|赠给|送给|赠与|转交|落了进去|落到|落入|落在|送到|托进|放入|置于|落进|送回|收入|置入|搁在|搁上|盒盖扣上|放下/u.test(proof.quote)) fail('LEDGER_MOVEMENT_REQUIRED');
       const firstNamedActor = [player,...list(memory.simulation?.actors).map(x=>x.name)].filter(Boolean).map(name=>({name,at:proof.quote.indexOf(name)})).filter(x=>x.at>=0).sort((a,b)=>a.at-b.at)[0];
-      if (proof.source === 'user' && firstNamedActor && firstNamedActor.name !== actor && !/^我(?:把|将|取回|拿回|收回)/u.test(proof.quote)) fail('LEDGER_ACTION_SUBJECT_MISMATCH');
+      if (proof.source === 'user' && firstNamedActor && firstNamedActor.name !== actor && !/^我(?:把|将|取回|拿回|收回)/u.test(proof.quote)
+        && !inheritsPlayerItemSubject(proof.quote,clean(context.userMessage?.content),items,[player,...list(memory.simulation?.actors).map(x=>x.name)],player)) fail('LEDGER_ACTION_SUBJECT_MISMATCH');
       const movementAt=proof.quote.search(/放在|放到|放回|放进|塞进|收进|收下|收起|收回|取回|拿回|取出|拿起|递给|交给|交到|递到|滑到|移到|接过|接住|接下|交还|归还|赠给|送给|赠与|转交|落了进去|落到|落入|落在|送到|托进|放入|置于|落进|送回|收入|置入|搁在|搁上|盒盖扣上|放下/u);
       if (/看着|看见|听见|目送|转述|复述/u.test(proof.quote.slice(0,movementAt))) fail('LEDGER_ACTION_SUBJECT_MISMATCH');
       const holder = actorName(memory, action.holder);
@@ -280,9 +289,12 @@ export function groundTurnLedgerEnvelope(memory, envelope, context = {}) {
     const row = rows.find(x => x.includes(record.title) && /我(?:同意|答应|接受|承诺|拒绝|不同意|不答应)/u.test(x));
     if (row) add({type:'commitment.update',commitmentId:record.id,status:/我(?:拒绝|不同意|不答应)/u.test(row)?'rejected':'committed',evidence:{source:'user',quote:row}});
   }
-  const physical = continuityProse(user).split(/[。！？\n]/u).map(x=>x.replace(/^[*\s]+|[*\s]+$/g,'')).filter(x=>x && !speculative.test(x));
+  const projected = structuredClone(memory);
+  for (const action of generated) { try { applyGroundedLedgerAction(projected,action,context); } catch {} }
+  const physical = playerItemClauses(continuityProse(user),items,[player,...actorNames]).filter(x=>!speculative.test(x));
   for (const row of physical) {
-    if (!row.startsWith(player) && !/^我(?:把|将|取回|拿回|收回|拿起)/u.test(row)) continue;
+    if (!row.startsWith(player) && !/^我(?:把|将|取回|拿回|收回|拿起)/u.test(row)
+      && !inheritsPlayerItemSubject(row,continuityProse(user),items,[player,...actorNames],player)) continue;
     if (/看着|看见|目送|听见|设想|转述|复述/u.test(row)) continue;
     const returning = /取回|拿回|收回/u.test(row);
     const destination = row.match(/(?:放在|放到|放回|放进|塞进|收进)([^，,；：]{1,60})/u)?.[1]?.trim();
@@ -290,8 +302,9 @@ export function groundTurnLedgerEnvelope(memory, envelope, context = {}) {
     if(target.ambiguous)continue;
     const recipient = target.matches[0];
     if (!returning && !destination && !recipient) continue;
-    const references=resolveItemReferences({items,quote:row,content:user,actors:actorNames,player,actor:player,source:'user'});
-    const matchedItems=items.filter(x=>references.matches.includes(x.id));
+    const currentItems=initialItemLedger(projected);
+    const references=resolveItemReferences({items:currentItems,quote:row,content:user,actors:actorNames,player,actor:player,source:'user'});
+    const matchedItems=currentItems.filter(x=>references.matches.includes(x.id));
     for (const item of references.interchangeable?matchedItems.slice(0,1):matchedItems) {
       const quantity=referenceQuantity(row,item.name,item.quantity,{resolved:references.matches.length===1||references.interchangeable});
       if(!quantity || item.quantity<quantity)continue;
@@ -300,14 +313,15 @@ export function groundTurnLedgerEnvelope(memory, envelope, context = {}) {
       if (!location) continue;
       const gift=recipient && /送给|赠给|赠与/u.test(row);
       const container=holder===player?destination?.match(/随身袋|袖内暗袋|袖袋|衣袋|口袋|皮囊|锦囊|布袋/u)?.[0]:'';
+      const count=generated.length;
       add({type:gift?'item.transfer':'item.move',itemId:item.id,quantity,actor:player,holder,location,...(container?{container}:{}),...(gift?{owner:recipient}:{}),evidence:{source:'user',quote:row}});
+      try { applyGroundedLedgerAction(projected,generated.at(-1),context); }
+      catch { generated.length=count; }
     }
   }
   // Observe explicit NPC movements only after projecting the player's moves.
   // A unique item-kind alias (丹/信...) and a nearby unambiguous subject may
   // resolve prose, but never an item still carried by the player.
-  const projected = structuredClone(memory);
-  for (const action of generated) { try { applyGroundedLedgerAction(projected,action,context); } catch {} }
   const assistant = clean(context.assistantMessage?.content);
   // Removing a quoted container label must not concatenate two noncontiguous
   // spans and then discard the whole physical sentence as nonliteral evidence.

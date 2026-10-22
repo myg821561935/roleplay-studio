@@ -3,6 +3,41 @@ import { mentionedItemNames } from './itemReferences.js';
 // sentences, but a destination above a surface or a plan alone cannot move items.
 const escape = value => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const trim = value => value.replace(/^[*\s]+|[*\s]+$/gu, '').trim();
+
+// Player-authored compound commands need object boundaries before resolving a
+// destination. Keep continuations (取回，收进随身袋) together and keep a leading
+// condition attached to its entire dependent sentence. All spans stay verbatim.
+export function playerItemClauses(content, items = [], actors = []) {
+  return String(content).split(/[。！？\n；;]/u).flatMap(sentence => {
+    if (/如果|假如|要是/u.test(sentence)) return [trim(sentence)];
+    const pieces = sentence.split(/[，,]/u), groups = [];
+    let offset = 0, start = 0;
+    for (let i = 0; i < pieces.length; i++) {
+      const piece = pieces[i], next = trim(piece);
+      const object = mentionedItemNames({items, content: next}).length > 0;
+      const subject = actors.some(name => next.startsWith(name)) || /^(?:我|她|他)(?:把|将|不|没|暂|仍)/u.test(next);
+      if (i && (object || subject || /^(?:请|麻烦)/u.test(next))) {
+        groups.push(trim(sentence.slice(start, offset - 1))); start = offset;
+      }
+      offset += piece.length + 1;
+    }
+    groups.push(trim(sentence.slice(start)));
+    return groups;
+  }).filter(Boolean);
+}
+
+export function inheritsPlayerItemSubject(quote, content, items, actors, player) {
+  if (!/^(?:再|随后|然后|接着|而是)?(?:把|将|取回|拿回|收回|拿起)/u.test(quote)) return false;
+  let subject = '';
+  for (const row of playerItemClauses(content, items, actors)) {
+    if (row === quote) return subject === player;
+    const explicit = actors.find(name => row.startsWith(name));
+    if (explicit) subject = explicit;
+    else if (/^我(?:把|将|取回|拿回|收回|拿起)/u.test(row)) subject = player;
+    else if (!/^(?:再|随后|然后|接着|而是)?(?:把|将|取回|拿回|收回|拿起)/u.test(row)) subject = '';
+  }
+  return false;
+}
 export function itemMovementClauses(prose, content, actors = [], items = []) {
   const subject = actors.length ? new RegExp(`(?=(?:${actors.map(escape).join('|')})(?:把|将))`, 'u') : null;
   const sentences = prose.split(/[。！？\n]/u).map(trim).filter(Boolean);

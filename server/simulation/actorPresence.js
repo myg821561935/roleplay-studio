@@ -6,6 +6,22 @@ const normalize = value => text(value).replace(/\s+/gu, '').toLocaleLowerCase();
 const traveling = value => /^(?:traveling|travelling|in[- ]transit|en[- ]route)$/iu.test(text(value)) || /途中|赶路中/u.test(text(value));
 const knownPlace = value => value && !/^(?:未知|未定|待确认|unknown|unspecified)$/iu.test(value);
 const localSpot = /^(?:的)?(?:柜台|药柜|桌|桌子|门|窗)(?:前|后|旁|边|内侧)?$/u;
+const venue = /^(药铺|客栈|茶馆|书房|院子|大厅)$/u;
+const localSuffix = /(?:的)?(?:柜台|药柜|桌子|桌|门|窗)(?:前|后|旁|边|内侧)?$/u;
+
+function compatibleLocalScene(left, right) {
+  const parts = value => normalize(value).split(/[·/]/u);
+  const a = parts(left), b = parts(right);
+  const aRoom = a.pop(), bRoom = b.pop();
+  // Never erase two explicit geographical qualifiers or two shop owners.
+  if (a.length && b.length && a.join('·') !== b.join('·')) return false;
+  const aSubroom=aRoom.match(/前堂|后堂|里间|外间/u)?.[0], bSubroom=bRoom.match(/前堂|后堂|里间|外间/u)?.[0];
+  if(aSubroom && bSubroom && aSubroom!==bSubroom)return false;
+  const room = value => value.replace(localSuffix, '').replace(/(?:前堂|后堂|里间|外间|内|中|里)$/u, '');
+  const x = room(aRoom), y = room(bRoom);
+  if (!x || !y) return !a.length && !b.length;
+  return x === y || (venue.test(x) && y.endsWith(x)) || (venue.test(y) && x.endsWith(y));
+}
 
 // Scene labels can be qualified ("望舒仙市·药铺") or local ("药铺").
 // Compare whole components, not arbitrary substrings such as 东巷 vs 东巷口.
@@ -31,6 +47,7 @@ export function actorScenePresence(memory, name, sceneLocation = currentSceneLoc
   if (!actor) return 'unknown';
   const location = text(actor.location), status = text(actor.status);
   const together = sameSceneLocation(location, sceneLocation);
+  const localAlias = knownPlace(location) && knownPlace(sceneLocation) && compatibleLocalScene(location,sceneLocation);
   // Travel is relative to the player's scene: companions can travel together.
   if (traveling(status)) return together ? 'present' : 'absent';
   if (describesDeparture(status)) return 'absent';
@@ -43,10 +60,10 @@ export function actorScenePresence(memory, name, sceneLocation = currentSceneLoc
     // frame. Treat that alias as uncertain, not evidence of physical absence.
     const venueAlias = !/[·/]/u.test(spot) && /药铺|客栈|茶馆|书房|院子|大厅/u.test(spot)
       && sceneLeaf.includes(spot) && /^(?:前堂|后堂|里间|外间|内|中|里)?$/u.test(sceneLeaf.slice(sceneLeaf.indexOf(spot) + spot.length));
-    const local = venueAlias || localSpot.test(spot) || bases.some(place => spot.startsWith(place) && localSpot.test(spot.slice(place.length)));
+    const local = localAlias || venueAlias || localSpot.test(spot) || bases.some(place => spot.startsWith(place) && localSpot.test(spot.slice(place.length)));
     if (!local) return 'absent';
   }
-  return together ? 'present' : 'unknown';
+  return together || (localAlias && /^(?:在场|present)$/iu.test(status)) ? 'present' : 'unknown';
 }
 
 // Called after adjudication, both for the decision preview and the committed
@@ -55,7 +72,9 @@ export function reconcileMessagePresence(message, memory) {
   const frame = message?.turnFrame;
   if (frame?.validation?.status !== 'accepted' || !frame.scene) return;
   const location = currentSceneLocation(memory) || frame.scene.location;
-  const names = rows(frame.scene.presentActors);
+  const names = [...new Set([...rows(frame.scene.presentActors), ...rows(memory.simulation?.actors)
+    .filter(actor => /^(?:在场|present)$/iu.test(text(actor.status)) && actorScenePresence(memory,actor.name,location)==='present')
+    .map(actor=>actor.name)])];
   frame.scene.presentActors = names.filter(name => actorScenePresence(memory, name, location) !== 'absent');
   const line = `在场：${frame.scene.presentActors.join('、') || '未明确'}`;
   for (const panels of [frame.panels, message.roleplayPanels]) {
