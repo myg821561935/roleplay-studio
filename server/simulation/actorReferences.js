@@ -36,6 +36,19 @@ export function completedHandToHand({quote='',content='',actors=[]}={}) {
   return {sender,...result};
 }
 
+// A new overt subject interrupts omitted-subject inheritance, including people
+// absent from the roster. Never silently substitute the last registered actor.
+function unknownSubjectAfterAnchor(prior, names) {
+  const last=namesIn(prior,names).at(-1);
+  if(!last)return false;
+  const tail=prior.slice(last.at+last.name.length);
+  return tail.split(/[。！？\n，,；;]/u).slice(1).some(raw=>{
+    const clause=raw.trim().replace(/^[*\s]+/u,'');
+    const subject=clause.match(/^([\u4e00-\u9fff]{1,16}?)(?=接了|接过|接住|道声|掏|推门|迈步|跨出|出门|走出|走向|走远|离开|转身)/u)?.[1];
+    return subject && !names.includes(subject) && !/^(?:她|他|随后|然后|说完|接着|于是|便|又|才|脚步|目光|视线|从|往|沿|朝|向|在|把|将|到)/u.test(subject);
+  });
+}
+
 export function resolveActingPerson({content='',quote='',actors=[]}={}) {
   const names=unique(actors);
   const handoff=completedHandToHand({quote,content,actors:names});
@@ -56,6 +69,7 @@ export function resolveActingPerson({content='',quote='',actors=[]}={}) {
   // A fresh noun subject (for example a passing customer) is not that actor.
   if(!/^(?:她|他|其|说完(?:她|他)?|随后|然后|接着|于是|却|又|便|把|将|伸手|拿|取|放|收|走|送|递|离开|离去|出门|跨出|迈出|踏出|转身|转过身|端|抬|低头|点|俯|捏|木匣|铁匣|(?:这句是对.{1,20}说的[，,])?脚步|不是.{0,24}而是)/u.test(quote))return '';
   const at=String(content).indexOf(quote), prior=prose(at<0?'':String(content).slice(0,at)).slice(-700);
+  if(unknownSubjectAfterAnchor(prior,names))return '';
   const mentioned=namesIn(prior,names);
   const meaningful=prior.split(/[。！？\n]/u).filter(s=>names.some(n=>s.includes(n)) && !names.some(n=>new RegExp(`^\\s*${escape(n)}(?:没讲|没说|没有说话|没有开口)[*\\s]*$`,'u').test(s)));
   const lastSentence=meaningful.at(-1)||'';

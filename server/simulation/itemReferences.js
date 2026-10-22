@@ -38,8 +38,8 @@ export function resolveItemReferences({items=[],quote='',content='',actors=[],pl
   content=text(content);quote=text(quote);
   const at=content.indexOf(quote);
   const prior=physicalContext(at<0?'':content.slice(0,at)).slice(-500);
-  const knownContainers=[...new Set(items.flatMap(item=>[item.container, ...['木匣','铁匣'].filter(c=>text(item.location).includes(c))]).filter(Boolean))];
-  const wholeContainer=source==='assistant' && knownContainers.find(c=>new RegExp(`(?:把|将)(?:那只|这只|整只|那|这)?${escape(c)}(?:放|移|搬|端|取)|^${escape(c)}被(?:放|移|搬)`, 'u').test(quote));
+  const knownContainers=[...new Set(items.flatMap(item=>item.container?[item.container]:[['青瓷匣','瓷匣','竹匣','铜匣','玉匣','木匣','铁匣'].find(c=>text(item.location).includes(c))]).filter(Boolean))];
+  const wholeContainer=source==='assistant' && knownContainers.find(c=>new RegExp(`(?:把|将)(?:那只|这只|整只|那|这)?${escape(c)}(?:放|移|搬|端|取)|^${escape(c)}被(?:放|移|搬)`, 'u').test(quote)) || (source==='assistant' && knownContainers.length===1 && /(?:把|将)(?:那只|这只|整只|整个|那|这)?匣子(?:放|移|搬|端|取)/u.test(quote)?knownContainers[0]:'');
   const named=items.filter(x=>quote.includes(x.name));
   let candidates=named.length?named:items.filter(x=>kinds.some(([suffix,re])=>x.name.endsWith(suffix)&&re.test(quote)));
   let basis=named.length?'name':candidates.length?'kind':'';

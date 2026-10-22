@@ -1,3 +1,4 @@
+import { inspectQuestionAttribution } from './questionHistory.js';
 import { mentionedItemNames } from '../simulation/itemReferences.js';
 import { classifyGroundingRequest } from './turnIntent.js';
 export { classifyGroundingRequest } from './turnIntent.js';
@@ -81,7 +82,7 @@ function requestedActionExamples(memory, user) {
     // A preamble before 请 is not the requested action. Keep an immediate
     // continuation such as '从匣子取出，放回柜台', but not another item's status.
     const clause = request[0] + (request[1] && /^(?:再|然后)?(?:放回|放到|放在|交给|递给|收进)/u.test(request[1].trim()) ? '，' + request[1] : '');
-    const names = unique(items.filter(x => clause.includes(x.name)).map(x => x.name));
+    const names = mentionedItemNames({items,content:clause});
     const recipient = movementRecipient({ quote: clause, content: user, actors: [player, ...people], actor: player });
     for (const name of names) {
       const lots = items.filter(x => x.name === name);
@@ -93,7 +94,7 @@ function requestedActionExamples(memory, user) {
         examples.push(`${sender}把${name}放回柜台。`);
       } else if (/放进|收进/u.test(clause)) {
         const actors = people.filter(x => clause.includes(x));
-        const container = clause.match(/(?:放进|收进)(木匣|铁匣|抽屉|布袋)/u)?.[1];
+        const container = clause.match(/(?:放进|收进)(木匣|铁匣|青瓷匣|瓷匣|竹匣|铜匣|玉匣|抽屉|布袋)/u)?.[1];
         if (actors.length === 1 && container && lots.some(x => !x.holder || x.holder === actors[0])) {
           examples.push(`${actors[0]}把${name}放进${container}。`);
         }
@@ -114,9 +115,10 @@ export function renderTurnGrounding(memory = {}, userMessage = '') {
   const handlers = history.handlers.filter(x => names.includes(x.item));
   const examples = requestedActionExamples(memory, user);
   const travelRequested = /(?:^|[，,。：「」\n])(?:请|麻烦)[^。！？]{0,35}(?:出发|离开|去.{0,12}(?:送药|办事|救人))/u.test(user);
-  if (!intent.verify && !events.length && !examples.length && !travelRequested) return '';
+  if (!intent.verify && !events.length && !examples.length && !travelRequested && !rows(memory?.sceneContinuity?.questions).length) return '';
   const current = allItems.filter(x => names.includes(x.name)).map(({ name, quantity, owner, holder, custodian, location, container }) => ({ name, quantity, owner, holder: holder || '无人持有', custodian, location, container }));
   return ['# 本轮事实与响应顺序',
+    rows(memory?.sceneContinuity?.questions).length ? `已接受对话中的提问人记录（不要倒置谁问谁；不确定的提问人未记录）：${JSON.stringify(memory.sceneContinuity.questions)}` : '',
     intent.verify ? '本轮有明确核对或询问：在正文开头先逐项回答所问对象、状态或历史，人物不知道的就说明不知道。回答可以符合人物口吻，不必写成报告；不能用反问或下一步选项代替答案。' : '',
     intent.history ? '历史核对先给最短而准确的顺序、次数或有无结论。下面的序号按实际发生先后排列，不同物品也共用同一顺序；不能把后放回的物品说成先放回。只补充记录里有的细节，不编造先前说错的解释、交接姿势或精确持续时间。' : '',
     intent.pausePlot ? '这是确认回合：回答后自然收束。既有危机可保持背景，但不要借新危机、来客或倒计时抢走答复，不新增交接、不跳时、不替玩家采取应对行动。原卡文风与辅助区块格式仍保留。' : '',
@@ -136,7 +138,7 @@ export function renderTurnGrounding(memory = {}, userMessage = '') {
 // explicit named denial must not contradict an accepted public receipt. Unknown
 // history and uncertain dialogue attribution are left uncertain, not guessed.
 export function inspectTurnGrounding(content, memory = {}, userMessage = '') {
-  const user = text(userMessage), intent = classifyGroundingRequest(user), issues = [];
+  const user = text(userMessage), intent = classifyGroundingRequest(user), issues = inspectQuestionAttribution(text(content),memory,user);
   const narrative = text(content);
   if (intent.verify) {
     const items = initialItemLedger(memory);
@@ -149,5 +151,5 @@ export function inspectTurnGrounding(content, memory = {}, userMessage = '') {
     const denial = new RegExp(`${escape(actor)}(?:此前|之前|刚才)?(?:从未|从没|未曾|没有)(?:拿过|接过|碰过|经手过|保管过)(?:这封|那封|这枚|那枚)?${escape(item)}`, 'u');
     if (denial.test(narrative)) issues.push({ kind: 'history-denial-conflict', evidence: `已接受的公开记录至少有${actor}接到${item}${count}次，不能把经手历史否认成从未拿过。只纠正事实，保留人物口吻。` });
   }
-  return { active: intent.verify || groundedItemHistory(memory).events.length > 0, issues };
+  return { active: issues.length>0 || intent.verify || groundedItemHistory(memory).events.length > 0, issues };
 }

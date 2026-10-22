@@ -2,7 +2,7 @@ import { actorDepartureEvents } from '../simulation/actorMovementEvidence.js';
 import { extractActionEnvelope } from '../simulation/actionProtocol.js';
 import { parseRoleplayResponse } from './roleplayResponse.js';
 import { applyGroundedLedgerAction, groundTurnLedgerEnvelope, initialItemLedger } from '../simulation/groundedLedger.js';
-import { resolveItemReferences } from '../simulation/itemReferences.js';
+import { resolveItemReferences, mentionedItemNames } from '../simulation/itemReferences.js';
 import { activeCustodyCommitments, custodyTransferAuthorized } from '../simulation/commitmentAvailability.js';
 import { resolveActingPerson, movementRecipient } from '../simulation/actorReferences.js';
 import { continuityProse } from './sceneContinuity.js';
@@ -57,6 +57,26 @@ export function inspectAgreementReply(content, memory, userMessage) {
   const issues = [...grounding.issues];
   const projected = projectLedgerReply(memory,scope.user,narrative);
   const requestedItems=initialItemLedger(memory);
+  // The requested destination is a constraint, not a suggestion to replace it
+  // with an earlier, model-invented container. Check only actual current moves.
+  for(const request of scope.user.split(/[。！？\n；;]/u)) {
+    if(!/请|麻烦/u.test(request)||/不要|别把|如果|假如/u.test(request.split(/[，,]/u)[0]))continue;
+    const destination=request.match(/(?:放进|收进|放入)(?:那只|这只|一只)?(木匣|铁匣|青瓷匣|瓷匣|竹匣|铜匣|玉匣)/u)?.[1];
+    const names=mentionedItemNames({items:requestedItems,content:request});
+    if(destination)for(const item of initialItemLedger(projected)) {
+      if(!names.includes(item.name)||item.evidence?.messageId!=='guard-assistant')continue;
+      if(!`${item.location} ${item.container||''}`.includes(destination))issues.push({kind:'requested-container-mismatch',evidence:`本轮要求${item.name}放进${destination}，实际却是${item.location} ${item.container||''}。按请求执行，不沿用旧容器替换；无法完成应明确说明。`});
+    }
+    const box=request.match(/(?:整只|整个|把)(?:装着[^，]{1,16}的)?(木匣|铁匣|青瓷匣|瓷匣|竹匣|铜匣|玉匣)/u)?.[1];
+    if(box && /(?:搬到|放到|放在)(?:柜台|台面|桌面)/u.test(request)) {
+      const targets=requestedItems.filter(x=>x.container===box || (!x.container&&x.location.includes(box)));
+      if(targets.length && !/无法|不能|拒绝|尚未|还没/u.test(narrative))for(const item of targets){
+        const after=initialItemLedger(projected).find(x=>x.id===item.id);
+        if(!after || after.holder || !/柜台|台面|桌面/u.test(after.location) || after.container!==box)issues.push({kind:'container-move-unresolved',evidence:`整只${box}搬到柜台后，里面的${item.name}必须保持在匣内并同步位置。若已完成，请用明确人物与容器名称写出整体放置，不只写端起或它落下。`});
+      }
+    }
+  }
+
   const surfaceTargets = requestedItems.filter(item => scope.user.split(/[。！？\n；;]/u).some(clause => clause.includes(item.name)
     && /(?:请|麻烦).*(?:放回|放到|放在)(?:柜台|台面|桌面)/u.test(clause)));
   const surfaceRequestCompleted = surfaceTargets.length > 0 && surfaceTargets.every(item => initialItemLedger(projected)

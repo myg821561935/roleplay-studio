@@ -1,3 +1,4 @@
+import { buildQuestionHistory } from './questionHistory.js';
 import { actorDepartureEvents, hasPersonMovementSubject } from '../simulation/actorMovementEvidence.js';
 import { collectWorldBookCharacterNames } from '../character/characterContentMode.js';
 
@@ -68,7 +69,7 @@ export function buildSceneContinuity({ messages = [], memory = {}, worldBook = [
       completed.delete(evidence); completed.set(evidence, { evidence, ...source });
     }
   }
-  return { spec: 'lra.scene-continuity/v1', actors: [...actors.values()].slice(-24), completedActions: [...completed.values()].slice(-12), sceneObservations: [...sceneObservations.values()].slice(-4) };
+  return { spec: 'lra.scene-continuity/v1', questions:buildQuestionHistory(messages,names,memory?.worldState?.protagonist?.name || persona?.name || ''), actors: [...actors.values()].slice(-24), completedActions: [...completed.values()].slice(-12), sceneObservations: [...sceneObservations.values()].slice(-4) };
 }
 
 export function renderSceneContinuity(state) {

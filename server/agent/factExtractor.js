@@ -26,6 +26,7 @@ export function buildFactExtractionPrompt({ worldState, messages, narrativeConte
         '只有用户明确选择/确认，或已经形成不可逆且可观察后果的事实，stability 才能写 confirmed；仅由模型在单轮中提出的新支线一律写 candidate。',
         'supporting 条目必须写明 returnsToPillar，说明它回流到哪一项主线、资源、关系或证据；偏航内容标为 drift，不得写入 worldBook。',
         '资源和制度事实尽量写入 worldState.resourceLedger、worldState.obligations、worldState.institutionLedger；必须注明来源、当前持有者/责任人、权属或职权、限制和未清后果。',
+        '只输出新增或发生变化的字段，已校验物品与承诺账本无需复述。没有新事实时输出 {}。各列表不超过6条，避免长篇重复生成导致结构损坏。',
         '只输出 JSON，不要输出解释。JSON 形如：{"worldState":{"protagonist":{},"location":{},"characters":[{"name":"","role":"","encountered":true,"status":""}],"relationships":[],"quests":[],"factions":[],"flags":{},"timeline":[],"resourceLedger":[],"obligations":[],"institutionLedger":[]},"memoryCards":[{"title":"","content":"","extensions":{"stability":"candidate","genre":"","narrativeRole":"supporting","returnsToPillar":""}}],"worldBook":[{"title":"","keywords":[],"content":"","depth":6,"extensions":{"stability":"confirmed","genre":"","narrativeRole":"core","returnsToPillar":""}}]}'
       ].join('\n')
     },
@@ -72,8 +73,15 @@ export function applyFactExtractionResult(memory, content, {
   return syncCharacterRegistry(next, registryContext);
 }
 
-export function parseFactExtractionResult(content) {
-  return parseJsonObject(content);
+export function parseFactExtractionResult(content, {strict=false}={}) {
+  if(!strict)return parseJsonObject(content);
+  let parsed;
+  try { parsed=JSON.parse(String(content||'').trim().replace(/^```(?:json)?\s*/u,'').replace(/\s*```$/u,'')); }
+  catch { throw new Error('FACT_OUTPUT_INVALID_JSON'); }
+  if(!isPlainObject(parsed))throw new Error('FACT_OUTPUT_INVALID_SCHEMA');
+  if(parsed.worldState!==undefined && !isPlainObject(parsed.worldState))throw new Error('FACT_OUTPUT_INVALID_SCHEMA');
+  for(const key of ['memoryCards','worldBook'])if(parsed[key]!==undefined && !Array.isArray(parsed[key]))throw new Error('FACT_OUTPUT_INVALID_SCHEMA');
+  return parsed;
 }
 
 export function normalizeDynamicWorldBookEntries(content, { narrativeContext, evidenceContext } = {}) {

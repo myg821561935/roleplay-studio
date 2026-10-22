@@ -40,6 +40,8 @@ const requiredFiles = [
   'server/simulation/itemMovementEvidence.js',
   'server/simulation/actorMovementEvidence.js',
   'tests/custodyExecutionEvidence.test.js',
+  'server/agent/questionHistory.js',
+  'tests/subjectContainerDialogue.test.js',
   'tests/itemMovementSequence.test.js',
   'scripts/validation-request-budget.mjs',
   'tests/validationRequestBudget.test.js',

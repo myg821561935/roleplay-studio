@@ -7,7 +7,7 @@ import { BackgroundMaintenance } from './backgroundMaintenance.js';
 import { assemblePrompt } from '../agent/promptAssembler.js';
 import { selectGroupSpeaker } from '../agent/groupSpeakerSelector.js';
 import { buildSummaryPrompt, parseSummaryResult, shouldSummarize } from '../agent/summaryScheduler.js';
-import { applyFactExtractionResult, buildFactExtractionPrompt, normalizeDynamicWorldBookEntries } from '../agent/factExtractor.js';
+import { applyFactExtractionResult, buildFactExtractionPrompt, normalizeDynamicWorldBookEntries, parseFactExtractionResult } from '../agent/factExtractor.js';
 import { worldBookIdentity } from '../agent/factCards.js';
 import { estimateTokens } from '../agent/token.js';
 import { VectorMemoryService } from '../agent/vectorMemory.js';
@@ -1173,6 +1173,7 @@ export class AgentService {
         usage,
         routing: result.routing
       });
+      parseFactExtractionResult(result.content, { strict:true });
       const latestAssistant = [...(Array.isArray(session.messages) ? session.messages : [])]
         .reverse()
         .find((message) => message?.role === 'assistant' && message?.excluded !== true && message?.contextExcluded !== true);
@@ -1271,7 +1272,10 @@ export class AgentService {
       const attemptStartedAt = Date.now();
       try {
         signal?.throwIfAborted();
-        const result = await this.providerClient.complete({ provider, messages, tools, signal });
+        const jsonTask=['fact','summary'].includes(taskKey);
+        const requestProvider=jsonTask && /^https:\/\/(?:api\.deepseek\.com|api\.openai\.com)(?:\/|$)/u.test(provider.baseUrl||'')
+          ? {...provider,responseFormat:'json_object'} : provider;
+        const result = await this.providerClient.complete({ provider:requestProvider, messages, tools, signal });
         attempts.push(buildRoutingAttempt({ provider, status: 'success', startedAt: attemptStartedAt }));
         return attachRoutingMetadata(result, {
           taskKey,

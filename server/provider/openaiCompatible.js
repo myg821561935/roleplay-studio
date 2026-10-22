@@ -52,6 +52,7 @@ export function buildOpenAICompatibleRequest({ provider, messages, stream = fals
     temperature: Number(provider.temperature ?? 0.9),
     max_tokens: Number(provider.maxTokens ?? 2000)
   };
+  if (provider.responseFormat==='json_object') body.response_format={type:'json_object'};
   for (const [key, wire, min, max] of [
     ['topP', 'top_p', 0, 1], ['frequencyPenalty', 'frequency_penalty', -2, 2],
     ['presencePenalty', 'presence_penalty', -2, 2], ['seed', 'seed', Number.MIN_SAFE_INTEGER, Number.MAX_SAFE_INTEGER]
