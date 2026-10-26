@@ -12,6 +12,18 @@ test('plain wooden box remains the item container and a later release moves the 
  const m=apply('苏月白把一枚养魂丹放进木匣，合上匣盖，将木匣留在柜台后。她的手离开匣盖。');
  const item=deposited(m);assert.ok(item);assert.equal(item.container,'木匣');assert.equal(item.holder,'');assert.equal(item.custodian,'苏月白');assert.equal(item.location,'柜台后');
 });
+test('a box left on the abbreviated counter keeps its already established physical location',()=>{
+ const m=apply('苏月白把一枚养魂丹放进药铺柜台上的木匣。她合上匣盖，将木匣留在柜上，没有上锁。她收回手。');
+ const item=deposited(m);assert.ok(item);assert.equal(item.holder,'');assert.equal(item.container,'木匣');assert.equal(item.location,'柜台');assert.equal(item.custodian,'苏月白');
+});
+test('a unique deposited box moved inward across the counter keeps its contents on the counter',()=>{
+ const m=apply('苏月白把一枚养魂丹放进素木匣底的软棉上，随后合上盖。苏月白听着，眉头动了一下，只把匣子往柜台里侧挪了两寸，挪到不会被衣袖扫落的位置。');
+ const item=deposited(m);assert.ok(item);assert.equal(item.holder,'');assert.equal(item.container,'木匣');assert.equal(item.location,'柜台里侧');assert.equal(item.custodian,'苏月白');
+});
+for(const later of ['没有把匣子往柜台里侧挪了两寸','打算把匣子往柜台里侧挪两寸','把匣子往柜台上方举了两寸','托着匣子悬空，把匣子往柜台里侧挪了两寸','托着匣子悬空，把匣子往柜台里侧挪了两寸，挪到柜台里侧'])test(`unexecuted or airborne motion does not place a box on the counter: ${later}`,()=>{
+ const m=apply(`苏月白把一枚养魂丹放进木匣。苏月白${later}。`),item=deposited(m);
+ assert.ok(item);assert.equal(item.container,'木匣');assert.notEqual(item.location,'柜台里侧');
+});
 for(const later of ['没有将木匣留在柜台后','打算将木匣留在柜台后','尚未将木匣留在柜台后'])test(`a denied or planned release does not move the box: ${later}`,()=>{
  const m=apply(`苏月白把一枚养魂丹放进木匣，合上匣盖，${later}。`),item=deposited(m);
  assert.ok(item);assert.equal(item.container,'木匣');assert.notEqual(item.location,'柜台后');
@@ -43,6 +55,16 @@ test('generic wooden-box reference does not select one of several differently na
  const m=make();m.worldState.itemLedger=[{id:'pill',name:'养魂丹',quantity:1,owner:'闻雪照',holder:'',custodian:'苏月白',location:'柜台',container:'杉木小匣'},{id:'letter',name:'青信',quantity:1,owner:'闻雪照',holder:'',custodian:'苏月白',location:'柜台',container:'樟木小匣'}];
  const content='苏月白把木匣搬到柜台靠外一侧。',ctx={userMessage:{id:'u2',content:'请把木匣搬到柜台靠外一侧。'},assistantMessage:{id:'a2',content}},env=groundTurnLedgerEnvelope(m,null,ctx);
  const after=env?adjudicateActionEnvelope({memory:m,envelope:env,evidenceContext:ctx}).memory:m;assert.deepEqual(initialItemLedger(after),initialItemLedger(m));
+});
+test('an unnamed relative movement cannot choose between multiple known boxes',()=>{
+ const m=make();m.worldState.itemLedger=[{id:'pill',name:'养魂丹',quantity:1,owner:'闻雪照',holder:'苏月白',location:'木匣',container:'木匣'},{id:'letter',name:'青信',quantity:1,owner:'闻雪照',holder:'苏月白',location:'铁匣',container:'铁匣'}];
+ const content='苏月白把匣子往柜台里侧挪了两寸。',ctx={userMessage:{id:'u2',content:'继续。'},assistantMessage:{id:'a2',content}},env=groundTurnLedgerEnvelope(m,null,ctx),after=env?adjudicateActionEnvelope({memory:m,envelope:env,evidenceContext:ctx}).memory:m;
+ assert.deepEqual(initialItemLedger(after),initialItemLedger(m));
+});
+test('an unqualified cabinet top does not invent a counter as its location',()=>{
+ const m=make();m.worldState.itemLedger=[{id:'pill',name:'养魂丹',quantity:1,owner:'闻雪照',holder:'苏月白',location:'木匣',container:'木匣'}];
+ const content='苏月白将木匣留在柜上。',ctx={userMessage:{id:'u2',content:'继续。'},assistantMessage:{id:'a2',content}},env=groundTurnLedgerEnvelope(m,null,ctx),after=env?adjudicateActionEnvelope({memory:m,envelope:env,evidenceContext:ctx}).memory:m;
+ assert.notEqual(initialItemLedger(after)[0].location,'柜台');
 });
 for(const phrase of ['苏月白把杉木小匣搬到柜台靠外一侧。','苏月白把柜台上的木匣搬到柜台靠外一侧。'])test(`an explicitly distinguished box moves while the other stays: ${phrase}`,()=>{
  const m=make();m.worldState.itemLedger=[{id:'pill',name:'养魂丹',quantity:1,owner:'闻雪照',holder:'',custodian:'苏月白',location:'柜台',container:'杉木小匣'},{id:'letter',name:'青信',quantity:1,owner:'闻雪照',holder:'',custodian:'苏月白',location:'桌面',container:'木匣'}];

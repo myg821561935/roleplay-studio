@@ -97,7 +97,7 @@ function evidence(action, context, { physical = false, itemName = '', items = []
   const start = Math.max(content.lastIndexOf('。', position), content.lastIndexOf('\n', position), content.lastIndexOf('！', position)) + 1;
   const end = content.slice(position + quote.length).search(/[。！？\n]/u);
   const sentence = content.slice(start, end < 0 ? content.length : position + quote.length + end);
-  const motions=[...quote.matchAll(/放在|放到|放回|放进|塞进|收进|收下|收起|收回|取回|拿回|取出|拿起|递给|交给|交到|递到|滑到|移到|搬到|搬至|挪到|挪至|推到|推至|端到|端至|接过|接住|接下|交还|归还|赠给|送给|赠与|转交|落了进去|落到|落入|落在|送到|托进|放入|置于|落进|送回|收入|置入|搁在|搁上|放下|留在|完成|履行|办妥/gu)];
+  const motions=[...quote.matchAll(/放在|放到|放回|放进|塞进|收进|收下|收起|收回|取回|拿回|取出|拿起|递给|交给|交到|递到|滑到|移到|搬到|搬至|挪到|挪至|挪了|推到|推至|推了|端到|端至|接过|接住|接下|交还|归还|赠给|送给|赠与|转交|落了进去|落到|落入|落在|送到|托进|放入|置于|落进|送回|收入|置入|搁在|搁上|放下|留在|完成|履行|办妥/gu)];
   const itemAt=itemName?quote.indexOf(itemName):-1;
   const clauseStart=itemAt<0?0:Math.max(quote.lastIndexOf('，',itemAt),quote.lastIndexOf(',',itemAt),quote.lastIndexOf('；',itemAt))+1;
   const afterItem=itemAt<0?-1:quote.slice(itemAt).search(/[，,；;]/u);
@@ -226,11 +226,11 @@ export function applyGroundedLedgerAction(memory, action, context) {
       if (action.quantity > item.quantity) fail('LEDGER_INSUFFICIENT_QUANTITY');
       if (proof.source === 'user' && actor !== player) fail('LEDGER_PLAYER_ACTION_REQUIRED');
       if (proof.source === 'assistant' && (actor === player || observedActor(memory, clean(context?.assistantMessage?.content), proof.quote)!==actor)) fail('LEDGER_NPC_ACTION_REQUIRED');
-      if (!/放在|放到|放回|放进|塞进|收进|收下|收起|收回|取回|拿回|取出|拿起|递给|交给|交到|递到|滑到|移到|搬到|搬至|挪到|挪至|推到|推至|端到|端至|接过|接住|接下|交还|归还|赠给|送给|赠与|转交|落了进去|落到|落入|落在|送到|托进|放入|置于|落进|送回|收入|置入|搁在|搁上|盒盖扣上|放下|留在/u.test(proof.quote)) fail('LEDGER_MOVEMENT_REQUIRED');
+      if (!/放在|放到|放回|放进|塞进|收进|收下|收起|收回|取回|拿回|取出|拿起|递给|交给|交到|递到|滑到|移到|搬到|搬至|挪到|挪至|挪了|推到|推至|推了|端到|端至|接过|接住|接下|交还|归还|赠给|送给|赠与|转交|落了进去|落到|落入|落在|送到|托进|放入|置于|落进|送回|收入|置入|搁在|搁上|盒盖扣上|放下|留在/u.test(proof.quote)) fail('LEDGER_MOVEMENT_REQUIRED');
       const firstNamedActor = [player,...list(memory.simulation?.actors).map(x=>x.name)].filter(Boolean).map(name=>({name,at:proof.quote.indexOf(name)})).filter(x=>x.at>=0).sort((a,b)=>a.at-b.at)[0];
       if (proof.source === 'user' && firstNamedActor && firstNamedActor.name !== actor && !/^我(?:把|将|取回|拿回|收回)/u.test(proof.quote)
         && !inheritsPlayerItemSubject(proof.quote,clean(context.userMessage?.content),items,[player,...list(memory.simulation?.actors).map(x=>x.name)],player)) fail('LEDGER_ACTION_SUBJECT_MISMATCH');
-      const movementAt=proof.quote.search(/放在|放到|放回|放进|塞进|收进|收下|收起|收回|取回|拿回|取出|拿起|递给|交给|交到|递到|滑到|移到|搬到|搬至|挪到|挪至|推到|推至|端到|端至|接过|接住|接下|交还|归还|赠给|送给|赠与|转交|落了进去|落到|落入|落在|送到|托进|放入|置于|落进|送回|收入|置入|搁在|搁上|盒盖扣上|放下|留在/u);
+      const movementAt=proof.quote.search(/放在|放到|放回|放进|塞进|收进|收下|收起|收回|取回|拿回|取出|拿起|递给|交给|交到|递到|滑到|移到|搬到|搬至|挪到|挪至|挪了|推到|推至|推了|端到|端至|接过|接住|接下|交还|归还|赠给|送给|赠与|转交|落了进去|落到|落入|落在|送到|托进|放入|置于|落进|送回|收入|置入|搁在|搁上|盒盖扣上|放下|留在/u);
       if (/看着|看见|听见|目送|转述|复述/u.test(proof.quote.slice(0,movementAt))) fail('LEDGER_ACTION_SUBJECT_MISMATCH');
       const proposedHolder=actorName(memory,action.holder);
       const holder = fixedDrawerPlacement(proof.quote,action.location) ? '' : proposedHolder;
@@ -400,6 +400,20 @@ export function groundTurnLedgerEnvelope(memory, envelope, context = {}) {
     // to complete another placement, retain the final destination.
     const relativeSurface=value=>/(?:柜台|柜面|台面|桌面)(?:的)?(?:上方|上空|旁边|旁|边|附近)/u.test(value);
     const direct=(directMatches.length>1 && (/^(?:自己(?:的)?)?(?:掌心|掌中|手心|手中|手里|手上)/u.test(directMatches[0][1]) || relativeSurface(directMatches[0][1])))?directMatches.at(-1):directMatches[0];
+    // “柜上” may mean a cupboard rather than the counter. Do not replace an
+    // already grounded surface with the ambiguous bare label “柜”.
+    if(direct && /^柜上(?:$|[，,；;])/u.test(direct[1]))continue;
+    // A completed relative slide identifies the counter surface, but a box
+    // explicitly held aloft is not a landed placement.
+    const counterShift=quote.match(/(?:把|将)(?:那只|这只|整只|那|这)?(?:木匣|铁匣|匣子)(?:往|向)((?:柜台|柜面|台面)(?:里侧|内侧|外侧|中间|正中))(?:挪|推)(?:了|动了)[一二两三四五六七八九十\d]+(?:寸|指|厘米)/u);
+    const quoteAt=assistant.indexOf(quote);
+    const sentencePrefix=quoteAt<0?'':assistant.slice(Math.max(assistant.lastIndexOf('。',quoteAt),assistant.lastIndexOf('！',quoteAt),assistant.lastIndexOf('？',quoteAt),assistant.lastIndexOf('\n',quoteAt))+1,quoteAt);
+    const airborne=/(?:托着|举着|悬空|腾空)[^。！？\n]{0,60}$/u.test(sentencePrefix)
+      && !/(?:放下|松开|落稳|收回手)/u.test(sentencePrefix);
+    const landedShift=counterShift && !unexecutedMotion(quote,counterShift.index)
+      && !airborne && !/托着|举着|悬空|腾空/u.test(quote);
+    if(counterShift && (airborne || /托着|举着|悬空|腾空/u.test(quote))
+      && !/(?:放下|松开|落稳|收回手)/u.test(quote))continue;
     // Reaching the space above or beside a counter does not establish a landed
     // container. Preserve the last confirmed state until placement is explicit.
     if(direct && relativeSurface(direct[1]) && !/地上|地面|地板/u.test(direct[1]))continue;
@@ -407,6 +421,7 @@ export function groundTurnLedgerEnvelope(memory, envelope, context = {}) {
     if (!direct && /(?:木匣|铁匣)的盒盖扣上/u.test(quote) && /丹|信|剑|玉牌/u.test(quote)) location=quote.match(/木匣|铁匣/u)[0];
     if (direct) location=direct[1].match(/地上|地面|地板/u)?.[0] || direct[1].replace(/\*+/gu,'').split(/[—]/u)[0].trim().replace(/(?:里面|之中|之内|上面|里|内|(?<!正|当)中|上)$/u,'');
     else if (/落了进去/u.test(quote)) location=[...quote.matchAll(/暗屉|抽屉|木匣|铁匣|石柜/gu)].at(-1)?.[0]||'';
+    if(landedShift)location=counterShift[1];
     // A completed surface placement has its own object/count. A later spatial
     // comparison ("放在台上，两封之间...") must not turn it into a two-item move.
     // Keep an exact source span, retaining the clause's negations/conditions.
