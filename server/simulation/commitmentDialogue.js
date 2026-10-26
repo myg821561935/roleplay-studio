@@ -11,6 +11,11 @@ export function attributedQuotes({content='',counterparty='',player='',actors=[]
   const result=[];
   for(const q of source.matchAll(/「([^」]+)」|“([^”]+)”|『([^』]+)』/gu)) {
     const prior=continuityProse(source.slice(0,q.index));
+    // Quoted words in a narrated denial or hypothetical are not an utterance.
+    // E.g. “没有立刻答‘好’” explicitly says the character did not say it.
+    const beforeQuote=prior.split(/[。！？\n；;]/u).at(-1)||'';
+    if (/(?:没有|并未|尚未|未曾|不曾|不会|不|没)(?:立刻|马上|立即|急着|直接|再|曾)?(?:答|说|应|回答|回应|开口说)\s*$/u.test(beforeQuote)
+      || /(?:准备|打算|想要|试图|假如|如果|要是)[^，,；;。！？]{0,12}(?:答|说|应|回答|回应)\s*$/u.test(beforeQuote)) continue;
     const hits=[...prior.matchAll(subject)].filter(x=>x[2].trim() && (!/^\s*(?:的(?!声音)|手里|身上|面前)/u.test(x[2])
       // A named person's body performing an action can anchor the nearby
       // pronoun continuing that same person's actions. Possession alone, or
@@ -256,6 +261,21 @@ export function counterpartyRetrievalOffers(options={}) {
     .map(q=>({title:'取回条件',kind:'retrieval-condition',terms:q.text,quote:q.quote}));
 }
 
+// An explicit alternative that closes access until the custodian returns
+// changes an unrestricted retrieval proposal; retain the original quote for
+// the player's decision without claiming that the planned departure happened.
+function availabilityAlternatives({content='',counterparty='',player='',actors=[]}={}) {
+  return attributedQuotes({content,counterparty,player,actors}).filter(q=>{
+    const text=q.text;
+    if(text.length>600 || /如果|假如|要是|也许|可能|过去|曾经|昨天|昨日|[？?]/u.test(text))return false;
+    if(!/要么[^。！？；;]{0,100}(?:落锁|锁店|关门|锁门)[^。！？；;]{0,100}(?:回来|返回)[^。！？；;]{0,20}(?:开给你|开锁|开柜|取回)/u.test(text)
+      || !/要么[^。！？]{0,180}要么/u.test(text))return false;
+    if(/(?:不|不用|不必|无需|不会|没有)[^，,。！？；;]{0,8}(?:落锁|锁店|关门|锁门)/u.test(text)
+      || /(?:随时|任何时候)[^。！？；;]{0,15}(?:都能|都可以|仍可|仍能)(?:取|拿|开)/u.test(text))return false;
+    return true;
+  }).slice(0,3).map(q=>({kind:'availability-alternative',quote:q.quote}));
+}
+
 // A concrete instruction for the player at retrieval may or may not be a
 // condition. Preserve its exact source without deciding what the player agreed.
 function retrievalObservations({content='',counterparty='',player='',actors=[]}={}) {
@@ -388,7 +408,7 @@ export function counterpartyResponse({content='',counterparty='',player='',actor
     const assent=events.findLast(e=>e.decision==='accepted');
     return {decision:'uncertain',quote:assent?.quote || alternative[0].quote,observations:alternative.slice(0,3).map(offer=>({kind:offer.kind==='self-storage'?'self-storage-alternative':'self-placement-alternative',quote:offer.quote}))};
   }
-  const observations=[...inspectionObservations({content,counterparty,player,actors,terms}),...retrievalObservations({content,counterparty,player,actors})];
+  const observations=[...inspectionObservations({content,counterparty,player,actors,terms}),...retrievalObservations({content,counterparty,player,actors}),...(/随时.{0,6}(?:取|领|拿)/u.test(terms)?availabilityAlternatives({content,counterparty,player,actors}):[])];
   if(observations.length && (!result || result.decision==='accepted' || result.decision==='unresolved')){
     const assent=events.findLast(e=>e.decision==='accepted');
     return {decision:'uncertain',quote:assent?.quote || observations[0].quote,observations};

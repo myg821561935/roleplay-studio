@@ -291,3 +291,17 @@ test('numbered assent and retrieval notification retain distinct evidence',()=>{
  m=turn(m,2,'我同意短存，免费保管一枚养魂丹至今日酉时，我可随时取回，不加手续或其他要求。','苏月白沉默。');assert.equal(m.worldState.commitments[0].status,'proposed');
  m=turn(m,3,'请确认原条件。','苏月白说：「我同意原条件，不必唤我。」');assert.equal(m.worldState.commitments[0].status,'committed');
 });
+
+test('negated narrated speech is not an attributable assent',()=>{
+ const opts={counterparty:'苏月白',player:'闻雪照',actors:['苏月白','林青'],terms:'免费保管一枚养魂丹至今日酉时，我可随时取回，不加手续或其他要求',allowShort:true};
+ for(const lead of ['苏月白听完，没有立刻答“好”。','苏月白并未说「可以」。','苏月白不回应「行」。','苏月白想要说「好」。'])assert.notEqual(counterpartyResponse({...opts,content:lead})?.decision,'accepted',lead);
+ const reply='苏月白听完，没有立刻答“好”。她抬眼说：「我同意原条件。」';const response=counterpartyResponse({...opts,content:reply});assert.equal(response?.decision,'accepted');assert.equal(response.quote,'「我同意原条件。」');
+});
+test('a proposed locked absence remains an unresolved alternative, not a completed departure or assent',()=>{
+ const opts={counterparty:'苏月白',player:'闻雪照',actors:['苏月白','林青'],terms:'免费保管一枚养魂丹至今日酉时，我可随时取回，不加手续或其他要求',allowShort:true};
+ const first='苏月白说：「我同意原条件。」';const second='苏月白听完，没有立刻答“好”。她说：「要么你现在把丹放进来，我落锁走人，半个时辰后回来开给你；要么你带着丹跟我一道去。」';
+ const r=counterpartyResponse({...opts,content:second});assert.equal(r?.decision,'uncertain');assert.ok(r.observations.some(o=>o.kind==='availability-alternative' && second.includes(o.quote)));assert.notEqual(r.quote,'“好”');
+ const user='我想商量短存：短存条件是免费保管一枚养魂丹至今日酉时，我可随时取回，不加手续或其他要求。请苏月白回应。';let m=turn(base(),1,user,first);
+ m=turn(m,2,'我同意短存，免费保管一枚养魂丹至今日酉时，我可随时取回，不加手续或其他要求。',second);assert.equal(m.worldState.commitments[0].status,'proposed');assert.equal(m.worldState.commitments[0].counterpartyResponse.decision,'uncertain');assert.ok(m.worldState.commitments[0].counterpartyResponse.observations.some(o=>o.kind==='availability-alternative'));
+ for(const reply of ['苏月白说：「要么你存丹，我不落锁，回来开给你；要么你带丹走。」','林青说：「要么你存丹，我落锁走人，半个时辰后回来开给你；要么你带丹走。」','苏月白说：「要么存丹，我落锁回来开给你；要么你带丹走，随时都可以取。」'])assert.notEqual(counterpartyResponse({...opts,content:reply})?.observations?.some(o=>o.kind==='availability-alternative'),true,reply);
+});
