@@ -105,6 +105,12 @@ test('a temporal clause about a completed player remark does not steal the next 
  assert.equal(counterpartyResponse({...opts,content:good})?.decision,'accepted');
  for(const content of ['苏月白捣药。闻雪照把话说完的时候，林青开口：「我同意。」','苏月白捣药。闻雪照把话说完的时候，药僮走来，说：「我同意。」','苏月白捣药。闻雪照说：「我同意。」'])assert.notEqual(counterpartyResponse({...opts,content})?.decision,'accepted',content);
 });
+test('a concrete restatement followed by 那就这样 records consent to the unique proposal',()=>{
+ const opts={counterparty:'苏月白',player:'闻雪照',actors:['苏月白','林青'],terms:'免费保管至今日酉时，我随时取回',allowShort:true};
+ const good='苏月白说：「存到酉时，随时取回，不收钱。」她点了点桌面。「我听着是这样，那就这样。」';
+ assert.equal(counterpartyResponse({...opts,content:good})?.decision,'accepted');
+ for(const content of ['苏月白说：「存到午时，随时取回。」她点头。「我听着是这样，那就这样。」','苏月白说：「存到酉时，随时取回。」林青说：「我不同意。」苏月白说：「我听着是这样，那就这样。」','苏月白说：「如果存到酉时，随时取回。」她摇头。「我听着是这样，那就这样。」','苏月白说：「存到酉时，随时取回。」她问：「我听着是这样，那就这样？」'])assert.notEqual(counterpartyResponse({...opts,content})?.decision,'accepted',content);
+});
 test('a question, hypothetical or negated inability does not become refusal of the original offer',()=>{
  const opts={counterparty:'苏月白',player:'闻雪照',actors:['苏月白'],terms:'免费保管至今日酉时'};
  for(const content of ['苏月白说：「原话我接不住吗？」','苏月白说：「如果原话我接不住，我会告诉你。」','苏月白说：「原话我不是接不住。」'])assert.notEqual(counterpartyResponse({...opts,content})?.decision,'declined',content);

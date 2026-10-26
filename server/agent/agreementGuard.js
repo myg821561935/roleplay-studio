@@ -260,6 +260,10 @@ function custodianDialogueSpeaker(content, at, people) {
   const prior=continuityProse(content.slice(0,at));
   const names=people.filter(Boolean).map(name=>String(name).replace(/[.*+?^${}()|[\]\\]/g,'\\$&'));
   if(!names.length)return '';
+  const rawPrior=content.slice(0,at);
+  const direct=rawPrior.match(new RegExp(`(${names.join('|')})(?:说|问|答|答道|说道|开口|回答|应道|笑道)[：:\\s]*$`,'u'))?.[1];
+  if(direct)return direct;
+  if(/(?:药僮|学徒|徒弟|客人|顾客|伙计|店员|少年|少女|陌生人|路人)(?:说|问|答|答道|说道|开口|回答|应道)[：:\s]*$/u.test(rawPrior))return '';
   // A name at the beginning of a narrative clause is a candidate subject;
   // a name after a verb (e.g. 看向沈砚) is an object, not a new speaker.
   // Do not require an open-ended list of expressions such as 微笑 or 皱眉.
@@ -296,6 +300,10 @@ function unavailableDuringCustody(narrative, record, user, people) {
   });
   for(const quote of narrative.matchAll(/「([^」]+)」|“([^”]+)”|『([^』]+)』/gu)) {
     const value=quote[1]||quote[2]||quote[3];
+    const plannedAway=/(?:我|本人)(?:(?:今日|今天|午后|下午|上午|明日|明天|稍后|一会儿|等会儿)){0,3}(?:要|会|将|打算|准备)(?:去|前往|出门|外出|离开)[^。！？；;]{1,20}/u.test(value);
+    const earlyWait=/(?:你|人)?来得比我(?:还)?早[^。！？；;]{0,20}(?:等|候)/u.test(value);
+    const optionalWait=/(?:可以|可选择|愿意|不妨)[^。！？；;]{0,10}(?:等|候)|(?:不用|不必|无需)[^。！？；;]{0,8}(?:等|候)|(?:也可以|也可|或者|还可以)[^。！？；;]{0,16}(?:取|领|拿|找)/u.test(value);
+    if(plannedAway && earlyWait && !optionalWait && custodianDialogueSpeaker(narrative,quote.index,people)===custodian)return true;
     const absence=value.match(absent);
     if(!absence||!(positiveWait(value)||unavailable.test(value))||!/(?:你|您|取|领|(?:不在|离开|外出)(?:时|的时候)来)/u.test(value))continue;
     if(/回忆|转述|讲述|听说|曾经|以前|过去|当时|昨天|昨日|(?:她|他)说(?:过)?/u.test(value.slice(0,absence.index)))continue;
@@ -455,9 +463,15 @@ export function inspectAgreementReply(content, memory, userMessage) {
   const namedCustody=custodyRecords.filter(record=>record.title && scope.user.includes(record.title));
   const attributionRecord=namedCustody.length===1?namedCustody[0]:!namedCustody.length&&custodyRecords.length===1?custodyRecords[0]:null;
   if(attributionRecord)issues.push(...inspectPlayerTermsAttribution(narrative,attributionRecord.terms,scope.user,[playerName,...npcNames],playerName));
-  for(const record of activeEffective) {
+  // A current user proposal is not yet a bilateral promise. If the NPC has
+  // explicitly accepted it in this reply, its own proposed performance must
+  // nevertheless remain consistent with the terms it just accepted.
+  const acceptedProposals=extraBoundary.test(scope.user) ? rows(projected.worldState?.commitments).filter(record=>record.status==='proposed'
+    && record.counterpartyResponse?.decision==='accepted' && record.history?.[0]?.source==='user') : [];
+  for(const record of [...activeEffective,...acceptedProposals]) {
     if(/随时.{0,6}(?:取|领|拿)/u.test(record.terms||'') && unavailableDuringCustody(narrative,record,scope.user,[playerName,...npcNames])) {
-      issues.push({kind:'custodian-unavailable',evidence:`${record.counterparty}承诺${record.terms}，不能在自己不在时要求玩家等其回来才办理取回。除非玩家明确同意，须保持随时可取，或说明仍在协商。`});
+      const basis=record.status==='proposed'?'回应接受':'承诺';
+      issues.push({kind:'custodian-unavailable',evidence:`${record.counterparty}${basis}${record.terms}，不能在自己不在时要求玩家等其回来才办理取回。除非玩家明确同意，须保持随时可取，或说明仍在协商。`});
     }
   }
   for(const request of scope.user.split(/[。！？\n；;]/u)) {

@@ -157,6 +157,19 @@ test('no proposal or agreement means an NPC is free to discuss potential terms',
  const m=memory();m.worldState.commitments=[];
  assert.deepEqual(kinds('陈舟说：「不可代取，落过册的才算数。我不在时来要等我回来。」',m,'我想商量短存，不加手续或其他要求。'),[]);
 });
+test('an accepted player proposal cannot combine planned absence with mandatory early-arrival waiting',()=>{
+ const m=memory();m.worldState.commitments=[];
+ const user='我想商量短存：短存条件是免费保管凝露丹至今日酉时，我可随时取回，不加手续或其他要求。请陈舟回应。';
+ const lead='陈舟说：「存到酉时，随时取回，不收钱。」她点头：「我听着是这样，那就这样。」';
+ const conflict='陈舟说：「我午后要去城东，最迟申时回来。你来得比我还早，就在这儿坐着等，我不出门。」';
+ assert.ok(kinds(lead+conflict,m,user).includes('custodian-unavailable'));
+ for(const reply of [
+  lead+'陈舟说：「我午后要去城东，你来得比我早，可以在这里等，也可以找徒弟取。」',
+  lead+'陈舟说：「我午后原本要去城东，后来决定不去了。」',
+  '陈舟说：「这短存我不接受。我午后要去城东，来得比我早就在这里等。」',
+  lead+'林青说：「我午后要去城东，你来得比我早就在这里等。」'
+ ])assert.ok(!kinds(reply,m,user).includes('custodian-unavailable'),reply);
+});
 test('explicitly accepted restriction and waiting are respected',()=>{
  const m=memory('committed');m.worldState.commitments[0].terms='保管凝露丹，随时可取，不可代取';
  assert.ok(!kinds('陈舟说：「不可代取。」',m,'继续。').includes('unconfirmed-condition'));

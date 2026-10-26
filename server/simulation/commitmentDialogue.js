@@ -119,7 +119,7 @@ export function counterpartyDisclosureOffers(options={}) {
 export function counterpartyResponse({content='',counterparty='',player='',actors=[],terms='',allowShort=false}={}) {
   if(!counterparty)return null;
   const source=String(content||'');
-  const events=[];let hasChangedTerms=false;
+  const events=[];let hasChangedTerms=false,previousQuote=null;
   for(const q of attributedQuotes({content,counterparty,player,actors})) {
     const originalTime=offerDeadline(terms),replyTime=offerDeadline(q.text);
     const extra=q.text.match(/(?:你(?:得|要|需要|须|必须)(?:先)?(?:交|付|给|签|做|办理)?|(?:收取|另收|加收|需要))(押金|保管费|手续费|费用|签字|登记)/u)?.[1]||'';
@@ -128,6 +128,17 @@ export function counterpartyResponse({content='',counterparty='',player='',actor
     const disputeRule=!!disputeCondition(q.text);
     const changedTerms=!!(originalTime && replyTime && originalTime!==replyTime) || !!(extra && !explicitlyAgreed) || disputeRule || !!disclosureCondition(q.text);
     hasChangedTerms ||= changedTerms;
+    // Two successive quotes from the same character can form one response:
+    // a concrete restatement of the offer followed by “那就这样”. Do not
+    // bridge another quotation, an uncertain restatement or a different time.
+    const gap=previousQuote ? source.slice(previousQuote.index+previousQuote.quote.length,q.index) : '';
+    const priorTerms=previousQuote?.text||'';
+    const restatedConsent=allowShort && previousQuote && gap.length<=200 && !/[「」“”『』]/u.test(gap)
+      && originalTime && offerDeadline(priorTerms)===originalTime && /随时.{0,6}(?:取|领|拿)/u.test(priorTerms)
+      && !/(?:不答应|不同意|不接受|不接|如果|假如|可能|也许|[？?])/u.test(priorTerms)
+      && /(?:我听着是这样|你说的(?:是)?这样|条件是这样)[，,]?(?:那)?就这样/u.test(q.text)
+      && !/(?:不|没有|如果|假如|要是|可能|也许)[^，,；;。！？]{0,12}(?:就这样|听着是这样)|[？?]/u.test(q.text);
+    if(restatedConsent && !changedTerms)events.push({decision:'accepted',quote:q.quote.length<=1000?q.quote:q.text.trim(),index:q.index});
     // An unambiguous offer to receive the item and personally return it on
     // request is a response to the uniquely identified custody proposal.
     // Preserve the spoken quote; never infer that the player has delivered it.
@@ -152,6 +163,7 @@ export function counterpartyResponse({content='',counterparty='',player='',actor
       const preceding=sentence.slice(0,Math.max(0,acceptAt)).split(/[，,]/u).at(-1)||'';
       if(accept && !changedTerms && !question && !uncertain && !/(?:不|没|未|不能|尚未|并非|没有|不会|如果|假如|若)[^，,；;。！？]{0,12}$/u.test(preceding))events.push({decision:'accepted',quote:q.quote.length<=1000?q.quote:sentence.trim(),index:q.index});
     }
+    previousQuote=q;
   }
   // A clearly attributed nod is an ordinary response to the current offer,
   // but an explicitly declined response later takes precedence.
