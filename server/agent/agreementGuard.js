@@ -16,6 +16,20 @@ const conditions = /押金|费用|手续费|保管费|凭条|凭据|收据|签�
 const gate = /必须|得先|才(?:能|给|让|肯(?:给|还|收|开|取|放|交|让)|算|认|开|还|收|取)|不(?:先)?(?:交|付|签|画|给|提供|拿出|出示|带|留|保证|答应|接受)[^。！？]{0,22}就|否则|不然|我只认|只凭|只认|你先给|不代领|不得代领|不能代领|归谁/u;
 const imposed = /你(?:已经)?(?:答应|同意|承诺)|说好|约定|规矩|写的是|另加|得加|还要|还得/u;
 
+// A condition marker must be attached to the actual gate, not merely appear
+// later in the same long sentence about a different person or object.
+function linkedConditionMarkers(sentence, markers) {
+  const clauses=String(sentence).split(/[，,；;]|但是|不过|可是|但/u).map(x=>x.trim()).filter(Boolean);
+  return markers.filter(marker=>clauses.some((clause,index)=>{
+    if(!clause.includes(marker))return false;
+    if(gate.test(clause) || imposed.test(clause))return true;
+    const next=clauses[index+1]||'',previous=clauses[index-1]||'';
+    if(/^(?:我|你|她|他|就)?(?:才能|才可以|才开|才给|才还|才收|才取|才认|才算|方可|方能|否则|不然)/u.test(next))return true;
+    return /(?:你(?:已经)?(?:答应|同意|承诺)|说好|约定)(?:过|了|是|要)?$/u.test(previous)
+      && /^(?:你)?(?:要|得|须|需|必须|先)/u.test(clause);
+  }));
+}
+
 function containerMention(value) {
   const text=String(value||''),wood=woodenContainerIn(text),other=text.match(/青瓷匣|瓷匣|竹匣|铜匣|玉匣|铁匣/u)?.[0]||'';
   if(!wood)return other;if(!other)return wood;
@@ -595,7 +609,8 @@ export function inspectAgreementReply(content, memory, userMessage) {
       && !/(?:不是|并非|没有说|没说)[^。！？]{0,10}你(?:必须|得|要|需要|先)/u.test(sentence);
     // Negated requirements and explicit optional advice are not added gates.
     if (/不(?:需要|要求|增加|附加|另收|必|用|收)|无需|无须|不影响|照原条件|原条件不变/u.test(sentence) && !/但是|不过|只是|但|否则|不然/u.test(sentence)) continue;
-    if ((conditionsApply || pickupGate) && newMarkers.length && (gate.test(sentence) || imposed.test(sentence))) issues.push({kind:'unconfirmed-condition',evidence:sentence.slice(0,260),markers:newMarkers});
+    const linkedMarkers=linkedConditionMarkers(sentence,newMarkers);
+    if ((conditionsApply || pickupGate) && linkedMarkers.length) issues.push({kind:'unconfirmed-condition',evidence:sentence.slice(0,260),markers:linkedMarkers});
     else if (conditionsApply && sentence.split(/[，,；;]|但是|不过|可是|但/u).some(clause=>/(?:添|加|补)[^。！？]{0,14}(?:条件|条款|规矩|要求)/u.test(clause) && !/(?:不是|并非|并不是|没有|不会|不再|不)[^，,；;。！？—]{0,8}(?:添|加|补)/u.test(clause))) issues.push({kind:'renegotiation-during-execution',evidence:sentence.slice(0,260)});
   }
   // Validate agreed custody against the same conservative projection used at

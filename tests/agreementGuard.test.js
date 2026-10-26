@@ -197,3 +197,11 @@ test('an NPC storing the item placed by the player can fulfill custody without a
  const u='甲把一枚养魂丹放在柜台。暂存现在可以实际收存，请乙把养魂丹放进木匣。';
  assert.deepEqual(inspectAgreementReply('乙将甲放在柜台上的那枚养魂丹放进木匣，木匣搁回药柜。',m,u).issues,[]);
 });
+
+test('third-party evidence risk is not a player pickup requirement',()=>{
+ const risk='「找上门的若讲道理，我陪他讲；若只认册子不认人，你留下的东西，就成了他的凭据。」';
+ const noCondition=text=>!inspectAgreementReply(text,memory,userMessage).issues.some(x=>x.kind==='unconfirmed-condition');
+ assert.equal(noCondition(risk),true);
+ for(const text of ['「第三人只认册子，你留下的东西会成为他的凭据。」','「那人只认自己的规矩，这封信可能成为他的凭据。」'])assert.equal(noCondition(text),true,text);
+ for(const text of ['「你必须出示凭据才能取回。」','「凭据我只认完整封条。」','「你先交押金，才能取回。」','「那人只认册子，但你必须提供凭据才能取回。」','「你答应过，要签字。」'])assert.equal(noCondition(text),false,text);
+});
