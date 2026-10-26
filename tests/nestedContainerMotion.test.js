@@ -201,3 +201,15 @@ test('taking an item out of a box and moving the item is not a whole-box move',(
  const result=apply(m,content,'继续。','b');
  assert.equal(item(result).holder,'');assert.equal(item(result).location,'柜台正中');assert.equal(item(result).container||'','');
 });
+
+test('a person remaining behind the counter does not overwrite a box moved onto it',()=>{
+ const m=base();Object.assign(m.worldState.itemLedger[0],{location:'柜台内侧',container:'木匣',holder:'',custodian:'苏月白'});
+ const content='苏月白听了闻雪照的请求，转身从柜台内侧托起木匣，匣盖始终合着。苏月白将装有一枚养魂丹的整只木匣从柜台内侧搬到柜台上，没有取出丹药。木匣落稳，她松开手，仍留在柜台后。丹药在匣中，尚未交还闻雪照，依旧由苏月白代为保管。';
+ const after=apply(m,content,'请苏月白把装着丹的整只木匣搬到柜台上，不要取出里面的东西。','person-after-release');
+ assert.deepEqual([item(after).location,item(after).container,item(after).holder,item(after).custodian,item(after).owner],['柜台','木匣','','苏月白','闻雪照']);
+});
+test('an explicitly relocated box remains movable after its custodian releases it',()=>{
+ const m=base();Object.assign(m.worldState.itemLedger[0],{location:'柜台内侧',container:'木匣',holder:'',custodian:'苏月白'});
+ const after=apply(m,'苏月白把装着养魂丹的木匣搬到柜台上。木匣落稳，她松开手，又把木匣留在柜台后。','继续。','explicit-box');
+ assert.equal(item(after).location,'柜台后');assert.equal(item(after).container,'木匣');
+});

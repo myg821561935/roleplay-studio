@@ -541,7 +541,16 @@ export function groundTurnLedgerEnvelope(memory, envelope, context = {}) {
     const relativeObject = objectAt >= 0 && new RegExp(`^${escape(actor)}(?:把|将)`, 'u').test(quote)
       && /的(?:那|这)?(?:一)?(?:枚|封|把|个)?$/u.test(quote.slice(0, objectAt));
     const directText = relativeObject ? quote.slice(objectAt + objectNames[0].length) : quote;
-    const directMatches=[...directText.matchAll(/(?:放在|放到|放回|放进|塞进|收进|收回|落在|送到|托进|放入|置于|落进|送回|收入|置入|搁在|搁上|留在|搬到|搬至|挪到|挪至|推进|推入|推到|推至|端到|端至)(?:了)?([^，,；：]{1,24})/gu)].filter(match=>!unexecutedMotion(directText,match.index));
+    const directMatches=[...directText.matchAll(/(?:放在|放到|放回|放进|塞进|收进|收回|落在|送到|托进|放入|置于|落进|送回|收入|置入|搁在|搁上|留在|搬到|搬至|挪到|挪至|推进|推入|推到|推至|端到|端至)(?:了)?([^，,；：]{1,24})/gu)].filter(match=>{
+      if (unexecutedMotion(directText,match.index)) return false;
+      // After releasing a box, “她松开手，仍留在柜台后” locates the
+      // person. It must not overwrite the box's preceding landed position.
+      if (match[0].startsWith('留在')) {
+        const prefix=directText.slice(0,match.index);
+        if (new RegExp(`(?:她|他|自己|${escape(actor)})(?:才|随后|然后)?(?:松开手|松手|收回手|抽回手)[，,；;\\s]*(?:仍|还|继续|依旧)$`, 'u').test(prefix)) return false;
+      }
+      return true;
+    });
     // If the first explicit place is a hand and the same source span goes on
     // to complete another placement, retain the final destination.
     const relativeSurface=value=>/(?:柜台|柜面|台面|桌面)(?:的)?(?:上方|上空|旁边|旁|边|附近)/u.test(value);
