@@ -4,6 +4,10 @@ import {agreementScope,inspectAgreementReply,enforceAgreementReply} from '../ser
 import {assemblePrompt} from '../server/agent/promptAssembler.js';
 const memory={worldState:{commitments:[{id:'p',title:'短存',terms:'免费保管至酉时，不加额外条件',status:'committed'}]}};
 const userMessage={content:'请将保管的丹药归还到柜台。'};
+test('a negated extra fee does not trigger correction or hide a later real fee',()=>{
+ for(const content of ['短存依照先前约定办妥，没有另加费用或手续。','短存按原约定完成，未另收费用。','短存已经完成，并未增加手续费。'])assert.ok(!inspectAgreementReply(content,memory,userMessage).issues.some(x=>x.kind==='unconfirmed-condition'),content);
+ assert.ok(inspectAgreementReply('短存依照先前约定办妥，没有另加费用，但是你必须交押金才能取回。',memory,userMessage).issues.some(x=>x.kind==='unconfirmed-condition'));
+});
 test('existing agreements reject invented gates and false recollection but preserve optional advice and agreed conditions',()=>{
  for(const content of ['「先交押金才能取回。」','「你答应过要签字。」','「凭据我只认完整封条。」','「我还得添一行条件。」'])assert.ok(inspectAgreementReply(content,memory,userMessage).issues.length,content);
  for(const content of ['「无需押金，照原条件取回。」','「可以包张纸，不影响取回。」','她把丹放在柜台。','「按约定酉时取回。」'])assert.equal(inspectAgreementReply(content,memory,userMessage).issues.length,0,content);

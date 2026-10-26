@@ -581,7 +581,7 @@ export function inspectAgreementReply(content, memory, userMessage) {
       || (surfaceRequestCompleted && /要(?:收|取|拿)[，,]你自己(?:收|取|拿)(?:[，,；;」]|$)/u.test(sentence));
     if(!ordinaryPickup && delegatedPhysicalRequest && /你自己(?:把(?!握)|将|放(?!心)|拿(?!主意)|收|取|装)|你来(?:放|装)|你先给我一句|由你(?:把|将|放|装)/u.test(sentence)) { issues.push({kind:'delegated-extra-step',evidence:sentence.slice(0,260)});continue; }
     const markers = [...sentence.matchAll(conditions)].filter(match=>!disclaimedOrOtherShopRestriction(sentence,match)).map(x=>x[0]);
-    const positiveClauses=sentence.split(/[，,；;]|但是|不过|但/u).filter(clause=>!/(?:不需要|无需|无须|不用|不收|不必|不要求|不增加|不附加|不另收)[^，,；;]{0,14}(?:押金|费用|手续|签字|凭据|封条)/u.test(clause)).join('，');
+    const positiveClauses=sentence.split(/[，,；;]|但是|不过|但/u).filter(clause=>!/(?:不需要|无需|无须|不用|不收|不必|不要求|不增加|不附加|不另收|没有(?:再|另)?(?:加|收|增加|收取)|并未(?:再|另)?(?:加|收|增加|收取)|未(?:再|另)?(?:加|收|增加|收取))[^，,；;]{0,14}(?:押金|费用|手续费|手续|签字|凭据|封条)/u.test(clause)).join('，');
     const newMarkers = [...new Set(markers)].filter(marker=>{
       if(!positiveClauses.includes(marker)||positivelyMentions(terms,marker))return false;
       const accepted=scope.user.match(new RegExp(`我(?:同意|答应|接受|授权)([^，,；;。！？]{0,12})${marker.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')}`,'u'));

@@ -8,6 +8,11 @@ import {counterpartyCabinetOffers,counterpartyDisputeOffers,counterpartyDisclosu
 const base=()=>ensureSimulationMemory({worldState:{location:'药铺',protagonist:{name:'闻雪照',inventory:['养魂丹']}},simulation:{actors:[{id:'su',name:'苏月白',location:'药铺',status:'在场'},{id:'lin',name:'林青',location:'药铺',status:'在场'}]}});
 function turn(memory,n,user,assistant){const context={userMessage:{id:`u${n}`,content:user},assistantMessage:{id:`a${n}`,content:assistant}};const envelope=groundTurnLedgerEnvelope(memory,null,context);return envelope?adjudicateActionEnvelope({memory,envelope,evidenceContext:context}).memory:memory;}
 const first='苏月白说：「原短存我不接。」她指向柜子。「这格柜空着，地方我让给你，从现在起到午前。丹你自己放进去，钥匙你自己收着，不收费。」';
+test('simultaneous player confirmation and NPC assent retain both evidence records',()=>{
+ const user='我想商量短存：短存条件是免费保管一枚养魂丹至今日酉时，我可随时取回，不加手续或其他要求。请苏月白回应。';
+ let m=turn(base(),1,user,'苏月白说：「保管不收钱，格子给你空着，具体还要商量。」');assert.equal(m.worldState.commitments[0].status,'proposed');assert.notEqual(m.worldState.commitments[0].counterpartyResponse?.decision,'accepted');
+ m=turn(m,2,'我同意短存，免费保管一枚养魂丹至今日酉时，我可随时取回，不加手续或其他要求。','苏月白说：「成。」她点头：「一枚丹，酉时前随时取，不加手续。」');const c=m.worldState.commitments[0];assert.equal(c.status,'committed');assert.equal(c.counterpartyResponse.decision,'accepted');assert.equal(c.counterpartyResponse.messageId,'a2');assert.equal(c.counterpartyResponse.quote,'「成。」');assert.equal(c.history.at(-1).source,'user');
+});
 test('waiving fees is not refusal and identity questions remain unresolved evidence',()=>{
  const opts={counterparty:'苏月白',player:'闻雪照',actors:['苏月白','林青'],terms:'免费保管一枚养魂丹至今日酉时，我可随时取回，不加手续或其他要求',allowShort:true};
  for(const fee of ['你的费用','您的手续费','任何费用','一文钱','你的一枚灵石'])assert.notEqual(counterpartyResponse({...opts,content:`苏月白说：「我不收${fee}。」`})?.decision,'declined',fee);

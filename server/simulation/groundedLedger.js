@@ -258,6 +258,7 @@ export function applyGroundedLedgerAction(memory, action, context) {
   if (action.type === 'commitment.update') {
     const proof = evidence(action, context);
     const records = list(state.commitments), old = records.find(x => x.id === action.commitmentId);
+    let confirmedResponse=null;
     if (old?.status === action.status && action.status!=='proposed') fail('LEDGER_DUPLICATE_TRANSITION');
     if (action.status === 'proposed') {
       if(old) {
@@ -294,6 +295,7 @@ export function applyGroundedLedgerAction(memory, action, context) {
           if(proof.source==='user')validatePlayerConfirmation(memory,old,proof);
           else if(proof.source!=='assistant' || !old.playerConfirmation || response?.decision!=='accepted' || response.quote!==proof.quote)fail('LEDGER_PLAYER_CONFIRMATION_REQUIRED');
           if(response ? response.decision!=='accepted' : old.counterpartyResponse?.decision!=='accepted')fail('LEDGER_COUNTERPARTY_CONFIRMATION_REQUIRED');
+          if(response?.decision==='accepted')confirmedResponse=response;
         } else if(proof.source!=='user')fail('LEDGER_PLAYER_CONFIRMATION_REQUIRED');
         const attributedNpc = list(memory.simulation?.actors).filter(x => x.name !== player).some(x => new RegExp(`^[*\\s]*${escape(x.name)}.{0,12}(?:说|问|声称|告诉)`, 'u').test(proof.sentence));
         if (action.status==='rejected' && (attributedNpc || /转述|复述|声称|谎称|假装|照读|念出|听说|你刚才说|你说过|是否|会不会|吗|么[？?]/u.test(proof.sentence))) fail('LEDGER_PLAYER_CONFIRMATION_REQUIRED');
@@ -314,7 +316,7 @@ export function applyGroundedLedgerAction(memory, action, context) {
           if (!executor || executor === player) fail('LEDGER_PLAYER_EXECUTION_REQUIRED');
         }
       }
-      if(action.status==='committed' && proof.source==='assistant')old.counterpartyResponse={decision:'accepted',quote:proof.quote,messageId:proof.messageId};
+      if(action.status==='committed' && confirmedResponse)old.counterpartyResponse={...confirmedResponse,messageId:context?.assistantMessage?.id||''};
       old.status = action.status; old.history.push({ status: action.status, ...proof });
     }
     state.commitments = records;
