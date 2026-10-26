@@ -42,7 +42,7 @@ export function renderAgreementGuard(memory, userMessage) {
   if (!scope.active) return '';
   return ['# 已确认约定的执行边界',
     '下列为已同意的原条件；执行阶段不能擅自新增费用、抵押、凭证、担保、赔偿、代领限制、截止时间或其他门槛，也不能把NPC新说法写成玩家已答应。收存、归还、取回本身不触发重新议价。',
-    '完成玩家本轮明确请求；已经明确委托NPC的动作，不能要求玩家再做一步或再确认一次，更不能补写玩家已经代做。不要先完成一半，再用额外手续或条款让玩家继续确认。普通包装和保管细节不是新合同，也不能使取回资格失效。若玩家提出不加条件的方案，角色可以拒绝或提出待协商的替代方案，但不能先接受再强制指定容器或其他新条件。可选建议必须不影响原约定执行。玩家明确要求重新协商时，可以提出新方案，但未获同意的方案不能生效。',
+    '完成玩家本轮明确请求；已经明确委托NPC的动作，不能要求玩家再做一步或再确认一次，更不能补写玩家已经代做。不要先完成一半，再用额外手续或条款让玩家继续确认。普通包装和保管细节不是新合同，也不能使取回资格失效。若玩家提出不加条件的方案，角色可以拒绝或提出待协商的替代方案，但不能声称接受原方案又将未约定的包装限制、逾期处置或其他要求说成已经生效。即使保管期限届满，物品所有权和处置权也不能自动转移；可以提出新方案等待玩家决定。可选建议必须不影响原约定执行。玩家明确要求重新协商时，可以提出新方案，但未获同意的方案不能生效。',
     '物品代称优先依据当前持有人、所在位置、容器及最近明确提及对象。多个对象均符合时不要猜；只澄清无法判断的对象，不新增交易条件。已放到柜台不等于已交到玩家手中，整匣移动不等于物品出匣。',
     '发生收存、交接或归还时，用一个自然短句明确实际角色姓名、完整物品名、放进/放在等实际移动和具体容器或位置，之后可以使用代称。不能只有包装的中间过程或“它进去了”。正文、状态栏和动作块必须指向同一事实；动作证据引用实际发生的正文，不引用尚未执行的玩家请求。',
     '仍在保管且承诺随时可取的物品必须保持可取回。不得自行离场或把钥匙带走后让玩家等待；需要离开时先处理交还，或提出方案等待玩家明确同意，不能自动代替玩家授权第三人。物品交还后可正常离场。已确实离场的人不能瞬移，须沿真实经过返回。',
@@ -58,7 +58,7 @@ function positivelyMentions(terms, marker) {
 // A proposed deal can be declined or counteroffered. Check only an explicit
 // acceptance followed by a mandatory storage vessel, or an already committed
 // custody agreement. Optional packaging advice remains ordinary dialogue.
-function mandatoryStorageVessel(narrative, user, records, player, people) {
+function inspectCustodyBoundaries(narrative, user, records, player, people) {
   const committed=records.some(r=>/保管|寄存|短存|暂存/u.test(`${r.title||''} ${r.terms||''}`));
   const proposal=extraBoundary.test(user) && /保管|寄存|短存|暂存/u.test(user);
   if(!committed && !proposal)return [];
@@ -66,14 +66,34 @@ function mandatoryStorageVessel(narrative, user, records, player, people) {
   const explicitUser=/我(?:同意|接受|要求|指定)|请(?:用|放进|放入|收进)/u.test(user);
   const namedVessel=/(?:青瓷|瓷|木|竹|铜|玉|铁)(?:制|质|小|方|长)?(?:匣|盒|罐|瓶|袋)|(?:这|那)(?:一)?(?:只|个|口)(?:匣子|盒子|罐子|瓶子|袋子)?/u;
   const required=/(?:放|存|寄|收)(?:的话|就)?(?:只|仅)(?:能|准|许)?(?:放|存|寄|收)?(?:在|进|入|用)?[^，,；;。！？]{0,14}(?:匣|盒|罐|瓶|袋|这只|那只)|(?:必须|只能|只准|只许|非得|务必)(?:用|放进|放入|收进|存进|寄在|放在)[^，,；;。！？]{0,14}(?:匣|盒|罐|瓶|袋|这只|那只)|(?:放|存|寄)就(?:放|存|寄)(?:在|进|入)?(?:这|那)(?:一)?(?:只|个|口)(?:匣子|盒子|罐子|瓶子|袋子)?/u;
+  // Detect an actual promise to store, not merely a mention of storage or a
+  // conditional offer. It may be phrased as “药铺代管到酉时” instead of “我同意”.
+  const promise=/(?:我|我们|本铺|本店|药铺|店里)(?:免费|替你|代你|替|代|为你|会|将|可以|就|便){0,4}(?:代管|保管|寄存|收存|收下)(?:到|至|直至|至于|至今日|至今天|一枚|这枚|那枚|丹|物品|东西|你|，|,|。|$)/u;
   let accepted=committed;
   for(const q of narrative.matchAll(/「([^」]+)」|“([^”]+)”|『([^』]+)』/gu)) {
     const value=q[1]||q[2]||q[3];
     const speaker=custodianDialogueSpeaker(narrative,q.index,people);
     if(speaker && speaker===player)continue;
     for(const sentence of value.split(/[。！？\n；;]/u)) {
-      if(proposal && /(?:我(?:应|答应|同意|接受)(?:了|下来)?|(?:条件|方案|约定)(?:我)?(?:应|答应|同意|接受)(?:了|下来)?)/u.test(sentence)
-        && !/(?:不|没|未|不能|尚未|并非|没有|不会|如果|假如|若)[^，,；;。！？]{0,8}(?:应|答应|同意|接受)/u.test(sentence))accepted=true;
+      const affirmative=/(?:我(?:应|答应|同意|接受)(?:了|下来)?|(?:条件|方案|约定)(?:我)?(?:应|答应|同意|接受)(?:了|下来)?)/u.test(sentence) || promise.test(sentence);
+      if(proposal && affirmative
+        && !/(?:不|没|未|不能|尚未|并非|没有|不会|如果|假如|若)[^，,；;。！？]{0,12}(?:应|答应|同意|接受|代管|保管|寄存|收存|收下)/u.test(sentence))accepted=true;
+      if(accepted) {
+        const prohibitive=/(?:别|不要|不许|不得|不准|禁止)(?:再|拿|用|带|给|把|将|什么|任何|其他|别的|你自己的){0,6}[^，,；;。！？]{0,14}(?:瓶|匣|盒|罐|袋)(?:子)?[^，,；;。！？]{0,8}(?:包|装|盛|存|放)/u.exec(sentence);
+        const disposal=/(?:逾期|过期|到期|(?:酉|戌|亥|子|丑|寅|卯|辰|巳|午|未|申)时(?:之后|以后|过后)|(?:你|人)(?:若|要是|如果)?(?:不来|没来|不取|没取|未取))[^。！？；;]{0,48}(?:处置|丢弃|扔掉|销毁|变卖|卖掉|充公|没收|归我|归店里|当作无主|视为无主)/u.exec(sentence);
+        for(const [match,marker] of [[prohibitive,'禁止包装容器'],[disposal,'逾期擅自处置']]) {
+          if(!match)continue;
+          const before=sentence.slice(0,match.index).split(/[，,]/u).at(-1)||'';
+          if(/(?:不是|并非|不会|不必|无需|不用|不要求|不一定|建议|不妨|可选|你同意后|经你同意|你若同意)[^，,；;。！？]{0,16}$/u.test(before))continue;
+          if(marker==='逾期擅自处置' && /(?:不|不会|不予|不再|不能|不得|禁止)(?:再|擅自|自行|直接)?(?:处置|丢弃|扔掉|销毁|变卖|卖掉|充公|没收)/u.test(match[0]))continue;
+          // A genuinely pending counteroffer is not an already imposed rule.
+          if(/(?:你(?:是否|可否|能否)?(?:同意|接受)|你(?:愿意|考虑)(?:吗|么|否)|是否接受|可否接受)[^。！？]{0,8}[？?]/u.test(value))continue;
+          const agreed=marker==='禁止包装容器'
+            ? /(?:不|别|禁止|无需)[^。！？；;]{0,15}(?:瓶|匣|盒|罐|袋)[^。！？；;]{0,10}(?:包|装|盛|存|放)/u.test(`${terms} ${user}`)
+            : /(?:我同意|我接受|我授权|我要求|约定)[^。！？；;]{0,50}(?:处置|丢弃|扔掉|销毁|变卖|卖掉|充公|没收|归你|归店里)/u.test(`${terms} ${user}`);
+          if(!agreed)return [{kind:'unconfirmed-condition',evidence:`原寄存方案没有${marker}；不能声称按原方案保管，又把未经玩家同意的新限制作为既定规则：${sentence.trim().slice(0,180)}。可以拒绝原方案或提出待协商的替代方案。`,markers:[marker]}];
+        }
+      }
       const match=sentence.match(required);if(!accepted || !match)continue;
       const before=sentence.slice(0,match.index).split(/[，,]/u).at(-1)||'';
       if(/(?:不是|并非|不必|无需|不用|不要|别|不要求|不必非得|不一定|建议|不妨|可以|可选|要不要|是否|假如|如果|要是)[^，,；;。！？]{0,12}$/u.test(before))continue;
@@ -392,7 +412,7 @@ export function inspectAgreementReply(content, memory, userMessage) {
   const activeEffective=effectiveRecords.filter(record=>record.status==='committed'
     || !/保管|寄存|短存|暂存/u.test(`${record.title||''} ${record.terms||''}`)
     || activeCustody.some(active=>active.id===record.id));
-  issues.push(...mandatoryStorageVessel(narrative,scope.user,activeEffective,playerName,[playerName,...npcNames]));
+  issues.push(...inspectCustodyBoundaries(narrative,scope.user,activeEffective,playerName,[playerName,...npcNames]));
   const effectiveTerms=activeEffective.map(record=>record.terms).join('\n');
   const terms=effectiveTerms;
   const conditionsApply=activeEffective.length>0 || extraBoundary.test(scope.user);

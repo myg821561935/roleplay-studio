@@ -20,6 +20,13 @@ test('a no-extra-conditions custody proposal may be declined or advised but not 
  const agreed={worldState:{commitments:[{status:'committed',title:'短存',terms:'保管丹，须放进木匣'}]}};
  assert.equal(inspectAgreementReply('「只能放进木匣。」',agreed,'请继续保管。').issues.some(x=>x.markers?.includes('强制指定容器')),false);
 });
+test('a promised deposit cannot silently impose expiry disposal or ban the player’s packaging',()=>{
+ const m={worldState:{protagonist:{name:'甲'},commitments:[]},simulation:{actors:[{name:'乙'}]}};
+ const user='我想商量短存：免费保管一枚丹至酉时，我随时取回，不加手续或其他要求，尚未交出。';
+ const issues=value=>inspectAgreementReply(value,m,user).issues.filter(x=>x.kind==='unconfirmed-condition');
+ for(const s of ['乙说：「药铺代管到酉时。酉时之后这东西就按无主散药处置。」','乙说：「我替你保管至酉时。你若不来，丹就卖掉。」','乙说：「药铺代管到酉时。别拿什么瓶子匣子来包。」'])assert.ok(issues(s).length,s);
+ for(const s of ['乙说：「我不接受你的方案；若要寄存，酉时之后我会处置，请你考虑。」','乙说：「药铺代管到酉时。你若不来，我不会擅自处置。」','乙说：「我替你保管至酉时。可以用木匣，也可以不用。」','乙说：「我替你保管至酉时。若你不来，我会另行处置，你同意吗？」'])assert.equal(issues(s).length,0,s);
+});
 test('one repair uses original context, counts both usages and never accepts a second failed reply',async()=>{
  let calls=0;const input={result:{content:'「先交押金才能取回。」',usage:{prompt_tokens:10,completion_tokens:2}},memory,userMessage,messages:[{role:'user',content:userMessage.content}]};
  const result=await enforceAgreementReply({...input,complete:async messages=>{calls++;assert.match(messages.at(-1).content,/未通过约定校验/);assert.match(messages.at(-1).content,/人物全名、物品名称和接收人或位置/);return {content:'她把丹放在柜台。',usage:{prompt_tokens:20,completion_tokens:4}};}});
