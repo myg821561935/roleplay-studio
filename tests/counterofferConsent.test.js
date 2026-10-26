@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {ensureSimulationMemory} from '../server/simulation/npcSimulation.js';
 import {groundTurnLedgerEnvelope} from '../server/simulation/groundedLedger.js';
 import {adjudicateActionEnvelope} from '../server/simulation/worldStateArbiter.js';
-import {counterpartyCabinetOffers,counterpartyDisputeOffers,counterpartyDisclosureOffers} from '../server/simulation/commitmentDialogue.js';
+import {counterpartyCabinetOffers,counterpartyDisputeOffers,counterpartyDisclosureOffers,counterpartyEnumeratedOffers} from '../server/simulation/commitmentDialogue.js';
 
 const base=()=>ensureSimulationMemory({worldState:{location:'药铺',protagonist:{name:'闻雪照',inventory:['养魂丹']}},simulation:{actors:[{id:'su',name:'苏月白',location:'药铺',status:'在场'},{id:'lin',name:'林青',location:'药铺',status:'在场'}]}});
 function turn(memory,n,user,assistant){const context={userMessage:{id:`u${n}`,content:user},assistantMessage:{id:`a${n}`,content:assistant}};const envelope=groundTurnLedgerEnvelope(memory,null,context);return envelope?adjudicateActionEnvelope({memory,envelope,evidenceContext:context}).memory:memory;}
@@ -75,4 +75,23 @@ test('an explicit refusal and information prerequisite are stored separately wit
 test('ordinary questions, non-mandatory disclosure and another speaker do not create an information offer',()=>{
  const options={counterparty:'苏月白',player:'闻雪照',actors:['苏月白','林青']};
  for(const content of ['苏月白问：「这丹是谁炼的？」','苏月白说：「你不用告诉我是谁炼的。说清了我腾一格柜。」','林青说：「你告诉我谁炼的。说清了，我腾一格柜。」'])assert.equal(counterpartyDisclosureOffers({...options,content}).length,0,content);
+});
+test('numbered alternatives retain exact evidence and only the named option can be accepted',()=>{
+ const user='我想商量短存：短存条件是免费保管至今日酉时，不加手续。请苏月白回应。';
+ const reply='苏月白说：「原短存我不接。」她接着说：「第一条，走托寄。我收你的丹，入我的账，不收费。」她指了指账簿：「这条路会记一笔账。」她又说：「第二条，我不收丹，只借你一处地方。」她拿出钥匙：「后堂第三格，钥匙给你，自己放、自己取。」她补充：「第二条的东西我不碰；第一条的丹我不会挪走。」';
+ const m=turn(base(),1,user,reply);const original=m.worldState.commitments.find(x=>x.title==='短存'),first=m.worldState.commitments.find(x=>x.title==='第一条'),second=m.worldState.commitments.find(x=>x.title==='第二条');
+ assert.equal(original.status,'proposed');assert.equal(original.counterpartyResponse.decision,'declined');
+ for(const offer of [first,second]){assert.equal(offer.status,'proposed');assert.ok(reply.includes(offer.terms));assert.equal(offer.offerReference.groupMessageId,'a1');assert.ok(offer.offerReference.details.length);assert.ok(offer.offerReference.sharedContext.length);}
+ let next=turn(m,2,'我同意第一条。','苏月白点头。');assert.equal(next.worldState.commitments.find(x=>x.title==='第一条').status,'committed');assert.equal(next.worldState.commitments.find(x=>x.title==='第二条').status,'proposed');assert.equal(next.worldState.commitments.find(x=>x.title==='短存').status,'proposed');
+ next=turn(m,2,'我同意第二条。','苏月白点头。');assert.equal(next.worldState.commitments.find(x=>x.title==='第二条').status,'committed');assert.equal(next.worldState.commitments.find(x=>x.title==='第一条').status,'proposed');
+ next=turn(m,2,'我同意第一条但不记账。','苏月白等她答复。');assert.equal(next.worldState.commitments.find(x=>x.title==='第一条').status,'proposed');
+ next=turn(m,2,'我同意第二条但不要钥匙。','苏月白等她答复。');assert.equal(next.worldState.commitments.find(x=>x.title==='第二条').status,'proposed');
+ const duplicate=structuredClone(m);duplicate.worldState.commitments.push({...structuredClone(first),id:'another-group',offerReference:{...first.offerReference,groupMessageId:'old'}});next=turn(duplicate,2,'我同意第一条。','苏月白等她答复。');assert.ok(next.worldState.commitments.filter(x=>x.title==='第一条').every(x=>x.status==='proposed'));
+});
+test('numbered options inside a single quote stay separate and cannot bridge another speaker',()=>{
+ const opts={counterparty:'苏月白',player:'闻雪照',actors:['苏月白','林青']};
+ const one='苏月白说：「第一条，寄存在柜台。第二条，自己带走。」';const offers=counterpartyEnumeratedOffers({...opts,content:one});assert.equal(offers.length,2);for(const offer of offers){assert.ok(one.includes(offer.terms));assert.ok(one.includes(offer.quote));}
+ const interrupted='苏月白说：「第一条，寄存在柜台。」林青说：「我有别的主意。」苏月白说：「第二条，自己带走。」';assert.deepEqual(counterpartyEnumeratedOffers({...opts,content:interrupted}),[]);
+ assert.deepEqual(counterpartyEnumeratedOffers({...opts,content:'苏月白说：「第一条，我不打算提出方案。」林青说：「第二条，自己带走。」'}),[]);
+ for(const content of ['苏月白说：「第一条，天道不容邪祟。第二条，药铺不许喧哗。」','苏月白说：「第一条，假设我替你保管。第二条，假如我借你柜子。」','苏月白说：「第一条，我以前替你保管。第二条，我曾经借你柜子。」'])assert.deepEqual(counterpartyEnumeratedOffers({...opts,content}),[],content);
 });

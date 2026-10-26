@@ -34,6 +34,54 @@ function attributedQuotes({content='',counterparty='',player='',actors=[]}={}) {
   return result;
 }
 
+// Explicitly numbered alternatives are independent proposals. Store literal
+// source spans and only attach an immediately following quote when it clearly
+// continues that option; unrelated or mixed-option remarks stay in history.
+export function counterpartyEnumeratedOffers(options={}) {
+  const source=String(options.content||''), quotes=attributedQuotes(options), choices=[];
+  const marker=/(?:^|[。！？；;])\s*第([一二三四1234])(?:条|种|个方案)(?=[，,：:、\s])/gu;
+  const label=n=>`第${'一二三四'[n-1]}条`;
+  for(const q of quotes) {
+    if(q.quote.length>1000)continue;
+    const found=[...q.text.matchAll(marker)];
+    for(let i=0;i<found.length;i++) {
+      const m=found[i],n='一二三四'.includes(m[1])?'一二三四'.indexOf(m[1])+1:Number(m[1]);
+      const terms=q.text.slice(m.index,found[i+1]?.index??q.text.length).trim();
+      if(terms.length<8 || terms.length>600 || /(?:只是举例|假设有|假如有|可能有)/u.test(terms.slice(0,20)))continue;
+      choices.push({title:label(n),kind:'enumerated',ordinal:n,terms,quote:q.quote,index:q.index,details:[]});
+    }
+  }
+  if(choices.length<2 || choices[0].ordinal!==1 || choices.some((x,i)=>x.ordinal!==i+1))return [];
+  const first=choices[0].index,last=choices.at(-1).index;
+  const framing=source.slice(Math.max(0,first-180),first);
+  // Numbered rules or historical examples are not necessarily proposals.
+  // Require a choice invitation or concrete actions in every alternative.
+  if(choices.some(x=>/(?:假设|假如|举例|曾经|以前|过去|当年)/u.test(x.terms.slice(0,40))))return [];
+  const invited=/(?:给你|提供|提出|有|你自己|你来)[^。！？]{0,30}(?:两条路|两条|两种|两个方案|选择|方案)/u.test(framing);
+  const actionable=choices.every(x=>/(?:寄存|保管|托寄|借|收|带走|放|取|给你|交给你|帮你|替你|让你)/u.test(x.terms));
+  if(!invited && !actionable)return [];
+  // Do not join choices across a quotation by someone whose speaker was not
+  // attributable to this counterparty.
+  const quoted=[...source.matchAll(/「([^」]+)」|“([^”]+)”|『([^』]+)』/gu)].filter(q=>q.index>=first && q.index<=last);
+  if(quoted.some(q=>!quotes.some(x=>x.index===q.index)))return [];
+  for(let i=0;i<choices.length;i++) {
+    const current=choices[i],end=choices[i+1]?.index??Infinity;
+    for(const q of quotes.filter(x=>x.index>current.index && x.index<end)) {
+      if(current.details.length>=2 || q.index-(current.index+current.quote.length)>250)break;
+      const mixed=/第[一二三四1234](?:条|种|个方案)/u.test(q.text);
+      const direct=/^(?:这条路|这条方案|这一条|这条)/u.test(q.text.trim());
+      const borrowed=/(?:借你|借给你)[^。！？]{0,8}(?:地方|柜|格)/u.test(current.terms)
+        && /钥匙/u.test(q.text) && /(?:柜|格|锁|放|取)/u.test(q.text);
+      if(!mixed && (direct||borrowed) && q.text.length<=600)current.details.push(q.quote);
+    }
+  }
+  const shared=quotes.filter(q=>q.index>last && q.index-last<=400 && q.text.length<=600
+    && choices.every(x=>new RegExp(`第(?:${'一二三四'[x.ordinal-1]}|${x.ordinal})(?:条|种|个方案)`,'u').test(q.text)))
+    .slice(0,2).map(q=>q.quote);
+  for(const choice of choices)if(shared.length)choice.sharedContext=shared;
+  return choices.map(({index,...choice})=>choice);
+}
+
 // A counteroffer is stored verbatim, never reconstructed from a model summary.
 // Only the narrow, explicit lending of a cabinet with a stated time is inferred;
 // ambiguous speakers, hypothetical offers, and refusals remain unrecorded.
