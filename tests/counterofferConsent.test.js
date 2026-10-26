@@ -8,6 +8,14 @@ import {counterpartyCabinetOffers,counterpartyDisputeOffers,counterpartyDisclosu
 const base=()=>ensureSimulationMemory({worldState:{location:'药铺',protagonist:{name:'闻雪照',inventory:['养魂丹']}},simulation:{actors:[{id:'su',name:'苏月白',location:'药铺',status:'在场'},{id:'lin',name:'林青',location:'药铺',status:'在场'}]}});
 function turn(memory,n,user,assistant){const context={userMessage:{id:`u${n}`,content:user},assistantMessage:{id:`a${n}`,content:assistant}};const envelope=groundTurnLedgerEnvelope(memory,null,context);return envelope?adjudicateActionEnvelope({memory,envelope,evidenceContext:context}).memory:memory;}
 const first='苏月白说：「原短存我不接。」她指向柜子。「这格柜空着，地方我让给你，从现在起到午前。丹你自己放进去，钥匙你自己收着，不收费。」';
+test('speaker attribution tracks named action and pronoun continuation, without merging other speakers',()=>{
+ const opts={counterparty:'苏月白',player:'闻雪照',actors:['苏月白','林青','陈舟'],terms:'免费保管一枚养魂丹至今日酉时，我可随时取回，不加手续或其他要求',allowShort:true};
+ const rest='「可以。」她答得清楚：「一枚养魂丹，存到今日酉时，不收费，随时来取。」';
+ const positive=['苏月白的手停在药材上。她数完最后一片，才抬起眼。','苏月白的目光落在柜台。她抬眼，望向闻雪照。','闻雪照把条件说清了。苏月白的指尖停在纸上。她放下笔，抬头。'];
+ for(const context of positive)assert.equal(counterpartyResponse({...opts,content:context+rest})?.decision,'accepted',context);
+ const negative=['苏月白在柜后。林青的手停在药材上。他数完最后一片，才抬起眼。','苏月白在柜后。闻雪照的手停在药材上。她放下笔，抬头。','苏月白在柜后。苏月白的手被林青握住。林青抬头说：','苏月白站在柜后。她的手停住。客人开口说：'];
+ for(const context of negative)assert.notEqual(counterpartyResponse({...opts,content:context+rest})?.decision,'accepted',context);
+});
 test('explicit receipt and unrestricted return within the stated deadline records the response',()=>{
  const opts={counterparty:'苏月白',player:'闻雪照',actors:['苏月白','林青'],terms:'免费保管一枚养魂丹至今日酉时，我可随时取回，不加手续或其他要求',allowShort:true};
  const reply='苏月白说：「可以。丹交给我，酉时前你几时来，几时取。我不写条子，不收押钱。」';

@@ -11,7 +11,12 @@ function attributedQuotes({content='',counterparty='',player='',actors=[]}={}) {
   const result=[];
   for(const q of source.matchAll(/「([^」]+)」|“([^”]+)”|『([^』]+)』/gu)) {
     const prior=continuityProse(source.slice(0,q.index));
-    const hits=[...prior.matchAll(subject)].filter(x=>x[2].trim() && !/^\s*(?:的(?!声音)|手里|身上|面前)/u.test(x[2])
+    const hits=[...prior.matchAll(subject)].filter(x=>x[2].trim() && (!/^\s*(?:的(?!声音)|手里|身上|面前)/u.test(x[2])
+      // A named person's body performing an action can anchor the nearby
+      // pronoun continuing that same person's actions. Possession alone, or
+      // another person's action on that body part, is not a speaker cue.
+      || (/^\s*的(?:手|手指|指尖|目光|眼睛|眼神|肩膀|身子)(?:停|顿|收|抬|垂|落|移|转)/u.test(x[2])
+        && new RegExp(`^[^。！？\\n]{0,80}[。！？](?:(?!(?:${names}))[^\\n]){0,80}(?:她|他)(?:数|放|抬|转|看|望|停|顿|收|开口|说|问|答)`,'u').test(prior.slice(x.index+x[0].length))))
       // A finished remark inside a temporal subordinate clause is an earlier
       // event, not an attribution of the following dialogue.
       && !/^\s*(?:把|将)[^，,；;。！？]{0,24}(?:说完|讲完|问完|说毕)(?:的)?(?:时候|时|之后|以后|后)$/u.test(x[2].trim())
