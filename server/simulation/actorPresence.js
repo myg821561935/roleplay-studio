@@ -126,6 +126,10 @@ export function reconcileMessagePresence(message, memory) {
   const frame = message?.turnFrame;
   if (frame?.validation?.status !== 'accepted' || !frame.scene) return;
   const location = currentSceneLocation(memory) || frame.scene.location;
+  // A grounded room refinement is more specific than the model's broad venue
+  // label. Keep the frame and its displayed location aligned with that fact.
+  const currentVenue=venueLocation(location), frameVenue=venueLocation(frame.scene.location);
+  if(currentVenue?.area && frameVenue && !frameVenue.area && venueRelation(location,frame.scene.location)==='compatible')frame.scene.location=location;
   const names = [...new Set([...rows(frame.scene.presentActors), ...rows(memory.simulation?.actors)
     .filter(actor => /^(?:在场|present)$/iu.test(text(actor.status)) && actorScenePresence(memory,actor.name,location)==='present')
     .map(actor=>actor.name)])];
@@ -134,6 +138,8 @@ export function reconcileMessagePresence(message, memory) {
   for (const panels of [frame.panels, message.roleplayPanels]) {
     if (typeof panels?.sceneStatus === 'string') {
       panels.sceneStatus = panels.sceneStatus.replace(/^在场[：:][^\n]*$/gmu, line);
+      if(frame.scene.location===location && currentVenue?.area && frameVenue && !frameVenue.area)
+        panels.sceneStatus=panels.sceneStatus.replace(/^地点[：:][^\n]*$/gmu,`地点：${location}`);
     }
   }
 }

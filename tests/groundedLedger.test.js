@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { adjudicateActionEnvelope, replayActionHistory } from '../server/simulation/worldStateArbiter.js';
 import { initialItemLedger, renderGroundedLedger, groundTurnLedgerEnvelope } from '../server/simulation/groundedLedger.js';
+import { actorScenePresence, reconcileMessagePresence } from '../server/simulation/actorPresence.js';
 import { ensureSimulationMemory } from '../server/simulation/npcSimulation.js';
 import { WorldSimulationService } from '../server/services/worldSimulationService.js';
 import { SessionService } from '../server/services/sessionService.js';
@@ -306,6 +307,49 @@ test('relative positions beside another person do not mark an actor as leaving t
  const envelope=groundTurnLedgerEnvelope(m,null,context);
  assert.equal((envelope?.actions||[]).some(x=>x.type==='actor.move'&&x.actorId==='lin'),false);
  assert.equal(m.simulation.actors.find(x=>x.id==='lin').location,'药铺');
+});
+
+test('moving behind the curtain into a back room refines the scene and survives a return',()=>{
+ let m=memory();m.worldState.location='药铺';m.simulation.actors.find(x=>x.name==='苏月白').location='药铺';
+ const content='后堂忽然有人咳了两声。苏月白放下碗，朝帘子那边偏了下头。「你先坐着。」她掀帘进去，帘子落下。\n\n前堂一下子静下来，只剩炭火声。';
+ let context={userMessage:{id:'room-u1',content:'我同意短存，丹还在我这里。'},assistantMessage:{id:'room-a1',content}};
+ let envelope=groundTurnLedgerEnvelope(m,null,context), result=adjudicateActionEnvelope({memory:m,envelope,evidenceContext:context});m=result.memory;
+ let actor=m.simulation.actors.find(x=>x.name==='苏月白');
+ assert.equal(m.worldState.location,'药铺前堂');assert.equal(actor.location,'药铺后堂');
+ const message={turnFrame:{validation:{status:'accepted'},scene:{location:'药铺',presentActors:['闻雪照','苏月白']}},roleplayPanels:{sceneStatus:'地点：药铺\n在场：闻雪照、苏月白'}};reconcileMessagePresence(message,m);assert.deepEqual(message.turnFrame.scene.presentActors,['闻雪照']);assert.equal(message.turnFrame.scene.location,'药铺前堂');assert.match(message.roleplayPanels.sceneStatus,/地点：药铺前堂/u);
+ context={userMessage:{id:'room-u2',content:'我在前堂等她回来。'},assistantMessage:{id:'room-a2',content:'苏月白从后堂掀帘走回前堂，重新站到柜台后。'}};
+ envelope=groundTurnLedgerEnvelope(m,null,context);m=adjudicateActionEnvelope({memory:m,envelope,evidenceContext:context}).memory;actor=m.simulation.actors.find(x=>x.name==='苏月白');
+ assert.equal(actor.location,'药铺前堂');assert.notEqual(actorScenePresence(m,'苏月白'),'absent');
+});
+
+test('room transitions reject plans, conditionals, unbound curtains and player-follow uncertainty',()=>{
+ for(const content of ['后堂有人咳，苏月白朝帘子看去，她没有掀帘进去。前堂安静下来。','如果后堂有人咳，苏月白便走进后堂。前堂安静下来。','苏月白正要走进后堂。前堂静下来。','苏月白掀帘进去。前堂静下来。','后堂有人咳，苏月白朝帘子望去，药童走进后堂。前堂静下来。']){
+  const m=memory();m.worldState.location='药铺';m.simulation.actors.find(x=>x.name==='苏月白').location='药铺';
+  const context={userMessage:{id:'negative-room-u',content:'继续。'},assistantMessage:{id:'negative-room-a',content}};
+  const envelope=groundTurnLedgerEnvelope(m,null,context);const next=envelope?adjudicateActionEnvelope({memory:m,envelope,evidenceContext:context}).memory:m;
+  assert.equal(next.worldState.location,'药铺',content);assert.equal(next.simulation.actors.find(x=>x.name==='苏月白').location,'药铺',content);
+ }
+ const m=memory();m.worldState.location='药铺';m.simulation.actors.find(x=>x.name==='苏月白').location='药铺';
+ const context={userMessage:{id:'follow-u',content:'闻雪照也跟着她走进后堂。'},assistantMessage:{id:'follow-a',content:'苏月白走进后堂。前堂一下子静下来。'}};
+ const next=adjudicateActionEnvelope({memory:m,envelope:groundTurnLedgerEnvelope(m,null,context),evidenceContext:context}).memory;
+ assert.equal(next.worldState.location,'药铺','a follower does not establish that the player stayed in front');
+});
+
+test('an actual later building exit supersedes an earlier room return',()=>{
+ const m=memory();m.worldState.location='药铺前堂';m.simulation.actors.find(x=>x.name==='苏月白').location='药铺后堂';
+ const context={userMessage:{id:'room-exit-u',content:'继续。'},assistantMessage:{id:'room-exit-a',content:'苏月白走回前堂。她拿起药箱，走出药铺。'}};
+ const next=adjudicateActionEnvelope({memory:m,envelope:groundTurnLedgerEnvelope(m,null,context),evidenceContext:context}).memory;
+ assert.equal(next.simulation.actors.find(x=>x.name==='苏月白').status,'已离场');
+});
+
+test('a custodian can return between rooms without relinquishing the stored item',()=>{
+ const m=memory();m.worldState.location='药铺前堂';const a=m.simulation.actors.find(x=>x.name==='苏月白');a.location='药铺后堂';a.status='在后堂';
+ m.worldState.itemLedger=[{id:'pill-room',name:'养魂丹',quantity:1,owner:'闻雪照',holder:'',location:'药铺抽屉',container:'木匣',custodian:'苏月白'}];
+ m.worldState.commitments=[{id:'deposit-room',title:'短存',terms:'免费保管养魂丹，可随时取回',actor:'闻雪照',counterparty:'苏月白',status:'executed',history:[]}];
+ const context={userMessage:{id:'custody-room-u',content:'我在前堂等她。'},assistantMessage:{id:'custody-room-a',content:'苏月白从后堂走回前堂，站在柜台后。'}};
+ const result=adjudicateActionEnvelope({memory:m,envelope:groundTurnLedgerEnvelope(m,null,context),evidenceContext:context});
+ assert.equal(result.memory.simulation.actors.find(x=>x.name==='苏月白').location,'药铺前堂');
+ assert.equal(result.memory.worldState.itemLedger[0].custodian,'苏月白');assert.equal(result.memory.worldState.commitments[0].status,'executed');
 });
 
 test('local posture and furniture cannot create departure, while explicit exits and named destinations still do',()=>{

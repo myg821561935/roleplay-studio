@@ -3,7 +3,7 @@ import { activeCustodyCommitments, custodySurfaceReleaseAuthorized, custodyTrans
 import { resolveActingPerson, movementRecipient } from './actorReferences.js';
 import { resolveItemReferences, referenceQuantity, isItemReceipt, woodenContainerIn, containersEquivalent } from './itemReferences.js';
 import { createHash } from 'node:crypto';
-import { actorDepartureEvents, hasPersonMovementSubject } from './actorMovementEvidence.js';
+import { actorDepartureEvents, actorRoomEvents, hasPersonMovementSubject } from './actorMovementEvidence.js';
 import { continuityProse } from '../agent/sceneContinuity.js';
 import { counterpartyResponse, counterpartyCabinetOffers, counterpartyStorageOffers, counterpartyDisputeOffers, counterpartyDisclosureOffers, counterpartyEnumeratedOffers, offerDeadline } from './commitmentDialogue.js';
 
@@ -624,14 +624,37 @@ export function groundTurnLedgerEnvelope(memory, envelope, context = {}) {
       const local=!direction && (sceneMatch || (/柜台|药柜|柜边|门边|门前/u.test(location) && !/街|巷|城|市口/u.test(location)));
       if(/^柜台(?:前|后|旁|边)?$/u.test(location) && actor.location && !actor.location.includes('柜台'))location=actor.location+location;
       if(!local && (direction || /前往|走向/u.test(quote)))location+='（途中）';
-      travelByActor.set(actor.id,{actor,quote,location,outside:!local});
+      travelByActor.set(actor.id,{actor,quote,location,outside:!local,index:assistant.indexOf(quote)});
     } else if(departure && (!travelByActor.get(actor.id)?.outside || !/走后/u.test(quote))) {
-      travelByActor.set(actor.id,{actor,quote,location:'场外（具体位置待确认）',outside:true});
+      travelByActor.set(actor.id,{actor,quote,location:'场外（具体位置待确认）',outside:true,index:assistant.indexOf(quote)});
     }
+  }
+  const roomEvents=actorRoomEvents({content:assistant,actors:[player,...actorNames]});
+  const sceneOriginal=clean(typeof memory.worldState?.location==='string'?memory.worldState.location:memory.worldState?.location?.current).replace(/\s/gu,'');
+  const sceneBase=sceneOriginal.replace(/(?:前堂|后堂|内堂|外堂|前厅|后厅|里间|外间|内室)$/u,'');
+  const venue=/药铺|客栈|茶馆|酒馆|医馆|书房|院子|大厅/u.test(sceneBase);
+  // Do not refine the player's room when the player has a competing movement
+  // in the turn, including a follow or an exit whose destination is unnamed.
+  const playerMoved=new RegExp(`(?:${escape(player)}|我)(?:[^。！？\n]{0,12})(?:跟着|跟随|走进|进入|走入|进了|随她|随他|离开|走出|跨出|前往|走向|走到|返回|回到)`, 'u').test(`${user}\n${prose}`);
+  const back=roomEvents.findLast(x=>/后堂|内堂|后厅|里间|内室/u.test(x.room));
+  const roomRefinement=venue && back && !playerMoved && sceneOriginal===sceneBase
+    && /前堂[^。！？\n]{0,30}(?:静下来|安静下来|只剩|仅剩)/u.test(continuityProse(assistant.slice(back.index)));
+  if(roomRefinement){
+    const path=typeof memory.worldState?.location==='string'?'location':'location.current';
+    generated.push({id:`grounded-scene-room-${hash(context.userMessage?.id+'|'+back.quote)}`,type:'state.set',path,value:`${sceneBase}前堂`,visibility:'public',reason:'正文明确人物入内、前堂仍是当前场景'});
+  }
+  const effectiveScene=roomRefinement?`${sceneBase}前堂`:sceneOriginal;
+  for(const event of roomEvents){
+    const actor=list(projected.simulation?.actors).find(x=>x.name===event.actor);if(!venue||!actor||event.actor===player)continue;
+    if((travelByActor.get(actor.id)?.index??-1)>event.index)continue;
+    const location=`${sceneBase}${event.room}`;
+    const inScene=effectiveScene===location;
+    travelByActor.set(actor.id,{actor,quote:event.quote,location,outside:false,roomStatus:inScene?'在场':`在${event.room}`,index:event.index});
   }
   for(const {actor,quote,location,outside} of travelByActor.values()) {
     if(location!==actor.location)generated.push({id:`grounded-travel-${hash(context.userMessage?.id+'|'+quote)}`,type:'actor.move',actorId:actor.id,location,visibility:'public',reason:'正文明确的实际转场；未写明目的地时保留未知',evidence:{source:'assistant',quote}});
-    generated.push({id:`grounded-presence-${hash(context.userMessage?.id+'|'+quote)}`,type:'actor.status',actorId:actor.id,status:outside?'已离场':'在场',visibility:'public',reason:'正文实际转场的在场状态',evidence:{source:'assistant',quote}});
+    const room=travelByActor.get(actor.id)?.roomStatus;
+    generated.push({id:`grounded-presence-${hash(context.userMessage?.id+'|'+quote)}`,type:'actor.status',actorId:actor.id,status:room || (outside?'已离场':'在场'),visibility:'public',reason:'正文实际转场的在场状态',evidence:{source:'assistant',quote}});
   }
   for (const record of list(memory.worldState?.commitments).filter(x=>x.status==='committed' && /寄存|暂存|短存/u.test(x.title))) {
     if (!user.includes(record.title)||!/现在可以|实际收存|请.{0,24}收好/u.test(user)) continue;

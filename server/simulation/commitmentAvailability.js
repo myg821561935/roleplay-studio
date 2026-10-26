@@ -20,6 +20,10 @@ export function custodyPreventsDeparture(memory,actorName) {
 export function custodyMoveConflict(memory, actorName, from, to) {
   if(!custodyPreventsDeparture(memory,actorName) || !from || !to || from===to)return false;
   // A more specific spot in the same known place is not a departure.
+  // A different room in the same explicitly named venue also does not prove
+  // that the custodian left the building or transferred their obligation.
+  const venue=value=>String(value).replace(/\s/gu,'').match(/^(.*?(?:药铺|客栈|茶馆|酒馆|医馆|书房|院子|大厅))(?:前堂|后堂|内堂|外堂|前厅|后厅|里间|外间|内室)$/u)?.[1]||'';
+  if(venue(from) && venue(from)===venue(to))return false;
   return !(from.length>=2 && String(to).startsWith(from));
 }
 

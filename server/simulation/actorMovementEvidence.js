@@ -9,6 +9,29 @@ export function hasPersonMovementSubject(quote, actor) {
   return !/^(?:左手|右手|双手|两只手|手指|指尖|手掌|手背|手腕|手臂|手|胳膊|掌心|目光|视线|眼神|衣袖|袖口|袖摆|裙摆|衣角|脚尖)(?:的|从|向|往|慢慢|缓缓|已经|终于|才|也|仍|还|离|移|收|退|回|放|抬|没|不|在|落|伸|停|出)/u.test(subject);
 }
 
+// Record completed, attributable room changes. A bare curtain does not name a
+// destination unless the same nearby passage explicitly establishes the back
+// room; plans, denials and ambiguous speakers remain unresolved.
+export function actorRoomEvents({content='',actors=[]}={}) {
+  const source=String(content).replace(/“[^”]*”|「[^」]*」|『[^』]*』|"[^"\n]*"/gu,m=>' '.repeat(m.length));
+  const events=[];
+  for(const raw of source.matchAll(/[^。！？\n]+/gu))for(const part of raw[0].matchAll(/[^，,；;]+/gu)) {
+    const quote=part[0].trim().replace(/^[*\s]+|[*\s]+$/gu,'');if(!quote)continue;
+    const motion=quote.match(/(?:走进|走入|进入|步入|走回|回到|返回)(?:了)?(前堂|后堂|内堂|外堂|前厅|后厅|里间|外间|内室)|(?:掀|撩|挑)(?:开)?帘(?:子)?(?:走|迈|跨)?(?:了)?进去/u);
+    if(!motion)continue;
+    if(/如果|假如|要是|若是/u.test(raw[0].slice(0,part.index)))continue;
+    const before=quote.slice(0,motion.index);
+    if(/(?:没有|尚未|还没|并未|不曾|未曾|不会|不要|打算|准备|计划|想要|正要|如果|假如|要是|没|不)[^，,；;。！？]{0,24}$/u.test(before))continue;
+    const absolute=raw.index+part.index+part[0].indexOf(quote);
+    let room=motion[1]||'';
+    if(!room){const prior=source.slice(Math.max(0,absolute-240),absolute);if(/后堂[^\n]{0,120}(?:帘|帘子)[^\n]{0,100}$/u.test(prior))room='后堂';}
+    if(!room)continue;
+    const actor=resolveActingPerson({content:source,quote,actors});
+    if(actor && hasPersonMovementSubject(quote,actor))events.push({actor,room,quote,index:absolute});
+  }
+  return events;
+}
+
 // Only physical departure by a resolved person counts. Callers provide prose
 // with dialogue/control blocks removed, and reuse this for guard and state.
 export function actorDepartureEvents({content='', quote=content, actors=[]}={}) {
