@@ -79,6 +79,10 @@ function inspectCustodyBoundaries(narrative, user, records, player, people) {
       if(proposal && affirmative
         && !/(?:不|没|未|不能|尚未|并非|没有|不会|如果|假如|若)[^，,；;。！？]{0,12}(?:应|答应|同意|接受|代管|保管|寄存|收存|收下)/u.test(sentence))accepted=true;
       if(accepted) {
+        const disputeRule=/(?:出了岔子|发生(?:争议|纠纷)|有(?:争议|纠纷))[^。！？；;]{0,24}(?:只认|仅认)[^。！？；;]{0,18}(?:匣|盒|瓶|袋)/u.exec(sentence);
+        const deniedDispute=disputeRule && /(?:不|并非|不会|无需|不必|可能|也许|假如|如果)[^。！？；;]{0,12}(?:只认|仅认)/u.test(disputeRule[0]);
+        const agreedDispute=/(?:我同意|我接受|我要求)[^。！？；;]{0,35}(?:争议|纠纷|岔子)[^。！？；;]{0,25}(?:只认|仅认)[^。！？；;]{0,12}(?:匣|盒|瓶|袋)/u.test(`${terms} ${user}`);
+        if(disputeRule && !deniedDispute && !agreedDispute && !/(?:你(?:是否|可否|愿意)(?:同意|接受)?|是否接受|可否接受)[^。！？]{0,8}[？?]/u.test(value))return [{kind:'unconfirmed-condition',evidence:`原方案没有指定争议时只认某个容器，不能在接受原方案后单方面加入该限制：${sentence.trim().slice(0,180)}。可以明确提出替代条件，等待玩家决定。`,markers:['争议认定限制']}];
         // An NPC may inspect an item while performing custody. A player-facing
         // prerequisite, explicitly marked as a condition, is different: the
         // accepted no-extra-terms proposal did not require prior inspection.

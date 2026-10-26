@@ -56,6 +56,23 @@ export function counterpartyStorageOffers(options={}) {
   return result;
 }
 
+// A specific proof rule for a future dispute is an alternative condition,
+// not automatic assent to an unconditional proposal. Keep the original quote.
+function disputeCondition(text) {
+  const rule=text.match(/(?:出了岔子|发生(?:争议|纠纷)|有(?:争议|纠纷))[^。！？；;]{0,24}(?:只认|仅认)[^。！？；;]{0,18}(?:匣|盒|瓶|袋)/u);
+  return rule && !/(?:不|并非|不会|无需|不必|可能|也许|假如|如果)[^。！？；;]{0,12}(?:只认|仅认)/u.test(rule[0]) ? rule : null;
+}
+export function counterpartyDisputeOffers(options={}) {
+  const offers=[];
+  for(const q of attributedQuotes(options)) {
+    if(q.text.length>600)continue;
+    const rule=disputeCondition(q.text);if(!rule)continue;
+    const time=q.text.match(/(?:子|丑|寅|卯|辰|巳|午|未|申|酉|戌|亥)时(?:初|末|前)?/u)?.[0]||'';
+    offers.push({title:'争议认定',kind:'dispute',terms:q.text,quote:q.quote,marker:rule[0].match(/匣|盒|瓶|袋/u)[0],time});
+  }
+  return offers;
+}
+
 // Only explicit, attributable agreement/refusal is evidence. A bare mention,
 // speculation, quotation of another person's words, or an unknown speaker is
 // deliberately left unresolved. Results are derived from saved prose, so they
@@ -69,7 +86,8 @@ export function counterpartyResponse({content='',counterparty='',player='',actor
     const extra=q.text.match(/(?:你(?:得|要|需要|须|必须)(?:先)?(?:交|付|给|签|做|办理)?|(?:收取|另收|加收|需要))(押金|保管费|手续费|费用|签字|登记)/u)?.[1]||'';
     const extraAt=extra?String(terms).indexOf(extra):-1;
     const explicitlyAgreed=extraAt>=0 && !/(?:不|不要|无需|不用|不收|免)[^，,；;。！？]{0,8}$/u.test(String(terms).slice(Math.max(0,extraAt-12),extraAt));
-    const changedTerms=!!(originalTime && replyTime && originalTime!==replyTime) || !!(extra && !explicitlyAgreed);
+    const disputeRule=!!disputeCondition(q.text);
+    const changedTerms=!!(originalTime && replyTime && originalTime!==replyTime) || !!(extra && !explicitlyAgreed) || disputeRule;
     hasChangedTerms ||= changedTerms;
     for(const sentence of q.text.split(/[。！？\n；;]/u)) {
       if(/转述|复述|你说过|你刚才说|(?:他|她|别人|旁人)(?:说|问|答应)|回忆|曾经|昨天|昨日/u.test(sentence))continue;

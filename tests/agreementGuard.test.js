@@ -20,6 +20,15 @@ test('a no-extra-conditions custody proposal may be declined or advised but not 
  const agreed={worldState:{commitments:[{status:'committed',title:'短存',terms:'保管丹，须放进木匣'}]}};
  assert.equal(inspectAgreementReply('「只能放进木匣。」',agreed,'请继续保管。').issues.some(x=>x.markers?.includes('强制指定容器')),false);
 });
+test('a dispute-only container requirement is a counteroffer until the original deal has been accepted',()=>{
+ const pending={worldState:{commitments:[]}};
+ const user='我想商量短存：免费保管一枚丹至酉时，不加手续或其他要求。';
+ const onlyOffer='乙说：「出了岔子，只认这只匣子和酉时。」';
+ const accepted='乙说：「我同意原条件。出了岔子，只认这只匣子和酉时。」';
+ assert.ok(!inspectAgreementReply(onlyOffer,pending,user).issues.some(x=>x.markers?.includes('争议认定限制')));
+ assert.ok(inspectAgreementReply(accepted,pending,user).issues.some(x=>x.markers?.includes('争议认定限制')));
+ assert.ok(!inspectAgreementReply('乙说：「我同意原条件。出了岔子，不只认这只匣子。」',pending,user).issues.some(x=>x.markers?.includes('争议认定限制')));
+});
 test('a promised deposit cannot silently impose expiry disposal or ban the player’s packaging',()=>{
  const m={worldState:{protagonist:{name:'甲'},commitments:[]},simulation:{actors:[{name:'乙'}]}};
  const user='我想商量短存：免费保管一枚丹至酉时，我随时取回，不加手续或其他要求，尚未交出。';

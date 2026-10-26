@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {ensureSimulationMemory} from '../server/simulation/npcSimulation.js';
 import {groundTurnLedgerEnvelope} from '../server/simulation/groundedLedger.js';
 import {adjudicateActionEnvelope} from '../server/simulation/worldStateArbiter.js';
-import {counterpartyCabinetOffers} from '../server/simulation/commitmentDialogue.js';
+import {counterpartyCabinetOffers,counterpartyDisputeOffers} from '../server/simulation/commitmentDialogue.js';
 
 const base=()=>ensureSimulationMemory({worldState:{location:'药铺',protagonist:{name:'闻雪照',inventory:['养魂丹']}},simulation:{actors:[{id:'su',name:'苏月白',location:'药铺',status:'在场'},{id:'lin',name:'林青',location:'药铺',status:'在场'}]}});
 function turn(memory,n,user,assistant){const context={userMessage:{id:`u${n}`,content:user},assistantMessage:{id:`a${n}`,content:assistant}};const envelope=groundTurnLedgerEnvelope(memory,null,context);return envelope?adjudicateActionEnvelope({memory,envelope,evidenceContext:context}).memory:memory;}
@@ -48,4 +48,16 @@ test('a same-deadline paid counteroffer remains distinct and requires the player
 test('negative, hypothetical and another speaker cabinet statements are not offers',()=>{
  const options={counterparty:'苏月白',player:'闻雪照',actors:['苏月白','林青']};
  for(const content of ['苏月白说：「我不借给你柜子，到午前也不行。」','苏月白说：「假如我借给你柜子，到午前要还。」','苏月白说：「我可能借给你柜子，到午前还未定。」','林青说：「地方我让给你，到午前。丹你自己放进去。」','苏月白说：「柜子到午前关闭，你不要自己放进去。」','苏月白说：「午前那格柜，我给你留到巳时末。你考虑一下。」'])assert.equal(counterpartyCabinetOffers({...options,content}).length,0,content);
+});
+test('a new dispute rule is preserved verbatim as a separate offer until specifically accepted',()=>{
+ const proposal='我想商量短存：短存条件是免费保管至今日酉时，不加手续。请苏月白回应。';
+ const reply='苏月白说：「你这桩，我不记账，也不押凭。出了岔子，只认这只匣子和酉时这个时辰。」';
+ let m=turn(base(),1,proposal,reply);const original=m.worldState.commitments.find(x=>x.title==='短存'),offer=m.worldState.commitments.find(x=>x.title==='争议认定');
+ assert.equal(original.status,'proposed');assert.notEqual(original.counterpartyResponse?.decision,'accepted');assert.equal(offer.status,'proposed');assert.equal(offer.terms,reply.match(/「([^」]+)」/u)[1]);assert.equal(offer.offerReference.time,'酉时');
+ let next=turn(m,2,'我同意短存，免费保管至今日酉时，不加手续。','苏月白沉默。');assert.equal(next.worldState.commitments.find(x=>x.title==='短存').status,'proposed');assert.equal(next.worldState.commitments.find(x=>x.title==='争议认定').status,'proposed');
+ next=turn(m,2,'我同意酉时只认匣子的争议认定。','苏月白点头。');assert.equal(next.worldState.commitments.find(x=>x.title==='争议认定').status,'committed');assert.equal(next.worldState.commitments.find(x=>x.title==='短存').status,'proposed');
+});
+test('negated, hypothetical and other speakers dispute rules do not become counteroffers',()=>{
+ const options={counterparty:'苏月白',player:'闻雪照',actors:['苏月白','林青']};
+ for(const content of ['苏月白说：「出了岔子，不只认这只匣子。」','苏月白说：「发生纠纷，也许只认这只匣子。」','林青说：「出了岔子，只认这只匣子。」'])assert.equal(counterpartyDisputeOffers({...options,content}).length,0,content);
 });
