@@ -8,6 +8,17 @@ import {counterpartyCabinetOffers,counterpartyDisputeOffers,counterpartyDisclosu
 const base=()=>ensureSimulationMemory({worldState:{location:'药铺',protagonist:{name:'闻雪照',inventory:['养魂丹']}},simulation:{actors:[{id:'su',name:'苏月白',location:'药铺',status:'在场'},{id:'lin',name:'林青',location:'药铺',status:'在场'}]}});
 function turn(memory,n,user,assistant){const context={userMessage:{id:`u${n}`,content:user},assistantMessage:{id:`a${n}`,content:assistant}};const envelope=groundTurnLedgerEnvelope(memory,null,context);return envelope?adjudicateActionEnvelope({memory,envelope,evidenceContext:context}).memory:memory;}
 const first='苏月白说：「原短存我不接。」她指向柜子。「这格柜空着，地方我让给你，从现在起到午前。丹你自己放进去，钥匙你自己收着，不收费。」';
+test('a same-speaker restatement followed by an unqualified conclusion is preserved',()=>{
+ const opts={counterparty:'苏月白',player:'闻雪照',actors:['苏月白','林青'],terms:'免费保管一枚养魂丹至今日酉时，我可随时取回，不加手续或其他要求',allowShort:true};
+ const prefix='苏月白说：「免费，保管到今日酉时，你随时来取，不收手续，不留押。」她把条件复述回来。';
+ for(const suffix of ['「就这样，没有别的。」','「那就这样。」']){const response=counterpartyResponse({...opts,content:prefix+suffix});assert.equal(response?.decision,'accepted',suffix);assert.equal(response.quote,suffix);}
+ for(const suffix of ['「就这样，没有别的？」','「不能就这样。」','「就这样，但你必须先交押金。」','林青说：「就这样，没有别的。」'])assert.notEqual(counterpartyResponse({...opts,content:prefix+suffix})?.decision,'accepted',suffix);
+ assert.notEqual(counterpartyResponse({...opts,allowShort:false,content:prefix+'「就这样，没有别的。」'})?.decision,'accepted');
+ assert.notEqual(counterpartyResponse({...opts,content:prefix+'林青说：「我不清楚。」苏月白说：「就这样，没有别的。」'})?.decision,'accepted');
+ const user='我想商量短存：短存条件是免费保管一枚养魂丹至今日酉时，我可随时取回，不加手续或其他要求。请苏月白回应。';
+ let m=turn(base(),1,user,prefix+'「就这样，没有别的。」');assert.equal(m.worldState.commitments[0].status,'proposed');assert.equal(m.worldState.commitments[0].counterpartyResponse.quote,'「就这样，没有别的。」');
+ m=turn(m,2,'我同意短存，免费保管一枚养魂丹至今日酉时，我可随时取回，不加手续或其他要求。','苏月白点头。');assert.equal(m.worldState.commitments[0].status,'committed');
+});
 test('a short numbered assent and later inspection both retain exact evidence',()=>{
  const opts={counterparty:'苏月白',player:'闻雪照',actors:['苏月白','林青'],terms:'免费保管一枚养魂丹至今日酉时，我可随时取回，不加手续或其他要求',allowShort:true};
  for(const content of ['苏月白说：「你这三条我应。」','苏月白说：「你说的三项，我应。」'])assert.equal(counterpartyResponse({...opts,content})?.decision,'accepted',content);

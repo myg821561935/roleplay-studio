@@ -318,7 +318,7 @@ export function counterpartyResponse({content='',counterparty='',player='',actor
     const restatedConsent=allowShort && previousQuote && gap.length<=200 && !/[「」“”『』]/u.test(gap)
       && originalTime && offerDeadline(priorTerms)===originalTime && /随时.{0,6}(?:取|领|拿)/u.test(priorTerms)
       && !/(?:不答应|不同意|不接受|不接|如果|假如|可能|也许|[？?])/u.test(priorTerms)
-      && /(?:我听着是这样|你说的(?:是)?这样|条件是这样)[，,]?(?:那)?就这样/u.test(q.text)
+      && /(?:我听着是这样|你说的(?:是)?这样|条件是这样)[，,]?(?:那)?就这样|^(?:那)?就这样(?:[，,。！!]|$)/u.test(q.text.trim())
       && !/(?:不|没有|如果|假如|要是|可能|也许)[^，,；;。！？]{0,12}(?:就这样|听着是这样)|[？?]/u.test(q.text);
     if(restatedConsent && !hasChangedTerms)events.push({decision:'accepted',quote:q.quote.length<=1000?q.quote:q.text.trim(),index:q.index});
     // An unambiguous offer to receive the item and personally return it on
