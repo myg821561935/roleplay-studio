@@ -18,7 +18,29 @@ export function inspectInventedPlayerReply(content, memory={}, userMessage='') {
     if(!attributed.has(q.index) || !/[？?]/u.test(value) || !/你(?!们)/u.test(value))continue;
     if(/(?:刚才|之前|先前|曾经|昨日|昨天|回忆|如果|假如|要是)/u.test(value))continue;
     if(actors.some(name=>name!==player && value.includes(name)))continue;
+    const beforeQuestion=source.slice(Math.max(0,q.index-100),q.index);
+    if(actors.some(name=>name!==player && new RegExp(`(?:对|向|朝)${escape(name)}(?:说|问|道|询问)[：:\\s]*$`,'u').test(beforeQuestion)))continue;
     const after=source.slice(q.index+q[0].length,quotes[i+1]?.index??source.length).slice(0,350);
+    // Adjacent unlabelled short dialogue can itself be the player's answer.
+    // Limit implicit alternation to a numerical reply to a numerical question;
+    // another named speaker, an NPC's explicit continuation, or an answer
+    // actually provided by the player prevents that inference.
+    const next=quotes[i+1];
+    if(next) {
+      const answer=(next[1]||next[2]||next[3]||'').trim();
+      const between=source.slice(q.index+q[0].length,next.index);
+      const suffix=source.slice(next.index+next[0].length,next.index+next[0].length+70);
+      const explicitPlayer=new RegExp(`(?:${escape(player)}|我)(?:回答|答道|答|回应|说|说道)[：:\\s]*$`,'u').test(between);
+      const otherSpeaker=actors.filter(name=>name!==player).some(name=>new RegExp(`${escape(name)}(?:回答|答道|答|回应|说|说道)[：:\\s]*$`,'u').test(between)
+        || new RegExp(`^\\s*${escape(name)}(?:回答|答道|答|回应|说|说道)`,'u').test(suffix));
+      const numericQuestion=/(?:几|多少)(?:枚|颗|个|封|张|把|件|块|份|盏|只|人)?[？?]/u.test(value);
+      const numericAnswer=/^[一二两三四五六七八九十百\d]+(?:枚|颗|个|封|张|把|件|块|份|盏|只|人)?[。！!]?$/u.test(answer);
+      const impliedPlayer=numericQuestion && numericAnswer && /^[\s*]*$/u.test(between);
+      const answerText=answer.replace(/[。！!]+$/u,'');
+      const userAlreadyAnswered=answerText && user.includes(answerText)
+        && new RegExp(`(?:我|${escape(player)})(?:回答|答道|答|回应|说)[：:\\s]{0,4}${escape(answerText)}`,'u').test(user);
+      if(!otherSpeaker && !userAlreadyAnswered && (explicitPlayer || impliedPlayer))return [{kind:'invented-player-answer',evidence:'角色刚向玩家提出问题，正文却直接替玩家写出了回答；本轮玩家并未提供该回答。请保留问题并等待玩家，不替玩家作答。'}];
+    }
     const claim=/(?:听完|听了|听过)[^。！？\n]{0,10}(?:答复|回答|回应|作答)|等到[^。！？\n]{0,10}(?:答复|回答|回应|作答)(?:之后|以后|后)/u.exec(after);
     if(!claim)continue;
     const clause=after.slice(Math.max(0,after.lastIndexOf('。',claim.index)+1),claim.index);

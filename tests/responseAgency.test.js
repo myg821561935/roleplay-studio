@@ -20,3 +20,10 @@ test('the faulty draft is rewritten once and the corrected reply is rechecked',a
  const result=await enforceAgreementReply({result:{content:initial},memory,userMessage:user,messages:[{role:'user',content:user}],complete:async messages=>{calls++;assert.match(messages.at(-1).content,/invented-player-answer/);return {content:'苏月白问：「你身上带了几枚？」她停下手，等着你的答复。'};}});
  assert.equal(calls,1);assert.equal(result.agreementIntegrity.repaired,true);assert.match(result.content,/等着你的答复/);
 });
+
+test('adjacent quoted player answers to new NPC questions are not invented',()=>{
+ for(const content of ['苏月白问：「你身上几枚？」\n\n「三枚。」','苏月白说：「你带了多少颗？」闻雪照回答：「三颗。」','苏月白问：「你要去哪？」闻雪照答：「西市。」'])assert.equal(inspectInventedPlayerReply(content,memory,user)[0]?.kind,'invented-player-answer',content);
+ for(const content of ['苏月白问：「你身上几枚？」林青答：「三枚。」','苏月白问：「你身上几枚？」苏月白接着说道：「三枚，是我自己的数目。」','苏月白对林青说：「你身上几枚？」\n「三枚。」','闻雪照问：「你身上几枚？」苏月白答：「三枚。」','苏月白问：「你身上几枚？」她放下秤等着回应。'])assert.equal(inspectInventedPlayerReply(content,memory,user).length,0,content);
+ assert.equal(inspectInventedPlayerReply('苏月白问：「你身上几枚？」\n「三枚。」',memory,'我回答：三枚。').length,0);
+ assert.equal(inspectInventedPlayerReply('苏月白问：「你身上几枚？」\n「三枚。」',memory,'请替我回答她的问题。').length,0);
+});
