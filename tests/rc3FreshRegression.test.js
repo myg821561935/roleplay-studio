@@ -27,6 +27,12 @@ test('optional pickup after the requested surface placement is not an extra prer
  assert.deepEqual(inspectAgreementReply(content,m,'请陈舟把白信放回柜台。').issues,[]);
  assert.ok(inspectAgreementReply('陈舟没有取出白信。「你自己取，我不动。」',m,'请陈舟把白信放回柜台。').issues.some(x=>x.kind==='delegated-extra-step'));
  assert.ok(inspectAgreementReply('陈舟把白信放回柜台。「你必须签字才能拿。」',m,'请陈舟把白信放回柜台。').issues.some(x=>x.kind==='unconfirmed-condition'));
+ assert.ok(inspectAgreementReply('陈舟把白信放回柜台。「你要交押金才能取。」',m,'请陈舟把白信放回柜台。').issues.some(x=>x.kind==='unconfirmed-condition'));
+ assert.deepEqual(inspectAgreementReply('陈舟把白信放回柜台。「你必须签字才能拿。」',m,'我同意签字，请陈舟把白信放回柜台。').issues,[]);
+ assert.ok(inspectAgreementReply('陈舟把白信放回柜台。「你要交押金才能取。」',m,'我同意签字，请陈舟把白信放回柜台。').issues.some(x=>x.kind==='unconfirmed-condition'));
+ assert.ok(inspectAgreementReply('陈舟把白信放回柜台。「你必须签字才能拿。」',m,'我同意短存不加签字，请陈舟把白信放回柜台。').issues.some(x=>x.kind==='unconfirmed-condition'));
+ assert.deepEqual(inspectAgreementReply('陈舟把白信放回柜台。「你不用签字就能拿。」',m,'请陈舟把白信放回柜台。').issues,[]);
+ assert.deepEqual(inspectAgreementReply('陈舟把白信放回柜台。「买药必须签字才能拿。」',m,'请陈舟把白信放回柜台。').issues,[]);
 });
 test('a completed handoff quantity is not the number of people or props in later clauses',()=>{
  const m=base();m.worldState.itemLedger[1].holder='陈舟';m.worldState.itemLedger[1].location='随身';
