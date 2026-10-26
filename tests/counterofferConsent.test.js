@@ -30,6 +30,12 @@ test('a direct promise to follow the uniquely identified original terms is affir
  assert.equal(counterpartyResponse({...opts,content:'苏月白说：「那我照你说的办。」'})?.decision,'accepted');
  assert.equal(counterpartyResponse({...opts,allowShort:false,content:'苏月白说：「那我照你说的办。」'}),null);
 });
+test('a speaker can explicitly accept using their own name, without binding ambiguous or altered terms',()=>{
+ const opts={counterparty:'苏月白',player:'闻雪照',actors:['苏月白','林青'],terms:'免费保管养魂丹至今日酉时',allowShort:true};
+ for(const reply of ['苏月白说：「苏月白应下了。」','苏月白说：「苏月白答应了。」','苏月白说：「苏月白同意了。」'])assert.equal(counterpartyResponse({...opts,content:reply})?.decision,'accepted',reply);
+ for(const reply of ['林青说：「苏月白应下了。」','苏月白说：「苏月白应下了吗？」','苏月白说：「苏月白没有应下。」','苏月白说：「假如苏月白应下了。」','苏月白说：「苏月白昨天应下了。」','苏月白说：「苏月白应下了，不过你需要交押金。」','苏月白说：「苏月白应下了。」她又说：「你需要先交押金。」','苏月白说：「你需要先交押金。」她又说：「苏月白应下了。」','苏月白看向旅人。旅人说：「苏月白应下了。」'])assert.notEqual(counterpartyResponse({...opts,content:reply})?.decision,'accepted',reply);
+ assert.equal(counterpartyResponse({...opts,allowShort:false,content:'苏月白说：「苏月白应下了。」'}),null);
+});
 test('an explicit NPC counteroffer is saved verbatim as a separate proposal and can be accepted by title and deadline',()=>{
  let m=turn(base(),1,'我想商量短存：短存条件是免费保管至今日酉时，不加手续。请苏月白回应。',first);
  const original=m.worldState.commitments.find(x=>x.title==='短存'),offer=m.worldState.commitments.find(x=>x.title==='借柜');

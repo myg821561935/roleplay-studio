@@ -28,7 +28,7 @@ function attributedQuotes({content='',counterparty='',player='',actors=[]}={}) {
     if(after && !explicitBefore){result.push({text:q[1]||q[2]||q[3],quote:q[0],index:q.index});continue;}
     if(!last)continue;
     const tail=prior.slice(last.index+last[0].length);
-    if(/(?:客人|顾客|伙计|店员|药僮|学徒|徒弟|少年|少女|陌生人|路人|另一人)[^。！？\n*]{0,30}(?:说|道|问|开口|出声)/u.test(tail))continue;
+    if(/(?:客人|顾客|伙计|店员|药僮|学徒|徒弟|少年|少女|陌生人|路人|旅人|旁人|另一人)[^。！？\n*]{0,30}(?:说|道|问|开口|出声)/u.test(tail))continue;
     result.push({text:q[1]||q[2]||q[3],quote:q[0],index:q.index});
   }
   return result;
@@ -198,6 +198,9 @@ export function counterpartyResponse({content='',counterparty='',player='',actor
     const disputeRule=!!disputeCondition(q.text);
     const changedTerms=!!(originalTime && replyTime && originalTime!==replyTime) || !!(extra && !explicitlyAgreed) || disputeRule || !!disclosureCondition(q.text);
     hasChangedTerms ||= changedTerms;
+    // A later explicit change cannot leave an earlier acceptance of the old
+    // terms as the final response. A prior explicit refusal remains a refusal.
+    if(changedTerms && events.at(-1)?.decision==='accepted')events.push({decision:'unresolved',quote:q.quote,index:q.index});
     // Two successive quotes from the same character can form one response:
     // a concrete restatement of the offer followed by “那就这样”. Do not
     // bridge another quotation, an uncertain restatement or a different time.
@@ -208,14 +211,14 @@ export function counterpartyResponse({content='',counterparty='',player='',actor
       && !/(?:不答应|不同意|不接受|不接|如果|假如|可能|也许|[？?])/u.test(priorTerms)
       && /(?:我听着是这样|你说的(?:是)?这样|条件是这样)[，,]?(?:那)?就这样/u.test(q.text)
       && !/(?:不|没有|如果|假如|要是|可能|也许)[^，,；;。！？]{0,12}(?:就这样|听着是这样)|[？?]/u.test(q.text);
-    if(restatedConsent && !changedTerms)events.push({decision:'accepted',quote:q.quote.length<=1000?q.quote:q.text.trim(),index:q.index});
+    if(restatedConsent && !hasChangedTerms)events.push({decision:'accepted',quote:q.quote.length<=1000?q.quote:q.text.trim(),index:q.index});
     // An unambiguous offer to receive the item and personally return it on
     // request is a response to the uniquely identified custody proposal.
     // Preserve the spoken quote; never infer that the player has delivered it.
     const receiptOffer=allowShort && /你(?:要|想|若)(?:放|存|寄)[，,]?(?:就|便)(?:放|存|寄)(?:这儿|这里|这)/u.test(q.text)
       && /(?:你(?:要|想|若)(?:取|拿|领)|随时(?:来)?取)[^！？\n]{0,100}我(?:就|便|会)?(?:出来)?(?:给你|还你|交还)/u.test(q.text)
       && !/(?:不(?:代管|保管|寄存|收存)|不出来给你|(?:必须|需要|得先|押金|手续费|才能|才可))/u.test(q.text);
-    if(receiptOffer && !changedTerms)events.push({decision:'accepted',quote:q.quote.length<=1000?q.quote:q.text.trim(),index:q.index});
+    if(receiptOffer && !hasChangedTerms)events.push({decision:'accepted',quote:q.quote.length<=1000?q.quote:q.text.trim(),index:q.index});
     for(const sentence of q.text.split(/[。！？\n；;]/u)) {
       if(/转述|复述|你说过|你刚才说|(?:他|她|别人|旁人)(?:说|问|答应)|回忆|曾经|昨天|昨日/u.test(sentence))continue;
       const refusals=[...sentence.matchAll(/(?:我|这(?:短存|寄存|暂存|桩事)|这事|这方案|这个提议)[^，,；;。！？]{0,12}(?:不应|不答应|不同意|不接受|不接|不收(?!钱|费用|手续费|保管费|灵石|押金|条子)|不做保|不做|不成)|(?:不应|不答应|不同意|不接受|不接)(?:这桩|这事|这提议|这个方案|短存|寄存)|原(?:话|条件|方案|提议)[^，,；;。！？]{0,8}(?:接不住|接不了|不能接)/gu)];
@@ -227,13 +230,15 @@ export function counterpartyResponse({content='',counterparty='',player='',actor
         && !/(?:但是|不过|可是|但)[^。！？；;]{0,16}(?:必须|需要|得|要先|押金|手续|才能|才可|只限)|(?:如果|假如|要是|除非|前提是)[^。！？；;]{0,20}(?:才能|才可|必须|先)/u.test(q.text);
       const briefWithRestatement=allowShort && /^(?:可以|好|行)[。！!]\s*/u.test(q.text.trim()) && !!restatement;
       const explicitAccept=/(?:我(?:应了|应下(?:了)?|应承(?:了)?|答应|同意|接受)|(?:条件|方案|约定)(?:我)?(?:应了|应下(?:了)?|应承(?:了)?|答应|同意|接受)|(?:好|可以|行)[，,]?(?:就)?(?:按|依)(?:你|原|方才|先前|刚才|说定)|(?:我|我们|本铺|本店|药铺)(?:免费|替你|代你|替|代|为你|会|将|可以|就|便){0,4}(?:代管|保管|寄存|收存)(?:到|至|一枚|这枚|那枚|丹|，|,|。|$))/u.exec(sentence);
+      const namedSelf=allowShort && new RegExp(`^\\s*${escape(counterparty)}(?:就|便)?(?:应下(?:了)?|应承(?:了)?|答应了|同意了|接受了)\\s*$`,'u').test(sentence);
       const accept=!!explicitAccept
+        || namedSelf
         || (allowShort && /^(?:那)?我(?:就)?(?:照|按|依)(?:你说的|你方才说的|你刚才说的)(?:办|做|来)/u.test(sentence.trim()))
         || (/^\s*(?:就)?依你\s*$/u.test(sentence) && !/(?:^|[。！？；;])\s*(?:就)?依你\s*[？?]/u.test(q.text))
         || (allowShort && /^\s*(?:可以|好|行)\s*$/u.test(sentence) && (/^(?:可以|好|行)[。！!]?$/u.test(q.text.trim()) || briefWithRestatement));
       const acceptAt=explicitAccept?.index??sentence.search(/依你|可以|好|行/u);
       const preceding=sentence.slice(0,Math.max(0,acceptAt)).split(/[，,]/u).at(-1)||'';
-      if(accept && !changedTerms && !question && !uncertain && !/(?:不|没|未|不能|尚未|并非|没有|不会|如果|假如|若)[^，,；;。！？]{0,12}$/u.test(preceding))events.push({decision:'accepted',quote:q.quote.length<=1000?q.quote:sentence.trim(),index:q.index});
+      if(accept && !hasChangedTerms && !question && !uncertain && !/(?:不|没|未|不能|尚未|并非|没有|不会|如果|假如|若)[^，,；;。！？]{0,12}$/u.test(preceding))events.push({decision:'accepted',quote:q.quote.length<=1000?q.quote:sentence.trim(),index:q.index});
     }
     previousQuote=q;
   }
@@ -245,5 +250,5 @@ export function counterpartyResponse({content='',counterparty='',player='',actor
   const result=events.at(-1);
   const alternative=counterpartySelfStoreOffers({content,counterparty,player,actors});
   if(result?.decision==='accepted' && alternative.length && /保管|代管/u.test(terms) && !/自己(?:放|存|取)|自行存取/u.test(terms))return null;
-  return result?{decision:result.decision,quote:result.quote}:null;
+  return result && result.decision!=='unresolved'?{decision:result.decision,quote:result.quote}:null;
 }
