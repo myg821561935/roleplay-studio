@@ -30,6 +30,21 @@ test('a container explicitly moved from the counter inside to its surface keeps 
  const after=apply(m,'苏月白将装有一枚养魂丹的整只木匣从柜台内侧搬到柜台上。','请苏月白把整只木匣搬到柜台。','b');
  assert.deepEqual([item(after).holder,item(after).location,item(after).container,item(after).custodian],['','柜台','木匣','苏月白']);
 });
+test('the immediately closed box, not its contents, is the antecedent of a surface placement',()=>{
+ const content='苏月白取出木匣，打开匣盖，将柜台上的一枚养魂丹放进木匣。她合上匣子，把它留在柜台内侧，自己仍在柜台后。';
+ const after=apply(base(),content,'请苏月白把养魂丹放进木匣。');
+ assert.deepEqual([item(after).holder,item(after).location,item(after).container,item(after).custodian],['','柜台内侧','木匣','苏月白']);
+});
+test('a different object intervening after the box prevents a pronoun from moving its contents',()=>{
+ const m=apply(base(),storage);const before=item(m);
+ const after=apply(m,'苏月白合上匣子，拿起玉牌，把它留在桌面上。','继续。','intervening');
+ assert.deepEqual(item(after),before);
+});
+test('a pronoun after closing a same-name box does not merge ambiguous box instances',()=>{
+ const m=apply(base(),storage);m.worldState.itemLedger.push({id:'letter',name:'青信',quantity:1,owner:'闻雪照',holder:'',location:'柜台',container:'木匣',custodian:'苏月白'});
+ const before=initialItemLedger(m);const after=apply(m,'苏月白合上匣子，把它留在柜台内侧。','继续。','ambiguous-pronoun');
+ assert.deepEqual(initialItemLedger(after),before);
+});
 test('a fully described box can be moved to a surface while contents remain inside',()=>{
  let m=apply(base(),storage);
  m=apply(m,move,'请苏月白把整只木匣搬到柜台，不要取出丹。','b');

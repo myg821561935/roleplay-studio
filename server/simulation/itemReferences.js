@@ -91,7 +91,13 @@ export function resolveItemReferences({items=[],quote='',content='',actors=[],pl
   }
   if(moved.length>1)return {matches:[],ambiguous:true,basis:'container-alias-ambiguous',wholeContainer:''};
   const selected=moved[0];
-  const wholeContainer=selected?.container || (source==='assistant' && knownContainers.length===1 && /(?:把|将)(?:那只|这只|整只|整个|那|这)?匣子(?:(?:往|向)(?:柜台|柜面|台面)(?:里侧|内侧|外侧|中间|正中)(?:挪|推)|放|移|搬|端|取|挪|推)/u.test(quote)?knownContainers[0]:'');
+  // “合上匣子，把它留在柜台” refers to the just-closed container, not
+  // automatically to its contents. Require an immediately adjacent box
+  // antecedent and a unique known label; intervening objects stay ambiguous.
+  const closedBoxAnaphor=source==='assistant' && knownContainers.length===1
+    && /^(?:把|将)它(?:留在|放在|放到|放回|搬到|搬至|挪到|推到|收进|放进|放入)/u.test(quote)
+    && /(?:合上|扣上|盖上)(?:这只|那只|这|那)?(?:木匣|铁匣|匣子|匣盖)[，,；;\s*]*$/u.test(prior);
+  const wholeContainer=selected?.container || (closedBoxAnaphor?knownContainers[0]:'') || (source==='assistant' && knownContainers.length===1 && /(?:把|将)(?:那只|这只|整只|整个|那|这)?匣子(?:(?:往|向)(?:柜台|柜面|台面)(?:里侧|内侧|外侧|中间|正中)(?:挪|推)|放|移|搬|端|取|挪|推)/u.test(quote)?knownContainers[0]:'');
   if(containerSourceConflict && !wholeContainer)return {matches:[],ambiguous:true,basis:'container-source-conflict',wholeContainer:''};
   const named=items.filter(x=>quote.includes(x.name));
   let candidates=named.length?named:items.filter(x=>kinds.some(([suffix,re])=>x.name.endsWith(suffix)&&re.test(quote)));

@@ -135,6 +135,7 @@ export function buildActionProtocolPrompt({ memory, targetSpeaker } = {}) {
     'actor.move 使用 actorId、location；actor.status 使用 actorId、status；actor.knowledge.add 使用 actorId、fact；actor.relationship.adjust 使用 actorId、targetId、数值 delta（-100 到 100），不得用文字关系替代 delta。',
     'quest.update 使用 questId、status、progress；clock.advance 使用正整数 minutes。当前时钟已结算常规耗时，不要重复推进，更不能把约定日期、对白或回忆推进为当前时间。',
     '承诺使用 commitment.update：commitmentId、status（proposed待协商/committed已承诺/executed已执行/rejected已拒绝）、title（原文中可引用的简短事项名）、terms（原文条件）、counterparty（NPC名称或ID）、evidence:{source:"user"或"assistant",quote:"本轮逐字原文"}。先记录 proposed；玩家和对方都明确接受同一方案才可 committed，完成履行后才可 executed。若一方已明确确认、另一方稍后才接受，应分别保留证据；拒绝或不确定不能当成同意。不能同时把新提议写成已承诺，不能修改旧提议条款；改价另建提议。NPC对白不能证明玩家承诺。',
+    '角色提出替代方案时，完整准确地保留原话及条件，并把它与原方案分开；不要把未获同意的替代方案当作双方约定。条件分散或含糊时保持待协商，不要编造条款或替玩家选择。',
     '已有物品使用下方清单中的 itemId。移动使用 item.move：itemId、quantity、actor（实际行动者）、holder（新持有人名称，放在桌面等无持有人时为空字符串）、location（原文中确切位置，随身用“随身”）、evidence。container可注明物品仍在其中的容器，整匣移到桌面不等于丹药已经出匣。该动作只改变持有人和位置，数量自动拆分，总量及所有者不变；归还/取回沿用原itemId，不得register重复物品。',
     '只有明确赠送才使用 item.transfer，字段同move并增加owner（新所有者）；寄存、借用、代管一律不能改变owner。新增物品使用item.register：itemId、name、quantity、unit、evidence，须有玩家本轮明确携带/获得原文，不能凭模型臆造。',
     '证据必须逐字引用本轮玩家输入或正文，包含物品全名、数量与明确动作；对白中的计划/假设/转述不是实际移动。不要在正文代替玩家移动物品或接受条件。持有记录启用后禁止state.*覆盖protagonist.inventory，禁止绕过协议写itemLedger/commitments；这些记录与背包、资源账自动同步。对已纳入账本的物品不要再写自由格式resources/flags副本。',

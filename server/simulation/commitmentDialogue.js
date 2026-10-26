@@ -1,35 +1,88 @@
 import { continuityProse } from '../agent/sceneContinuity.js';
 
 const escape=value=>String(value||'').replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+export const offerDeadline=value=>String(value||'').match(/(?:到|至)(?:今日|今天)?(午前|午后|(?:子|丑|寅|卯|辰|巳|午|未|申|酉|戌|亥)时(?:初|末|前)?|明日|明天)/u)?.[1]||'';
+
+function attributedQuotes({content='',counterparty='',player='',actors=[]}={}) {
+  if(!counterparty)return [];
+  const source=String(content||''),people=[...new Set([counterparty,player,...actors].filter(Boolean))];
+  const names=people.map(escape).join('|');
+  const subject=new RegExp(`(?:^|[。！？\\n，,；;*])\\s*(${names})([^。！？\\n，,；;*]*)`,'gu');
+  const result=[];
+  for(const q of source.matchAll(/「([^」]+)」|“([^”]+)”|『([^』]+)』/gu)) {
+    const prior=continuityProse(source.slice(0,q.index));
+    const hits=[...prior.matchAll(subject)].filter(x=>x[2].trim() && !/^\s*(?:的(?!声音)|手里|身上|面前)/u.test(x[2]));
+    const last=hits.at(-1);if(!last || last[1]!==counterparty)continue;
+    const tail=prior.slice(last.index+last[0].length);
+    if(/(?:客人|伙计|店员|少年|少女|陌生人|路人|另一人)[^。！？\n，,；;*]{0,20}(?:说|道|问|开口|出声)/u.test(tail))continue;
+    result.push({text:q[1]||q[2]||q[3],quote:q[0],index:q.index});
+  }
+  return result;
+}
+
+// A counteroffer is stored verbatim, never reconstructed from a model summary.
+// Only the narrow, explicit lending of a cabinet with a stated time is inferred;
+// ambiguous speakers, hypothetical offers, and refusals remain unrecorded.
+export function counterpartyCabinetOffers(options={}) {
+  const result=[];
+  for(const q of attributedQuotes(options)) {
+    if(q.text.length>600 || !/柜/u.test(q.text) || !offerDeadline(q.text))continue;
+    // An offer's use period is not the same as how long an NPC reserves it
+    // while waiting for an answer (“我给你留到巳时末”).
+    if(!/(?:从现在起|借给你|让给你|借用|使用|用|存放|寄存)[^。！？；;]{0,36}(?:到|至)(?:今日|今天)?(?:午前|午后|(?:子|丑|寅|卯|辰|巳|午|未|申|酉|戌|亥)时(?:初|末|前)?|明日|明天)/u.test(q.text))continue;
+    const offer=q.text.match(/(?:地方我让给你|我(?:把|将)?[^。！？；;]{0,16}(?:借给|让给|给)你|你自己(?:放进去|上锁|锁上))/u);
+    if(!offer)continue;
+    const before=q.text.slice(0,offer.index).split(/[。！？；;，,]/u).at(-1)||'';
+    if(/(?:不|不会|不能|不愿|拒绝|如果|假如|要是|假设|可能|也许|或许|准备|打算|想)[^，,；;。！？]{0,12}$/u.test(before)
+      || /(?:不|不会|不能|不愿|拒绝|如果|假如|要是|假设|可能|也许|或许|准备|打算|想)[^，,；;。！？]{0,12}(?:借给|让给|给你|放进去|上锁|锁上)/u.test(offer[0]))continue;
+    result.push({title:'借柜',kind:'cabinet',terms:q.text,quote:q.quote});
+  }
+  return result;
+}
+
+// A directly spoken alternative storage duration is another distinct offer.
+// The caller compares its deadline with the pending proposal before recording.
+export function counterpartyStorageOffers(options={}) {
+  const result=[];
+  for(const q of attributedQuotes(options)) {
+    if(q.text.length>600 || !offerDeadline(q.text))continue;
+    const offer=q.text.match(/(?:我|本铺|本店|药铺)(?:只能|只|最多|可以|愿意|能|会|替你|代你|免费|就){1,5}(?:替你|代你)?(?:保管|代管|寄存|收存)/u);
+    if(!offer || /(?:不|不会|不能|不愿|拒绝|如果|假如|要是|假设|可能|也许|或许|准备|打算|想)[^，,；;。！？]{0,12}(?:保管|代管|寄存|收存)/u.test(offer[0]))continue;
+    const before=q.text.slice(0,offer.index).split(/[。！？；;，,]/u).at(-1)||'';
+    if(/(?:不|不会|不能|不愿|拒绝|如果|假如|要是|假设|可能|也许|或许|准备|打算|想)[^，,；;。！？]{0,12}$/u.test(before))continue;
+    const extra=q.text.match(/(?:你(?:得|要|需要|须|必须)(?:先)?(?:交|付|给|签|做|办理)?|(?:收取|另收|加收|需要))(押金|保管费|手续费|费用|签字|登记)/u)?.[1]||'';
+    result.push({title:'保管',kind:'storage',terms:q.text,quote:q.quote,extra});
+  }
+  return result;
+}
 
 // Only explicit, attributable agreement/refusal is evidence. A bare mention,
 // speculation, quotation of another person's words, or an unknown speaker is
 // deliberately left unresolved. Results are derived from saved prose, so they
 // can be reconstructed when the action history is replayed.
-export function counterpartyResponse({content='',counterparty='',player='',actors=[]}={}) {
+export function counterpartyResponse({content='',counterparty='',player='',actors=[],terms=''}={}) {
   if(!counterparty)return null;
-  const source=String(content||''),people=[...new Set([counterparty,player,...actors].filter(Boolean))];
-  const names=people.map(escape).join('|');
-  const subject=new RegExp(`(?:^|[。！？\\n，,；;*])\\s*(${names})([^。！？\\n，,；;*]*)`,'gu');
-  const events=[];
-  for(const q of source.matchAll(/「([^」]+)」|“([^”]+)”|『([^』]+)』/gu)) {
-    const text=q[1]||q[2]||q[3],prior=continuityProse(source.slice(0,q.index));
-    const hits=[...prior.matchAll(subject)].filter(x=>x[2].trim() && !/^\s*(?:的(?!声音)|手里|身上|面前)/u.test(x[2]));
-    const last=hits.at(-1);if(!last || last[1]!==counterparty)continue;
-    const tail=prior.slice(last.index+last[0].length);
-    if(/(?:客人|伙计|店员|少年|少女|陌生人|路人|另一人)[^。！？\n，,；;*]{0,20}(?:说|道|问|开口|出声)/u.test(tail))continue;
-    for(const sentence of text.split(/[。！？\n；;]/u)) {
+  const source=String(content||'');
+  const events=[];let hasChangedTerms=false;
+  for(const q of attributedQuotes({content,counterparty,player,actors})) {
+    const originalTime=offerDeadline(terms),replyTime=offerDeadline(q.text);
+    const extra=q.text.match(/(?:你(?:得|要|需要|须|必须)(?:先)?(?:交|付|给|签|做|办理)?|(?:收取|另收|加收|需要))(押金|保管费|手续费|费用|签字|登记)/u)?.[1]||'';
+    const extraAt=extra?String(terms).indexOf(extra):-1;
+    const explicitlyAgreed=extraAt>=0 && !/(?:不|不要|无需|不用|不收|免)[^，,；;。！？]{0,8}$/u.test(String(terms).slice(Math.max(0,extraAt-12),extraAt));
+    const changedTerms=!!(originalTime && replyTime && originalTime!==replyTime) || !!(extra && !explicitlyAgreed);
+    hasChangedTerms ||= changedTerms;
+    for(const sentence of q.text.split(/[。！？\n；;]/u)) {
       if(/转述|复述|你说过|你刚才说|(?:他|她|别人|旁人)(?:说|问|答应)|回忆|曾经|昨天|昨日/u.test(sentence))continue;
       const decline=/(?:我|这(?:短存|寄存|暂存|桩事)|这事|这方案|这个提议)[^，,；;。！？]{0,12}(?:不应|不答应|不同意|不接受|不接|不收(?!钱|费用|手续费|保管费|灵石|押金|条子)|不做保|不做|不成)|(?:不应|不答应|不同意|不接受|不接)(?:这桩|这事|这提议|这个方案|短存|寄存)/u.test(sentence);
-      if(decline){events.push({decision:'declined',quote:q[0].length<=1000?q[0]:sentence.trim(),index:q.index});continue;}
+      if(decline){events.push({decision:'declined',quote:q.quote.length<=1000?q.quote:sentence.trim(),index:q.index});continue;}
       const accept=/(?:我(?:应了|答应|同意|接受)|(?:条件|方案|约定)(?:我)?(?:应了|答应|同意|接受)|(?:好|可以|行)[，,]?(?:就)?(?:按|依)(?:你|原|方才|先前|刚才|说定)|(?:我|我们|本铺|本店|药铺)(?:免费|替你|代你|替|代|为你|会|将|可以|就|便){0,4}(?:代管|保管|寄存|收存)(?:到|至|一枚|这枚|那枚|丹|，|,|。|$))/u.test(sentence);
-      if(accept && !/(?:不|没|未|不能|尚未|并非|没有|不会|如果|假如|若)[^，,；;。！？]{0,12}(?:应|答应|同意|接受|代管|保管|寄存|收存)/u.test(sentence))events.push({decision:'accepted',quote:q[0].length<=1000?q[0]:sentence.trim(),index:q.index});
+      if(accept && !changedTerms && !/(?:不|没|未|不能|尚未|并非|没有|不会|如果|假如|若)[^，,；;。！？]{0,12}(?:应|答应|同意|接受|代管|保管|寄存|收存)/u.test(sentence))events.push({decision:'accepted',quote:q.quote.length<=1000?q.quote:sentence.trim(),index:q.index});
     }
   }
   // A clearly attributed nod is an ordinary response to the current offer,
   // but an explicitly declined response later takes precedence.
   const prose=continuityProse(source);const nod=new RegExp(`${escape(counterparty)}(?:听[^。！？\\n]{0,18})?(?:轻轻|微微)?点(?:了点)?头`,'u');
-  const nodMatch=prose.match(nod);if(!events.length && nodMatch)events.push({decision:'accepted',quote:nodMatch[0],index:0});
+  const nodMatch=prose.match(nod);if(!events.length && nodMatch && !hasChangedTerms)events.push({decision:'accepted',quote:nodMatch[0],index:0});
   events.sort((a,b)=>a.index-b.index);
   const result=events.at(-1);return result?{decision:result.decision,quote:result.quote}:null;
 }
