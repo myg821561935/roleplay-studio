@@ -68,7 +68,23 @@ export function resolveActingPerson({content='',quote='',actors=[]}={}) {
   // Only pronouns and an omitted subject may inherit the preceding actor.
   // A fresh noun subject (for example a passing customer) is not that actor.
   if(!/^(?:她|他|其|说完(?:她|他)?|随后|然后|接着|于是|却|又|便|把|将|伸手|拿|取|放|收|走|送|递|离开|离去|出门|跨出|迈出|踏出|转身|转过身|端|抬|低头|点|俯|捏|木匣|铁匣|(?:这句是对.{1,20}说的[，,])?脚步|不是.{0,24}而是)/u.test(quote))return '';
-  const at=String(content).indexOf(quote), prior=prose(at<0?'':String(content).slice(0,at)).slice(-700);
+  const at=String(content).indexOf(quote), fullPrior=prose(at<0?'':String(content).slice(0,at)).slice(-1500);
+  const recentNames=namesIn(fullPrior,names), latest=recentNames.at(-1);
+  // A named person explicitly seen by the current speaker is an object, not a
+  // fresh grammatical subject. Recover only an earlier explicit person subject
+  // and do not cross a known third-person interruption. Never guess by roster.
+  if(latest && /(?:看了|看向|望了|望向|瞥了|瞥向|盯着|注视|瞧了)\s*$/u.test(fullPrior.slice(0,latest.at))) {
+    const candidates=recentNames.filter(entry=>entry.at<latest.at
+      && !/(?:看了|看向|望了|望向|瞥了|瞥向|盯着|注视|瞧了|交给|递给|问了|问向|对|给)\s*$/u.test(fullPrior.slice(0,entry.at)));
+    // A later known person that cannot be parsed as a subject makes the
+    // reference uncertain; never silently inherit an earlier person instead.
+    const subject=candidates.at(-1);
+    if(subject && !/^(?:(?:没有|并未|不曾)?(?:立刻|马上|先|再|才|随后)?)?(?:伸手|拿|取|放|收|走|送|递|离|转|退|点|说|端|擦|抬|低头|看|望|顺着|从|进|出|回|站|坐|靠|起身)/u.test(fullPrior.slice(subject.at+subject.name.length)))return '';
+    const intervening=subject?fullPrior.slice(subject.at+subject.name.length):'';
+    if(!subject || /(?:少年|少女|伙计|店员|顾客|路人|另一人|另一名|陌生人|过路客|汉子|男子|女子|妇人|老人).{0,16}(?:把|将|接|走|进来|进门|出门|探|伸|拿|说|站|坐)/u.test(intervening))return '';
+    return subject.name;
+  }
+  const prior=fullPrior.slice(-700);
   if(unknownSubjectAfterAnchor(prior,names))return '';
   const mentioned=namesIn(prior,names);
   const meaningful=prior.split(/[。！？\n]/u).filter(s=>names.some(n=>s.includes(n)) && !names.some(n=>new RegExp(`^\\s*${escape(n)}(?:没讲|没说|没有说话|没有开口)[*\\s]*$`,'u').test(s)));

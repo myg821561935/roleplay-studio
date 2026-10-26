@@ -3,6 +3,33 @@ import { mentionedItemNames } from './itemReferences.js';
 // sentences, but a destination above a surface or a plan alone cannot move items.
 const escape = value => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const trim = value => value.replace(/^[*\s]+|[*\s]+$/gu, '').trim();
+const tentativeAction = value => {
+  const clause=String(value).split(/而是|但是|但却/u).at(-1);
+  return /(?:准备|打算|计划|试图|尝试|想|希望|欲|将要|将会|即将|正要|尚未|并未|还没|没有|未能|不能|无法|不会|不曾|未曾|不要|别)(?:[^，,；;。！？]{0,32})$/u.test(clause)
+    || /(?:不|没|未)(?:再|先|能|想|去|直接|立即|轻轻|稳稳|地|把它|把丹|将它|将丹){0,5}\s*$/u.test(clause);
+};
+
+// Require an actual take-out followed by an affirmed placement in the same
+// actor's hand. The aspect particle in “托在了自己掌心里” does not alter the
+// completed action, whereas a planned or denied hand placement cannot prove it.
+export function takenIntoActorHand(quote, actor = '', actors = []) {
+  const extraction = [...String(quote).matchAll(/(?:取出|拿出)(?:来|了)?/gu)].at(-1);
+  if (!extraction) return false;
+  const after = String(quote).slice(extraction.index + extraction[0].length);
+  const owner = actor ? `(?:自己(?:的)?|本人(?:的)?|${escape(actor)}(?:的)?)?` : '(?:自己(?:的)?|本人(?:的)?)?';
+  const target = new RegExp(`(?:拿在|握在|托在|捧在|放在|托到|放到)(?:了|着)?${owner}(?:掌心|掌中|手心|手中|手里|手上)(?:里|中|上)?`, 'gu');
+  for (const match of after.matchAll(target)) {
+    const prefix=after.slice(0,match.index).split(/[，,；;]/u).at(-1);
+    if (tentativeAction(prefix) || /(?:要|拒绝)(?:再|先|直接|立即|轻轻|稳稳|地|去|把它|把丹|将它|将丹){0,5}\s*$/u.test(prefix)) continue;
+    if (actors.some(name=>name && name!==actor && prefix.includes(name)) || /(?:少年|少女|伙计|店员|顾客|路人|陌生人|汉子|男子|女子|妇人)(?:随后|然后|再|又)?\s*$/u.test(prefix)) continue;
+    const suffix=after.slice(match.index+match[0].length);
+    // A later explicit action can supersede an intermediate hand placement.
+    const later=[...suffix.matchAll(/放在|放到|放回|放进|塞进|收进|递给|交给|交还|还给|落在|搁在|放下/gu)];
+    if(later.some(move=>!tentativeAction(suffix.slice(0,move.index).split(/[，,；;]/u).at(-1)))) continue;
+    return true;
+  }
+  return false;
+}
 
 // Player-authored compound commands need object boundaries before resolving a
 // destination. Keep continuations (取回，收进随身袋) together and keep a leading
@@ -45,7 +72,11 @@ export function itemMovementClauses(prose, content, actors = [], items = []) {
     // The first span retains the subject; a later 把/将 clause may refer to a
     // different object. Its prefix remains available to the discourse resolver.
     const segments = (subject ? sentence.split(subject) : [sentence])
-      .flatMap(row => row.split(/[，,；;](?=(?:这时|随后|然后|接着)?(?:她|他)?(?:才)?(?:把|将))/u));
+      .flatMap(row => row.split(/[，,；;](?=(?:这时|随后|然后|接着)?(?:她|他)?(?:才)?(?:把|将))/u))
+      // A later plan or denial is not evidence for another physical movement.
+      // Keep the affirmed preceding source span without inventing punctuation.
+      .flatMap(row => row.split(/[，,；;](?=(?:但|却|随后|然后|她|他){0,2}(?:打算|准备|计划|想|希望|欲|试图|尝试|将要|未能|尚未|还没|并未|没有|不会|暂不))/u))
+      .flatMap(row => row.split(/后(?=(?:她|他)?(?:打算|准备|计划|想|希望|欲|试图|尝试|将要|未能|尚未|还没|并未|没有|不会|暂不))/u));
     const previous = sentences[index - 1] || '';
     const beforeNames=mentionedItemNames({items,content:previous}), afterNames=mentionedItemNames({items,content:sentence.split(/[，,；;]/u)[0]});
     if (beforeNames.length===1 && afterNames.length===1 && beforeNames[0]===afterNames[0]

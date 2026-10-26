@@ -20,7 +20,7 @@ export function agreementScope(memory, userMessage) {
   const records = rows(memory?.worldState?.commitments).filter(x => ['committed', 'executed'].includes(x.status));
   const user = text(userMessage);
   const items=initialItemLedger(memory);
-  const itemRequest=items.length>0 && (items.some(x=>user.includes(x.name)) || /那封|这封|那枚|这枚|手里的|手中的/u.test(user)) && /交给|递给|转交|放回|放到|拿在手|不要移动|不动|别动|留在原处/u.test(user);
+  const itemRequest=items.length>0 && (mentionedItemNames({items,content:user}).length>0 || /那封|这封|那枚|这枚|手里的|手中的/u.test(user)) && /交给|递给|转交|放回|放到|拿在手|取出|拿出|取到|托在|托着|掌心|手心|放在(?:她的|他的|自己(?:的)?)?(?:手里|手中)|不要移动|不动|别动|留在原处/u.test(user);
   return { active: records.length > 0 || extraBoundary.test(user) || itemRequest, records, user };
 }
 export function renderAgreementGuard(memory, userMessage) {
@@ -40,14 +40,41 @@ function positivelyMentions(terms, marker) {
   const at = terms.indexOf(marker);
   return at >= 0 && !/不|无需|无须|免|禁止/u.test(terms.slice(Math.max(0, at - 10), at));
 }
-function projectLedgerReply(memory,user,narrative) {
+function projectLedgerReply(memory,user,narrative,trace=[]) {
   const projected=structuredClone(memory||{});
   const context={userMessage:{id:'guard-user',content:user},assistantMessage:{id:'guard-assistant',content:narrative}};
   const envelope=groundTurnLedgerEnvelope(projected,null,context);
   for(const action of rows(envelope?.actions)) {
-    try { applyGroundedLedgerAction(projected,action,context); } catch { /* rejected evidence cannot prove completion */ }
+    try {
+      applyGroundedLedgerAction(projected,action,context);
+      trace.push({action,items:initialItemLedger(projected)});
+    } catch { /* rejected evidence cannot prove completion */ }
   }
   return projected;
+}
+function positiveSurfaceRequests(user) {
+  return user.split(/[。！？\n；;]/u).filter(sentence=>{
+    if(!/(?:请|麻烦)/u.test(sentence))return false;
+    return sentence.split(/[，,]/u).some(clause=>{
+      const move=clause.match(/(?:放回|放到|放在|搁在|摆在)(?:柜台|台面|桌面)/u);
+      return move && !/(?:不要|别|无需|不必|不|没|尚未|还没|无法|不能|禁止)[^，,；;。！？]{0,30}$/u.test(clause.slice(0,move.index));
+    });
+  });
+}
+
+function requestedLaterPlacement(request,item,items,action) {
+  const handAt=request.search(/掌心|手心|手中|手里/u);
+  if(handAt<0 || action.evidence?.source!=='assistant' || !action.location)return false;
+  return request.slice(handAt+2).split(/[，,；;]/u).some(raw=>{
+    const clause=raw.trim();
+    const move=clause.match(/(?:放回|放到|放在|放进|放入|收进|搁在|摆在)(?:了)?([^，,；;。！？]{1,16})/u);
+    if(!move || /(?:不要|别|无需|不必|不|没|尚未|还没|无法|不能|禁止)[^，,；;。！？]{0,30}$/u.test(clause.slice(0,move.index)))return false;
+    const object=clause.slice(0,move.index);
+    if(/空(?:木匣|铁匣|匣子|盒子|抽屉)/u.test(object))return false;
+    if(items.some(x=>x.name!==item.name && object.includes(x.name)))return false;
+    if(/把|将/u.test(object) && !object.includes(item.name) && !/把(?:它|这(?:一)?(?:枚|封|颗)|那(?:一)?(?:枚|封|颗))/u.test(object))return false;
+    return move[1].includes(action.location) || (action.container && move[1].includes(action.container));
+  });
 }
 export function inspectAgreementReply(content, memory, userMessage) {
   const scope = agreementScope(memory, userMessage);
@@ -56,8 +83,53 @@ export function inspectAgreementReply(content, memory, userMessage) {
   if (!scope.active || /(?:我要求|我要|请你|重新)(?:重新)?(?:协商|议价|谈条件)|我(?:同意|接受).{0,24}(?:新条件|新方案)/u.test(scope.user)) return grounding;
   const terms = scope.records.map(x=>x.terms).join('\n');
   const issues = [...grounding.issues];
-  const projected = projectLedgerReply(memory,scope.user,narrative);
+  const trace=[];
+  const projected = projectLedgerReply(memory,scope.user,narrative,trace);
   const requestedItems=initialItemLedger(memory);
+  // A named NPC's explicit take-out-to-hand request must agree with the
+  // projected ledger when prose actually claims completion. Do not treat the
+  // request, a promise, a quoted statement or an ambiguous item as evidence.
+  const playerName=memory?.worldState?.protagonist?.name || '';
+  const npcNames=rows(memory?.simulation?.actors).map(x=>x.name).filter(x=>x&&x!==playerName);
+  for(const request of scope.user.split(/[。！？\n；;]/u)) {
+    if(!/(?:请|麻烦)/u.test(request) || /如果|假如|要是/u.test(request)
+      || /(?:不要|别|无需|不必|暂时不|不能|不得|尚未|还没)[^，,；;]{0,30}(?:取|拿|托|捧|握)/u.test(request))continue;
+    if(!/(?:取|拿)(?:出|到|来)[^。！？；;]{0,80}(?:掌心|手心|手中|手里)|(?:托|捧|握|拿|放|置)(?:在|于|进|到|住|着)?(?:了)?(?:自己(?:的)?)?(?:掌心|手心|手中|手里)|(?:掌心|手心|手中|手里)[^。！？；;]{0,20}(?:托|捧|拿|握)/u.test(request))continue;
+    const people=npcNames.filter(name=>request.includes(name));
+    if(people.length!==1)continue;
+    const actor=people[0];
+    const resolved=resolveItemReferences({items:requestedItems,quote:request,content:scope.user,actors:npcNames,player:playerName,actor,source:'assistant'});
+    if(resolved.ambiguous)continue;
+    let matches=resolved.matches;
+    // An unnamed object is safe only when exactly one tracked lot is in this
+    // NPC's custody; a second plausible object must remain unresolved.
+    const reference=request.match(/(?:那|这)(?:一)?(枚|封|颗|只|件)/u);
+    if(!matches.length && (reference || /它/u.test(request))) {
+      const held=requestedItems.filter(x=>x.holder===actor||x.custodian===actor);
+      if(held.length===1) {
+        const unit=held[0].unit || (held[0].name.endsWith('丹')?'枚颗':held[0].name.endsWith('信')?'封张':held[0].name.endsWith('玉牌')?'枚块':'');
+        if(!reference || unit.includes(reference[1]))matches=[held[0].id];
+      }
+    }
+    if(matches.length!==1)continue;
+    const item=requestedItems.find(x=>x.id===matches[0]);
+    if(!item)continue;
+    const prose=continuityProse(narrative);
+    const claims=prose.split(/[。！？\n；;]/u).map(x=>x.replace(/^[*\s]+|[*\s]+$/gu,'').trim()).filter(quote=>{
+      if(!quote.includes(item.name) || /如果|假如|要是|准备|打算|可能|也许|将要|想要|尚未|还没|并未|没有|没把|不要|不能|无法|拒绝|不曾|未曾|不(?:再|曾|直接)?(?:把|将|取|拿|托|捧|握|放|置)/u.test(quote))return false;
+      if(!/(?:托|捧|握|拿|放|置|停)(?:在|于|进|到|住|着)?(?:了)?(?:(?:自己(?:的)?|她|他)(?:摊开(?:的)?)?)?(?:掌心|手心|手中|手里)|(?:掌心|手心|手中|手里)(?:里|中)?(?:托|捧|握|拿)(?:着|住)?/u.test(quote))return false;
+      return resolveActingPerson({content:prose,quote,actors:[playerName,...npcNames]})===actor;
+    });
+    if(!claims.length)continue;
+    const after=initialItemLedger(projected).find(x=>x.id===item.id);
+    const isInHand=after && after.holder===actor && after.location==='随身' && !after.container;
+    const handIndex=trace.findIndex(({action,items})=>action.evidence?.source==='assistant' && action.itemId===item.id
+      && claims.some(claim=>claim.includes(action.evidence.quote) || action.evidence.quote.includes(claim))
+      && items.some(x=>x.id===item.id && x.holder===actor && x.location==='随身' && !x.container));
+    const subsequent=handIndex<0?[]:trace.slice(handIndex+1).filter(({action})=>action.itemId===item.id);
+    const laterRelease=!!subsequent.length && requestedLaterPlacement(request,item,requestedItems,subsequent.at(-1).action);
+    if(!isInHand && !laterRelease)issues.push({kind:'requested-palm-unresolved',evidence:`正文声称${actor}已将${item.name}取到手中，但该动作未能落实为持有人及出匣状态。若已完成，请以明确人物、物品和手中位置的自然短句说明；未完成则如实说明，不要假设玩家代做。`});
+  }
   // The requested destination is a constraint, not a suggestion to replace it
   // with an earlier, model-invented container. Check only actual current moves.
   for(const request of scope.user.split(/[。！？\n；;]/u)) {
@@ -78,7 +150,7 @@ export function inspectAgreementReply(content, memory, userMessage) {
     }
   }
 
-  const surfaceTargets = requestedItems.filter(item => scope.user.split(/[。！？\n；;]/u).some(clause => clause.includes(item.name)
+  const surfaceTargets = requestedItems.filter(item => positiveSurfaceRequests(scope.user).some(clause => clause.includes(item.name)
     && /(?:请|麻烦).*(?:放回|放到|放在)(?:柜台|台面|桌面)/u.test(clause)));
   const surfaceRequestCompleted = surfaceTargets.length > 0 && surfaceTargets.every(item => initialItemLedger(projected)
     .some(after => after.id === item.id && !after.holder && /柜台|台面|桌面/u.test(after.location)));
@@ -160,11 +232,11 @@ export function inspectAgreementReply(content, memory, userMessage) {
   // The same consistency check applies to returning a held item to a surface.
   // A wrapped object can be clear to a reader yet impossible to bind safely to
   // a ledger lot. Regenerate a literal action sentence instead of guessing.
-  if (/(?:请|麻烦)[\s\S]*(?:放回|放到|放在|搁在|摆在)(?:柜台|台面|桌面)/u.test(scope.user)) {
+  if (positiveSurfaceRequests(scope.user).length) {
     const items=initialItemLedger(memory), player=memory?.worldState?.protagonist?.name||'主角';
     const actors=rows(memory?.simulation?.actors).map(x=>x.name);
     const holders=[...new Set(items.map(x=>x.custodian||x.holder).filter(x=>x&&x!==player))];
-    const requests=scope.user.split(/[。！？\n；;]/u).filter(quote=>/(?:请|麻烦)[\s\S]*(?:放回|放到|放在|搁在|摆在)(?:柜台|台面|桌面)/u.test(quote));
+    const requests=positiveSurfaceRequests(scope.user);
     const ids=new Set(requests.flatMap(quote=>holders.flatMap(actor=>resolveItemReferences({items,quote,content:scope.user,actors,player,actor,source:'assistant'}).matches)));
     const targets=items.filter(x=>ids.has(x.id)), prose=continuityProse(narrative);
     const declined=/(?:拒绝|不愿|不能|无法|尚未|还没).{0,12}(?:归还|取出|放回)|人不在|等.{0,8}回来/u.test(narrative);

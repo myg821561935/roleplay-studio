@@ -4,6 +4,7 @@ import { classifyGroundingRequest } from './turnIntent.js';
 export { classifyGroundingRequest } from './turnIntent.js';
 import { initialItemLedger, groundTurnLedgerEnvelope, applyGroundedLedgerAction } from '../simulation/groundedLedger.js';
 import { movementRecipient } from '../simulation/actorReferences.js';
+import { inspectContainerLocationHistory, renderContainerLocationHistory } from './containerLocationHistory.js';
 
 const rows = value => Array.isArray(value) ? value : [];
 const text = value => String(value?.content ?? value ?? '');
@@ -114,11 +115,13 @@ export function renderTurnGrounding(memory = {}, userMessage = '') {
   const receipts = history.receipts.filter(x => names.includes(x.item));
   const handlers = history.handlers.filter(x => names.includes(x.item));
   const examples = requestedActionExamples(memory, user);
+  const containerLocations = renderContainerLocationHistory(memory);
   const travelRequested = /(?:^|[，,。：「」\n])(?:请|麻烦)[^。！？]{0,35}(?:出发|离开|去.{0,12}(?:送药|办事|救人))/u.test(user);
-  if (!intent.verify && !events.length && !examples.length && !travelRequested && !rows(memory?.sceneContinuity?.questions).length) return '';
+  if (!intent.verify && !events.length && !examples.length && !travelRequested && !containerLocations && !rows(memory?.sceneContinuity?.questions).length) return '';
   const current = allItems.filter(x => names.includes(x.name)).map(({ name, quantity, owner, holder, custodian, location, container }) => ({ name, quantity, owner, holder: holder || '无人持有', custodian, location, container }));
   return ['# 本轮事实与响应顺序',
     rows(memory?.sceneContinuity?.questions).length ? `已接受对话中的提问人记录（不要倒置谁问谁；不确定的提问人未记录）：${JSON.stringify(memory.sceneContinuity.questions)}` : '',
+    containerLocations,
     intent.verify ? '本轮有明确核对或询问：在正文开头先逐项回答所问对象、状态或历史，人物不知道的就说明不知道。回答可以符合人物口吻，不必写成报告；不能用反问或下一步选项代替答案。' : '',
     intent.history ? '历史核对先给最短而准确的顺序、次数或有无结论。下面的序号按实际发生先后排列，不同物品也共用同一顺序；不能把后放回的物品说成先放回。只补充记录里有的细节，不编造先前说错的解释、交接姿势或精确持续时间。' : '',
     intent.pausePlot ? '这是确认回合：回答后自然收束。既有危机可保持背景，但不要借新危机、来客或倒计时抢走答复，不新增交接、不跳时、不替玩家采取应对行动。原卡文风与辅助区块格式仍保留。' : '',
@@ -138,7 +141,10 @@ export function renderTurnGrounding(memory = {}, userMessage = '') {
 // explicit named denial must not contradict an accepted public receipt. Unknown
 // history and uncertain dialogue attribution are left uncertain, not guessed.
 export function inspectTurnGrounding(content, memory = {}, userMessage = '') {
-  const user = text(userMessage), intent = classifyGroundingRequest(user), issues = inspectQuestionAttribution(text(content),memory,user);
+  const user = text(userMessage), intent = classifyGroundingRequest(user), issues = [
+    ...inspectQuestionAttribution(text(content),memory,user),
+    ...inspectContainerLocationHistory(text(content),memory,user)
+  ];
   const narrative = text(content);
   if (intent.verify) {
     const items = initialItemLedger(memory);

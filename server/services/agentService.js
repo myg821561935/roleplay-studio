@@ -1,4 +1,5 @@
 import { agreementScope, enforceAgreementReply } from '../agent/agreementGuard.js';
+import { renderTurnGrounding } from '../agent/turnGrounding.js';
 import { resolveProtagonistIdentity, normalizeProtagonistPresentation } from '../agent/protagonistIdentity.js';
 import { attachNarrativeQuality, inspectNarrativeQuality } from '../agent/narrativeQuality.js';
 import { buildFactEvidenceContext } from '../agent/factProvenance.js';
@@ -241,7 +242,7 @@ export class AgentService {
       options: session.settings
     });
 
-    const guardedAgreement = agreementScope(session.memory, userMessage).active;
+    const guardedAgreement = agreementScope(session.memory, userMessage).active || !!renderTurnGrounding(session.memory, userMessage);
     const streamFilter = createHiddenBlockStreamFilter(onToken);
     let assistantResult;
     try {
@@ -935,7 +936,7 @@ export class AgentService {
     });
 
     const agreementUserMessage = findLatestMeaningfulUserMessage(session.messages);
-    const guardedAgreement = agreementScope(session.memory, agreementUserMessage).active;
+    const guardedAgreement = agreementScope(session.memory, agreementUserMessage).active || !!renderTurnGrounding(session.memory, agreementUserMessage);
     const streamFilter = createHiddenBlockStreamFilter(onToken);
     let assistantResult;
     try {

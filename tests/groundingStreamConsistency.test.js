@@ -1,0 +1,31 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtemp,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {JsonStore} from '../server/lib/jsonStore.js';
+import {ConfigService} from '../server/config/configService.js';
+import {SessionService} from '../server/services/sessionService.js';
+import {AgentService} from '../server/services/agentService.js';
+import {ensureSimulationMemory} from '../server/simulation/npcSimulation.js';
+import {agreementScope} from '../server/agent/agreementGuard.js';
+
+for(const continuation of [false,true])test(`streamed ${continuation?'continuation':'turn'} publishes only the corrected location and saves the same text`,async t=>{
+ const root=await mkdtemp(join(tmpdir(),'stream-grounding-'));t.after(()=>rm(root,{recursive:true,force:true}));
+ const config=new ConfigService(new JsonStore(root));
+ await config.saveProviders({activeProviderId:'fake',providers:[{id:'fake',kind:'openai-compatible',baseUrl:'https://example.invalid/v1',apiKey:'fake',model:'fake'}]});
+ let sessions=new SessionService(new JsonStore(root)),s=await sessions.getSession('main');
+ s.memory=ensureSimulationMemory({worldState:{protagonist:{name:'闻雪照',inventory:[]},location:'药铺',itemLedger:[{id:'pill',name:'养魂丹',quantity:1,owner:'闻雪照',holder:'',container:'木匣',location:'柜台'}]},simulation:{actors:[{id:'su',name:'苏月白',location:'药铺',status:'在场'}]}});
+ assert.equal(agreementScope(s.memory,'继续。').active,false,'location grounding can require repair even outside agreement scope');
+ if(continuation)s.messages=[{id:'u1',role:'user',content:'继续。'},{id:'a1',role:'assistant',content:'铺内安静。'}];
+ await sessions.saveSession(s);
+ const draft='苏月白从药柜把木匣取出来。',corrected='苏月白从柜台把木匣端起来。';let visible='',corrections=0;
+ const client={stream:async args=>{await args.onToken(draft);return {content:draft};},complete:async()=>{corrections++;return {content:corrected};}};
+ const agent=new AgentService({configService:config,sessionService:sessions,providerClient:client});
+ const args={sessionId:'main',onToken:x=>visible+=x};
+ const result=continuation?await agent.continueMessage(args):await agent.sendMessageStream({...args,content:'继续。'});
+ await agent.backgroundMaintenance.flush();sessions=new SessionService(new JsonStore(root));const saved=await sessions.getSession('main');
+ assert.equal(corrections,1);assert.equal(visible,corrected);assert.ok(!visible.includes('药柜'));
+ assert.equal(saved.messages.at(-1).content,continuation?`铺内安静。\n${corrected}`:corrected);
+ assert.equal(result.reply.content,saved.messages.at(-1).content);
+});

@@ -1,4 +1,4 @@
-import { itemMovementClauses, playerItemClauses, inheritsPlayerItemSubject, resolvedSurface } from './itemMovementEvidence.js';
+import { itemMovementClauses, playerItemClauses, inheritsPlayerItemSubject, resolvedSurface, takenIntoActorHand } from './itemMovementEvidence.js';
 import { custodyTransferAuthorized } from './commitmentAvailability.js';
 import { resolveActingPerson, movementRecipient } from './actorReferences.js';
 import { resolveItemReferences, referenceQuantity, isItemReceipt } from './itemReferences.js';
@@ -224,7 +224,9 @@ export function applyGroundedLedgerAction(memory, action, context) {
       if (action.location !== '随身' && !proof.quote.includes(action.location)) fail('LEDGER_LOCATION_NOT_GROUNDED');
       if(!custodyTransferAuthorized(memory,item.id,holder,clean(context.userMessage?.content)))fail('LEDGER_CUSTODY_DELEGATION_REQUIRED');
       const container = clean(action.container);
-      if (container && !proof.quote.includes(container)) fail('LEDGER_CONTAINER_NOT_GROUNDED');
+      // A unique known box may be referred to as 匣子; the same resolver has
+      // already bound all of its contents and rejected ambiguous same-name lots.
+      if (container && !proof.quote.includes(container) && references.wholeContainer!==container) fail('LEDGER_CONTAINER_NOT_GROUNDED');
       if (action.location === '随身' && !holder) fail('LEDGER_HOLDER_REQUIRED');
       if (item.holder && actor !== item.holder && actor !== item.owner
         && !(proof.source==='assistant' && holder===actor && item.holder!==player && isItemReceipt(proof.quote,item.name))) fail('LEDGER_CUSTODY_MISMATCH');
@@ -349,7 +351,10 @@ export function groundTurnLedgerEnvelope(memory, envelope, context = {}) {
     const relativeObject = objectAt >= 0 && new RegExp(`^${escape(actor)}(?:把|将)`, 'u').test(quote)
       && /的(?:那|这)?(?:一)?(?:枚|封|把|个)?$/u.test(quote.slice(0, objectAt));
     const directText = relativeObject ? quote.slice(objectAt + objectNames[0].length) : quote;
-    const direct=directText.match(/(?:放在|放到|放回|放进|塞进|收进|收回|落在|送到|托进|放入|置于|落进|送回|收入|置入|搁在|搁上)(?:了)?([^，,；：]{1,24})/u);
+    const directMatches=[...directText.matchAll(/(?:放在|放到|放回|放进|塞进|收进|收回|落在|送到|托进|放入|置于|落进|送回|收入|置入|搁在|搁上)(?:了)?([^，,；：]{1,24})/gu)];
+    // If the first explicit place is a hand and the same source span goes on
+    // to complete another placement, retain the final destination.
+    const direct=(directMatches.length>1 && /^(?:自己(?:的)?)?(?:掌心|掌中|手心|手中|手里|手上)/u.test(directMatches[0][1]))?directMatches.at(-1):directMatches[0];
     if (!direct && /(?:走回|移到)(柜台正中|柜台|台面)[^。]{0,16}放下/u.test(quote)) location=quote.match(/(?:走回|移到)(柜台正中|柜台|台面)/u)[1];
     if (!direct && /(?:木匣|铁匣)的盒盖扣上/u.test(quote) && /丹|信|剑|玉牌/u.test(quote)) location=quote.match(/木匣|铁匣/u)[0];
     if (direct) location=direct[1].replace(/\*+/gu,'').split(/[—]/u)[0].trim().replace(/(?:里面|之中|之内|上面|里|内|(?<!正|当)中|上)$/u,'');
@@ -365,7 +370,7 @@ export function groundTurnLedgerEnvelope(memory, envelope, context = {}) {
     const recipient=movementRecipient({quote,content:assistant,actors:[player,...actorNames],actor});
     if(recipient.ambiguous)continue;
     const receipt=/接过|接住|接下/u.test(quote);
-    const takenIntoHand=/(?:取出|拿出)(?:来)?/u.test(quote) && /(?:拿在|握在|托在|放在)(?:自己(?:的)?)?(?:手里|手中|掌心)/u.test(quote);
+    const takenIntoHand=takenIntoActorHand(quote,actor,[player,...actorNames]);
     if(recipient.mentioned || receipt || takenIntoHand)location='随身';
     if (!location || location.length>16) continue;
     // A container can itself be below/on a counter. Moving the item into that
