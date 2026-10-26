@@ -6,6 +6,53 @@ const terms='免费保管一枚凝露丹至今日酉时，我可随时取回，�
 const user=`我同意短存，${terms}。丹还在我这里。`;
 const memory=(status='proposed')=>ensureSimulationMemory({worldState:{location:'药铺',protagonist:{name:'沈砚',inventory:['凝露丹']},commitments:[{id:'p',title:'短存',terms,actor:'沈砚',counterparty:'陈舟',status,history:[]}]},simulation:{actors:[{id:'chen',name:'陈舟',location:'药铺',status:'在场'},{id:'lin',name:'林青',location:'药铺',status:'在场'}]}});
 const kinds=(reply,m=memory(),u=user)=>inspectAgreementReply(reply,m,u).issues.map(x=>x.kind);
+test('a new third-party handling clause cannot be falsely attributed to the player',()=>{
+ for(const reply of [
+  '陈舟说：「免费、随时取，不收钱，也不经第三人之手。你方才说的，我一个字没添，也没减。」',
+  '陈舟说：「你刚才说不得交给他人，我记下了。」',
+  '陈舟说：「你方才要求不由第三方经手，我同意。」',
+  '陈舟说：「不可经第三人之手，也是你提出的条件。」'
+ ])assert.ok(kinds(reply).includes('player-terms-misattributed'),reply);
+});
+test('third-party proposals and the NPC own promise are not attributed to the player',()=>{
+ for(const reply of [
+  '陈舟说：「免费、随时取，是你刚才说的。我不会让第三人经手，这是我的承诺。」',
+  '陈舟说：「你没说不经第三人之手，我提出这个建议，是否接受由你决定。」',
+  '陈舟说：「不经第三人之手是我的条件，并非你刚才说的。」',
+  '陈舟说：「免费、随时取，你刚才这么说。我会记在自己的账上。」',
+  '陈舟对林青说：「不经第三人之手，这是你刚才说的。」'
+ ])assert.ok(!kinds(reply).includes('player-terms-misattributed'),reply);
+});
+test('the player may expressly accept a third-party handling clause',()=>{
+ const m=memory('committed');m.worldState.commitments[0].terms='免费保管凝露丹，随时取回，不经第三人之手';
+ assert.ok(!kinds('陈舟说：「不经第三人之手，是你方才说的。」',m,'继续。').includes('player-terms-misattributed'));
+ assert.ok(!kinds('陈舟说：「你刚才说不经第三人之手，我记住了。」',memory(),'我同意短存，免费保管凝露丹，不经第三人之手。').includes('player-terms-misattributed'));
+ assert.ok(kinds('陈舟说：「你刚才说不经第三人之手，我记住了。」',memory('committed'),'我同意短存，不要求不经第三人之手。').includes('player-terms-misattributed'));
+ assert.ok(kinds('陈舟说：「你刚才说不经第三人之手，我记住了。」',memory('committed'),'我只是问不经第三人之手是什么意思。').includes('player-terms-misattributed'));
+ assert.ok(kinds('陈舟说：「你刚才说不经第三人之手，我记住了。」',memory('committed'),'我不同意不经第三人之手。').includes('player-terms-misattributed'));
+});
+test('a third-party clause in a different agreement does not become part of this storage proposal',()=>{
+ const m=memory('committed');m.worldState.commitments.push({id:'other',title:'护送',terms:'护送期间不经第三人之手',actor:'沈砚',counterparty:'陈舟',status:'committed',history:[]});
+ assert.ok(kinds('陈舟说：「短存不经第三人之手，是你方才说的。」',m,'我同意短存，免费保管凝露丹到酉时，不加手续。').includes('player-terms-misattributed'));
+});
+test('misattributed player terms are corrected before save, and failed correction rolls back',async t=>{
+ const {mkdtemp,rm}=await import('node:fs/promises'),{tmpdir}=await import('node:os'),{join}=await import('node:path');
+ const {JsonStore}=await import('../server/lib/jsonStore.js'),{ConfigService}=await import('../server/config/configService.js');
+ const {SessionService}=await import('../server/services/sessionService.js'),{AgentService}=await import('../server/services/agentService.js');
+ const root=await mkdtemp(join(tmpdir(),'terms-attribution-'));t.after(()=>rm(root,{recursive:true,force:true}));
+ const config=new ConfigService(new JsonStore(root));await config.saveProviders({activeProviderId:'fake',providers:[{id:'fake',kind:'openai-compatible',baseUrl:'https://example.invalid',apiKey:'fake',model:'fake'}]});
+ let sessions=new SessionService(new JsonStore(root)),s=await sessions.getSession('main');s.memory=memory();await sessions.saveSession(s);
+ const draft='陈舟说：「免费、随时取，也不经第三人之手。你方才说的，我一个字没添，也没减。」';
+ const answer='陈舟说：「免费、随时取，不加手续。我会亲自保管，是否由别人代取还要由你决定。」';
+ let calls=0;const client={complete:async({messages})=>{if(/事实提取器|记忆整理器/u.test(messages[0]?.content))return {content:'{}'};return {content:++calls===1?draft:answer};}};
+ const agent=new AgentService({configService:config,sessionService:sessions,providerClient:client});const result=await agent.sendMessage({sessionId:'main',content:user});await agent.backgroundMaintenance.flush();
+ sessions=new SessionService(new JsonStore(root));s=await sessions.getSession('main');assert.equal(calls,2);assert.equal(result.reply.agreementIntegrity.repaired,true);
+ assert.ok(result.reply.agreementIntegrity.issues.some(x=>x.kind==='player-terms-misattributed'));assert.equal(s.messages.at(-1).content,answer);assert.equal(s.memory.worldState.commitments[0].status,'committed');
+ const failed=await sessions.createSessionWithConfig({id:'attribution-failure',title:'test',config:{},memory:memory()});const before=await sessions.getSession(failed.id);
+ const bad=new AgentService({configService:config,sessionService:sessions,providerClient:{complete:async()=>({content:draft})}});
+ await assert.rejects(()=>bad.sendMessage({sessionId:failed.id,content:user}),e=>e.code==='AGREEMENT_REPAIR_FAILED');
+ const after=await new SessionService(new JsonStore(root)).getSession(failed.id);assert.deepEqual(after.messages,before.messages);assert.deepEqual(after.memory.worldState,before.memory.worldState);
+});
 test('a player-labelled invented handover contradicts the explicit current possession statement',()=>{
  const reply='<plot>【沈砚】*她从三枚凝露丹里拈出一枚。*\n\n*她把那一枚放进青瓷匣。*\n\n*陈舟合上匣盖。*</plot>';
  assert.ok(kinds(reply).includes('player-possession-contradiction'));

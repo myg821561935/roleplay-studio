@@ -128,6 +128,47 @@ function addedCustodyRestrictions(sentence, terms, user, player='') {
   return markers;
 }
 
+// Only audit a statement that explicitly attributes a specific handling rule
+// to the player. A custodian's own promise or a proposal is not a quote of the
+// player's terms and must remain available as ordinary character dialogue.
+function inspectPlayerTermsAttribution(narrative, terms, user, people, player) {
+  const rule=/(?:不(?:经|经过|通过|让|交由|由)|(?:不得|不能|不可)(?:经|经过|交给|转交|由)|禁止(?:由|交给|转交))(?:由)?(?:第三人|第三方|他人|别人|旁人)(?:之手|的手|经手|保管|处理|转手|碰)?/gu;
+  const attribution=/(?:你(?:刚才|方才|先前|之前|原先)?(?:亲口|明确|曾经)?(?:说(?:过|的)?|提到|提出|提过|要求|答应|交代|写)|你(?:的)?原话|按你(?:刚才|方才|先前|之前)?(?:说的|要求))/u;
+  const attestation=/^(?:你(?:刚才|方才|先前|之前|原先)?说的|你(?:的)?原话|按你(?:刚才|方才|先前|之前)?(?:说的|要求))/u;
+  const supported=value=>[...String(value||'').matchAll(rule)].some(match=>{
+    const prefix=String(value).slice(Math.max(0,match.index-12),match.index);
+    return !/(?:没有|并非|不是|不必|无需|不要求|不限制|不禁止)[^，,；;。！？]{0,8}$/u.test(prefix);
+  });
+  const explicitAcceptance=String(user||'').split(/[。！？\n；;]/u).some(sentence=>
+    supported(sentence) && /我(?:同意|接受|答应|要求|坚持|明确要求)/u.test(sentence)
+      && !/(?:不同意|不接受|没同意|没有同意|尚未同意|不要求|没有要求|是否|能否|可否|吗[？?]?)/u.test(sentence));
+  if(supported(terms)||explicitAcceptance)return [];
+  const issues=[];
+  for(const quoted of String(narrative).matchAll(/「([^」]+)」|“([^”]+)”|『([^』]+)』/gu)) {
+    const value=quoted[1]||quoted[2]||quoted[3];
+    // Do not assign a second-person statement explicitly addressed to an NPC
+    // to the player merely because the player is present in the same scene.
+    const before=String(narrative).slice(Math.max(0,quoted.index-45),quoted.index);
+    if(people.some(name=>name!==player && new RegExp(`对${String(name).replace(/[.*+?^${}()|[\]\\]/g,'\\$&')}(?:说|道|问|解释)[：:\\s]*$`,'u').test(before)))continue;
+    const sentences=value.split(/[。！？\n]/u).map(x=>x.trim()).filter(Boolean);
+    for(let i=0;i<sentences.length;i++) {
+      const sentence=sentences[i];
+      for(const match of sentence.matchAll(rule)) {
+        const prefix=sentence.slice(0,match.index).split(/[，,；;]/u).at(-1) || '';
+        const suffix=sentence.slice(match.index+match[0].length);
+        if(/(?:没说|没有说|并非|不是|不是你说|不必|无需|不要求)[^，,；;]{0,18}$/u.test(prefix))continue;
+        if(/^(?:是|属于)(?:我|本店|本铺)(?:自己|的)?(?:的)?(?:条件|承诺|决定)|^(?:并非|不是)(?:你|玩家)/u.test(suffix))continue;
+        if(/(?:我|本人)(?:自己|亲自|会|将|决定|承诺|保证|愿意|选择|不会|不必){0,3}$/u.test(prefix))continue;
+        const inline=attribution.test(sentence.slice(0,match.index)) || attribution.test(suffix);
+        const next=sentences[i+1]||'';
+        const following=attestation.test(next) && !/^(?:你(?:刚才|方才|先前|之前)?说的)(?:是|为)[^，,；;。！？]{1,20}(?:免费|随时|不收|无手续)/u.test(next);
+        if(inline || following)issues.push({kind:'player-terms-misattributed',evidence:`原约定没有${match[0]}，不能说这条出自玩家原话。角色可以明确将它作为自己的承诺或待协商提议，但不得写成玩家已提出或已同意。`});
+      }
+    }
+  }
+  return issues;
+}
+
 // Bind first-person departure plans to an explicitly established current
 // speaker. A named listener in prose is not a speaking or acting subject.
 function custodianDialogueSpeaker(content, at, people) {
@@ -322,6 +363,12 @@ export function inspectAgreementReply(content, memory, userMessage) {
   const effectiveTerms=activeEffective.map(record=>record.terms).join('\n');
   const terms=effectiveTerms;
   const conditionsApply=activeEffective.length>0 || extraBoundary.test(scope.user);
+  // Bind a recalled condition to its own storage agreement. A condition in an
+  // unrelated commitment cannot prove that the player said it here.
+  const custodyRecords=activeEffective.filter(record=>/保管|寄存|短存|暂存/u.test(`${record.title||''} ${record.terms||''}`));
+  const namedCustody=custodyRecords.filter(record=>record.title && scope.user.includes(record.title));
+  const attributionRecord=namedCustody.length===1?namedCustody[0]:!namedCustody.length&&custodyRecords.length===1?custodyRecords[0]:null;
+  if(attributionRecord)issues.push(...inspectPlayerTermsAttribution(narrative,attributionRecord.terms,scope.user,[playerName,...npcNames],playerName));
   for(const record of activeEffective) {
     if(/随时.{0,6}(?:取|领|拿)/u.test(record.terms||'') && unavailableDuringCustody(narrative,record,scope.user,[playerName,...npcNames])) {
       issues.push({kind:'custodian-unavailable',evidence:`${record.counterparty}承诺${record.terms}，不能在自己不在时要求玩家等其回来才办理取回。除非玩家明确同意，须保持随时可取，或说明仍在协商。`});
