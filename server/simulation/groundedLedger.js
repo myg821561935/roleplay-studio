@@ -17,9 +17,9 @@ const unexecutedMotion = (value,index) => {
 };
 // A fixed cabinet or drawer contains the item but does not physically hold it as a hand
 // or a worn bag does. Require an actual put-in/landing, not its vicinity.
-const fixedStoragePlacement = (quote,location) => /抽屉|暗屉|药屉|木屉|(?:柜|架)(?:子)?(?:中格|上格|下格|内格|底格|里|中|内|的?格子|的?格)/u.test(location)
+const fixedStoragePlacement = (quote,location) => /抽屉|暗屉|药屉|木屉|空屉|(?:柜|架)(?:子)?(?:中格|上格|下格|内格|底格|里|中|内|的?格子|的?格)/u.test(location)
   && !/(?:上方|上空|旁边|附近|口|外|边沿)/u.test(location)
-  && /放进|放入|收进|置入|落进|落了进去|放回|推进/u.test(quote);
+  && /放进|放入|收进|置入|落进|落了进去|放回|推进|推入/u.test(quote);
 const fail = (code, detail = '') => { throw Object.assign(new Error(code), { code, detail }); };
 const playerName = memory => clean(memory?.worldState?.protagonist?.name) || '主角';
 function actorName(memory, value) {
@@ -98,7 +98,7 @@ function evidence(action, context, { physical = false, itemName = '', items = []
   const start = Math.max(content.lastIndexOf('。', position), content.lastIndexOf('\n', position), content.lastIndexOf('！', position)) + 1;
   const end = content.slice(position + quote.length).search(/[。！？\n]/u);
   const sentence = content.slice(start, end < 0 ? content.length : position + quote.length + end);
-  const motions=[...quote.matchAll(/放在|放到|放回|放进|塞进|收进|收下|收起|收回|取回|拿回|取出|拿起|递给|交给|交到|递到|滑到|移到|搬到|搬至|挪到|挪至|挪了|推到|推至|推了|端到|端至|接过|接住|接下|交还|归还|赠给|送给|赠与|转交|落了进去|落到|落入|落在|送到|托进|放入|置于|落进|送回|收入|置入|搁在|搁上|放下|留在|完成|履行|办妥/gu)];
+  const motions=[...quote.matchAll(/放在|放到|放回|放进|塞进|收进|收下|收起|收回|取回|拿回|取出|拿起|递给|交给|交到|递到|滑到|移到|搬到|搬至|挪到|挪至|挪了|推进|推入|推到|推至|推了|端到|端至|接过|接住|接下|交还|归还|赠给|送给|赠与|转交|落了进去|落到|落入|落在|送到|托进|放入|置于|落进|送回|收入|置入|搁在|搁上|放下|留在|完成|履行|办妥/gu)];
   const itemAt=itemName?quote.indexOf(itemName):-1;
   const clauseStart=itemAt<0?0:Math.max(quote.lastIndexOf('，',itemAt),quote.lastIndexOf(',',itemAt),quote.lastIndexOf('；',itemAt))+1;
   const afterItem=itemAt<0?-1:quote.slice(itemAt).search(/[，,；;]/u);
@@ -301,11 +301,11 @@ export function applyGroundedLedgerAction(memory, action, context) {
       if (action.quantity > item.quantity) fail('LEDGER_INSUFFICIENT_QUANTITY');
       if (proof.source === 'user' && actor !== player) fail('LEDGER_PLAYER_ACTION_REQUIRED');
       if (proof.source === 'assistant' && (actor === player || observedActor(memory, clean(context?.assistantMessage?.content), proof.quote)!==actor)) fail('LEDGER_NPC_ACTION_REQUIRED');
-      if (!/放在|放到|放回|放进|塞进|收进|收下|收起|收回|取回|拿回|取出|拿起|递给|交给|交到|递到|滑到|移到|搬到|搬至|挪到|挪至|挪了|推到|推至|推了|端到|端至|接过|接住|接下|交还|归还|赠给|送给|赠与|转交|落了进去|落到|落入|落在|送到|托进|放入|置于|落进|送回|收入|置入|搁在|搁上|盒盖扣上|放下|留在/u.test(proof.quote)) fail('LEDGER_MOVEMENT_REQUIRED');
+      if (!/放在|放到|放回|放进|塞进|收进|收下|收起|收回|取回|拿回|取出|拿起|递给|交给|交到|递到|滑到|移到|搬到|搬至|挪到|挪至|挪了|推进|推入|推到|推至|推了|端到|端至|接过|接住|接下|交还|归还|赠给|送给|赠与|转交|落了进去|落到|落入|落在|送到|托进|放入|置于|落进|送回|收入|置入|搁在|搁上|盒盖扣上|放下|留在/u.test(proof.quote)) fail('LEDGER_MOVEMENT_REQUIRED');
       const firstNamedActor = [player,...list(memory.simulation?.actors).map(x=>x.name)].filter(Boolean).map(name=>({name,at:proof.quote.indexOf(name)})).filter(x=>x.at>=0).sort((a,b)=>a.at-b.at)[0];
       if (proof.source === 'user' && firstNamedActor && firstNamedActor.name !== actor && !/^我(?:把|将|取回|拿回|收回)/u.test(proof.quote)
         && !inheritsPlayerItemSubject(proof.quote,clean(context.userMessage?.content),items,[player,...list(memory.simulation?.actors).map(x=>x.name)],player)) fail('LEDGER_ACTION_SUBJECT_MISMATCH');
-      const movementAt=proof.quote.search(/放在|放到|放回|放进|塞进|收进|收下|收起|收回|取回|拿回|取出|拿起|递给|交给|交到|递到|滑到|移到|搬到|搬至|挪到|挪至|挪了|推到|推至|推了|端到|端至|接过|接住|接下|交还|归还|赠给|送给|赠与|转交|落了进去|落到|落入|落在|送到|托进|放入|置于|落进|送回|收入|置入|搁在|搁上|盒盖扣上|放下|留在/u);
+      const movementAt=proof.quote.search(/放在|放到|放回|放进|塞进|收进|收下|收起|收回|取回|拿回|取出|拿起|递给|交给|交到|递到|滑到|移到|搬到|搬至|挪到|挪至|挪了|推进|推入|推到|推至|推了|端到|端至|接过|接住|接下|交还|归还|赠给|送给|赠与|转交|落了进去|落到|落入|落在|送到|托进|放入|置于|落进|送回|收入|置入|搁在|搁上|盒盖扣上|放下|留在/u);
       if (/看着|看见|听见|目送|转述|复述/u.test(proof.quote.slice(0,movementAt))) fail('LEDGER_ACTION_SUBJECT_MISMATCH');
       const proposedHolder=actorName(memory,action.holder);
       const holder = fixedStoragePlacement(proof.quote,action.location) ? '' : proposedHolder;
@@ -347,7 +347,7 @@ export function applyGroundedLedgerAction(memory, action, context) {
       // remain its custodian even when that container rests on a surface.
       const fixedStored=fixedStoragePlacement(proof.quote,action.location);
       const explicitStorage=proof.source==='assistant' && (!references.wholeContainer || fixedStored)
-        && /放进|放入|塞进|收进|置入|落进|落了进去|放回|推进/u.test(proof.quote);
+        && /放进|放入|塞进|收进|置入|落进|落了进去|放回|推进|推入/u.test(proof.quote);
       const active=activeCustodyCommitments(memory).find(record=>record.items.some(value=>value.id===item.id));
       const user=clean(context?.userMessage?.content);
       const keepRequested=/(?:继续|仍然|仍旧|仍由|照旧).{0,16}保管|保管(?:责任)?不变/u.test(user)
@@ -497,7 +497,7 @@ export function groundTurnLedgerEnvelope(memory, envelope, context = {}) {
     const relativeObject = objectAt >= 0 && new RegExp(`^${escape(actor)}(?:把|将)`, 'u').test(quote)
       && /的(?:那|这)?(?:一)?(?:枚|封|把|个)?$/u.test(quote.slice(0, objectAt));
     const directText = relativeObject ? quote.slice(objectAt + objectNames[0].length) : quote;
-    const directMatches=[...directText.matchAll(/(?:放在|放到|放回|放进|塞进|收进|收回|落在|送到|托进|放入|置于|落进|送回|收入|置入|搁在|搁上|留在|搬到|搬至|挪到|挪至|推到|推至|端到|端至)(?:了)?([^，,；：]{1,24})/gu)].filter(match=>!unexecutedMotion(directText,match.index));
+    const directMatches=[...directText.matchAll(/(?:放在|放到|放回|放进|塞进|收进|收回|落在|送到|托进|放入|置于|落进|送回|收入|置入|搁在|搁上|留在|搬到|搬至|挪到|挪至|推进|推入|推到|推至|端到|端至)(?:了)?([^，,；：]{1,24})/gu)].filter(match=>!unexecutedMotion(directText,match.index));
     // If the first explicit place is a hand and the same source span goes on
     // to complete another placement, retain the final destination.
     const relativeSurface=value=>/(?:柜台|柜面|台面|桌面)(?:的)?(?:上方|上空|旁边|旁|边|附近)/u.test(value);

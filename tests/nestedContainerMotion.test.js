@@ -110,6 +110,43 @@ test('consecutive whole-box moves retain the last actual drawer destination',()=
  const after=apply(m,content,'继续。','b');
  assert.match(item(after).location,/抽屉/);assert.doesNotMatch(item(after).location,/^柜台$/u);assert.equal(item(after).container,'木匣');assert.equal(item(after).owner,'闻雪照');
 });
+test('the just-filled box pushed into an empty drawer keeps its contents and custodian',()=>{
+ const content='苏月白把一枚养魂丹放进那只旧黄杨木匣，垫在艾绒上，再合上匣盖，榫头对得很正，然后把这匣推进柜台左侧的空屉里。';
+ const after=apply(base(),content,'请苏月白把养魂丹收进木匣。');
+ assert.deepEqual([item(after).holder,item(after).location,item(after).container,item(after).custodian,item(after).owner],['','柜台左侧的空屉','木匣','苏月白','闻雪照']);
+});
+test('the same demonstrative also tracks moving the filled box to a surface',()=>{
+ const content='苏月白把一枚养魂丹放进木匣，合上匣盖，然后把这匣放到柜台上。';
+ const after=apply(base(),content,'请苏月白把养魂丹收进木匣。');
+ assert.deepEqual([item(after).holder,item(after).location,item(after).container,item(after).custodian],['','柜台','木匣','苏月白']);
+});
+test('pushing the box into a drawer with 推入 releases the holder',()=>{
+ const content='苏月白把一枚养魂丹放进木匣，合上匣盖，然后把这匣推入空屉里。';
+ const after=apply(base(),content,'请苏月白把养魂丹收进木匣。');
+ assert.deepEqual([item(after).holder,item(after).location,item(after).container,item(after).custodian],['','空屉','木匣','苏月白']);
+});
+test('planned or denied drawer pushes do not change the filled box position',()=>{
+ for(const action of ['打算把这匣推进柜台左侧的空屉里','没有把这匣推进柜台左侧的空屉里']){
+  const content=`苏月白把一枚养魂丹放进木匣，合上匣盖，然后${action}。`;
+  const after=apply(base(),content,'请苏月白把养魂丹收进木匣。');
+  assert.doesNotMatch(item(after).location,/空屉/u,action);
+ }
+});
+test('this box does not choose among multiple equally plausible boxes',()=>{
+ const m=apply(base(),storage);m.worldState.itemLedger.push({id:'letter',name:'青信',quantity:1,owner:'闻雪照',holder:'',location:'柜台',container:'铁匣',custodian:'苏月白'});
+ const before=initialItemLedger(m),after=apply(m,'苏月白看着木匣和铁匣，然后把这匣推进柜台左侧的空屉里。','继续。','ambiguous-drawer');
+ assert.deepEqual(initialItemLedger(after),before);
+});
+test('an intervening untracked box prevents binding this box to the saved one',()=>{
+ const m=apply(base(),storage),before=initialItemLedger(m);
+ const content='苏月白看着木匣，又拿出一只新匣子，然后把这匣推进柜台左侧的空屉里。';
+ assert.deepEqual(initialItemLedger(apply(m,content,'继续。','other-box')),before);
+});
+test('a box inside an empty drawer is not the box on the counter',()=>{
+ const m=base();Object.assign(m.worldState.itemLedger[0],{location:'柜台左侧的空屉',container:'木匣',holder:'',custodian:'苏月白'});
+ const after=apply(m,'苏月白将柜台上那只装着养魂丹的木匣搬到地上。','继续。','drawer-source');
+ assert.deepEqual(initialItemLedger(after),initialItemLedger(m));
+});
 test('a different source location cannot borrow the known box identity',()=>{
  const m=apply(base(),storage),content='苏月白将后堂那只装着养魂丹的木匣搬到柜台靠外一侧。';
  const refs=resolveItemReferences({items:initialItemLedger(m),quote:content,content,actors:['苏月白'],player:'闻雪照',actor:'苏月白',source:'assistant'});

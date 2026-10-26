@@ -57,8 +57,8 @@ export function resolveItemReferences({items=[],quote='',content='',actors=[],pl
   // A table is not a counter, even if both are flat surfaces.
   const placeOf = value=>{
     const s=text(value);
-    const nested=s.match(/抽屉|木屉|药柜|窄柜|书柜|石柜|木柜|矮架|前堂|后堂|地上|地面|地板/u)?.[0];
-    if(nested)return nested.replace(/地上|地板/u,'地面');
+    const nested=s.match(/抽屉|空屉|木屉|药柜|窄柜|书柜|石柜|木柜|矮架|前堂|后堂|地上|地面|地板/u)?.[0];
+    if(nested)return nested.replace(/地上|地板/u,'地面').replace(/空屉/u,'抽屉');
     if(/(?:柜台|柜面|台面|桌面)(?:的)?(?:下|下方|下面)/u.test(s))return s.match(/桌面/u)?'桌面下':'柜台下';
     if(/(?:柜台|柜面|台面|桌面)(?:的)?(?:旁边|旁|附近)/u.test(s))return s.match(/桌面/u)?'桌面旁':'柜台旁';
     return s.match(/柜台|柜面|台面|桌面/u)?.[0]?.replace(/柜面|台面/u,'柜台') || '';
@@ -97,7 +97,14 @@ export function resolveItemReferences({items=[],quote='',content='',actors=[],pl
   const closedBoxAnaphor=source==='assistant' && knownContainers.length===1
     && /^(?:把|将)它(?:留在|放在|放到|放回|搬到|搬至|挪到|推到|收进|放进|放入)/u.test(quote)
     && /(?:合上|扣上|盖上)(?:这只|那只|这|那)?(?:木匣|铁匣|匣子|匣盖)[，,；;\s*]*$/u.test(prior);
-  const wholeContainer=selected?.container || (closedBoxAnaphor?knownContainers[0]:'') || (source==='assistant' && knownContainers.length===1 && /(?:把|将)(?:那只|这只|整只|整个|那|这)?匣子(?:(?:往|向)(?:柜台|柜面|台面)(?:里侧|内侧|外侧|中间|正中)(?:挪|推)|放|移|搬|端|取|挪|推)/u.test(quote)?knownContainers[0]:'');
+  // A demonstrative bare 匣 is only linked to the recently named box when
+  // it is the unique tracked container and no competing box intervenes.
+  const recent=prior.slice(-160), recentBox=[...recent.matchAll(/青瓷匣|瓷匣|竹匣|铜匣|玉匣|铁匣|(?:[\u4e00-\u9fff]{0,3})?木匣/gu)].at(-1);
+  const bareBox=source==='assistant' && knownContainers.length===1 && recentBox
+    && containersEquivalent(knownContainers[0],woodenContainerIn(recentBox[0])||recentBox[0])
+    && !/(?:另一|另一个|另只|另一只|第二只|其他|拿起|取出|拿出|一只|一个)(?:[^，,；;。！？]{0,12})(?:匣|盒)/u.test(recent.slice(recentBox.index+recentBox[0].length))
+    && /(?:把|将)(?:这|那)匣(?:子)?(?:推进|推入|推到|推至|放进|放入|放回|放在|放到|搬到|搬至|挪到|挪至|端到|端至)/u.test(quote);
+  const wholeContainer=selected?.container || (closedBoxAnaphor||bareBox?knownContainers[0]:'') || (source==='assistant' && knownContainers.length===1 && /(?:把|将)(?:那只|这只|整只|整个|那|这)?匣子(?:(?:往|向)(?:柜台|柜面|台面)(?:里侧|内侧|外侧|中间|正中)(?:挪|推)|放|移|搬|端|取|挪|推)/u.test(quote)?knownContainers[0]:'');
   if(containerSourceConflict && !wholeContainer)return {matches:[],ambiguous:true,basis:'container-source-conflict',wholeContainer:''};
   const named=items.filter(x=>quote.includes(x.name));
   let candidates=named.length?named:items.filter(x=>kinds.some(([suffix,re])=>x.name.endsWith(suffix)&&re.test(quote)));
