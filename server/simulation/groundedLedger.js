@@ -1,7 +1,7 @@
 import { itemMovementClauses, playerItemClauses, inheritsPlayerItemSubject, resolvedSurface, takenIntoActorHand } from './itemMovementEvidence.js';
 import { activeCustodyCommitments, custodySurfaceReleaseAuthorized, custodyTransferAuthorized } from './commitmentAvailability.js';
 import { resolveActingPerson, movementRecipient } from './actorReferences.js';
-import { resolveItemReferences, referenceQuantity, isItemReceipt } from './itemReferences.js';
+import { resolveItemReferences, referenceQuantity, isItemReceipt, woodenContainerIn, containersEquivalent } from './itemReferences.js';
 import { createHash } from 'node:crypto';
 import { actorDepartureEvents, hasPersonMovementSubject } from './actorMovementEvidence.js';
 import { continuityProse } from '../agent/sceneContinuity.js';
@@ -12,11 +12,11 @@ const list = value => Array.isArray(value) ? value : [];
 const speculative = /如果|假如|要是|也许|可能|准备|打算|将要|想要|尚未|还没|并未|没有|未曾|不要|不曾|否认|谎称|声称|假装|回忆|昨日|昨天|曾经/;
 const unexecutedMotion = (value,index) => {
   const prefix=value.slice(0,index).split(/[，,；;]/u).at(-1).split(/而是/u).at(-1);
-  return /(?:不是|并非|没有|尚未|并未|还没|未曾|不曾|不要|打算|准备|想要|想|试图|未能|不能|即将|可能|不(?!动声色|紧不慢|慌不忙))[^，,；;。！？]{0,32}$/u.test(prefix);
+  return /(?:不是|并非|没有|尚未|并未|还没|未曾|不曾|不要|打算|准备|想要|想|试图|未能|不能|即将|可能|没|未|不(?!动声色|紧不慢|慌不忙))[^，,；;。！？]{0,32}$/u.test(prefix);
 };
 // A fixed drawer contains the item but does not physically hold it as a hand
 // or a worn bag does. Require an actual put-in/landing, not its vicinity.
-const fixedDrawerPlacement = (quote,location) => /抽屉|暗屉|药屉/u.test(location)
+const fixedDrawerPlacement = (quote,location) => /抽屉|暗屉|药屉|木屉/u.test(location)
   && !/(?:上方|上空|旁边|附近|口|外|边沿)/u.test(location)
   && /放进|放入|收进|置入|落进|落了进去|放回|推进/u.test(quote);
 const fail = (code, detail = '') => { throw Object.assign(new Error(code), { code, detail }); };
@@ -134,7 +134,7 @@ function custodyExecutionReceipts(memory, record, context) {
   const receipts=items.filter(item=>names.includes(item.name) && item.owner===(record.actor||playerName(memory))
     && (item.custodian||item.holder)===record.counterparty
     && (item.holder===record.counterparty || item.container || /抽屉|暗屉|药屉|药柜|木匣|铁匣|瓷匣/u.test(item.location||''))
-    && (!requestedContainer || `${item.container||''} ${item.location||''}`.includes(requestedContainer))
+    && (!requestedContainer || `${item.container||''} ${item.location||''}`.includes(requestedContainer) || containersEquivalent(requestedContainer,item.container))
     && item.evidence?.source==='assistant' && item.evidence.messageId===message.id
     && item.evidence.userMessageId===context.userMessage.id);
   for (const name of names) {
@@ -415,11 +415,18 @@ export function groundTurnLedgerEnvelope(memory, envelope, context = {}) {
       if (boundary > direct.index + direct[0].length - 1) quote = quote.slice(0, boundary).replace(/\*+$/u, '').trim();
     }
     const destinationContainer=direct && /^(?:放进|放入|塞进|收进)/u.test(direct[0])
-      ? direct[1].match(/青瓷匣|瓷匣|竹匣|铜匣|玉匣|木匣|铁匣/u)?.[0] || '' : '';
+      ? direct[1].match(/青瓷匣|瓷匣|竹匣|铜匣|玉匣|木匣|铁匣/u)?.[0] || woodenContainerIn(direct[1]) || '' : '';
     const containerOnSurface=destinationContainer && /(?:柜台|柜面|台面|桌面)(?:的)?上(?!方|空)/u.test(direct[1].slice(0,direct[1].indexOf(destinationContainer)));
     const containerInDrawer=destinationContainer && /抽屉(?:里|内|中|的)/u.test(direct[1].slice(0,direct[1].indexOf(destinationContainer)));
     if(containerInDrawer)location='抽屉';
     else if(containerOnSurface)location=direct[1].match(/柜台|柜面|台面|桌面/u)[0];
+    else if(destinationContainer)location=destinationContainer;
+    // One uninterrupted action may put the item in a specifically named box
+    // and then push that same box into a drawer. Never infer this link across
+    // another mentioned box, a denial, a plan or an unlanded drawer vicinity.
+    const afterPlacement=direct && destinationContainer ? directText.slice(direct.index+direct[0].length) : '';
+    const drawerPush=afterPlacement.match(/把(?:这只|那只|这|那)?匣(?:子)?推进([^，,；;。！？]{0,32}?(?:抽屉|木屉|暗屉|药屉))(?:里|中|内)/u);
+    if(drawerPush && !unexecutedMotion(afterPlacement,drawerPush.index) && !/(?:另一|另一个|另只|另一只|第二只|瓷匣|铁匣|木匣|木盒|杉木小匣)/u.test(afterPlacement.slice(0,drawerPush.index))) location=drawerPush[1];
     location=resolvedSurface(quote,location);
     const recipient=movementRecipient({quote,content:assistant,actors:[player,...actorNames],actor});
     if(recipient.ambiguous)continue;
@@ -430,7 +437,7 @@ export function groundTurnLedgerEnvelope(memory, envelope, context = {}) {
     // A container can itself be below/on a counter. Moving the item into that
     // container is custody; placing the whole container on a bare surface is
     // represented separately by `container` and a surface-only destination.
-    const holder=recipient.matches[0] || (receipt||takenIntoHand?actor:null) || (containerInDrawer || fixedDrawerPlacement(quote,location)?'':/屉|匣|柜(?!台|面)|袋|囊|格(?:子)?$/u.test(location)?actor:/柜台|柜面|台面|青石|桌面|桌|地上|地面|地板/u.test(location)?'':null);
+    const holder=recipient.matches[0] || (receipt||takenIntoHand?actor:null) || (containerInDrawer || fixedDrawerPlacement(quote,location)?'':/屉|匣|盒|柜(?!台|面)|袋|囊|格(?:子)?$/u.test(location)?actor:/柜台|柜面|台面|青石|桌面|桌|地上|地面|地板/u.test(location)?'':null);
     if (holder===null) continue;
     const wholeContainer = resolveItemReferences({items:initialItemLedger(projected),quote,content:assistant,actors:actorNames,player,actor,source:'assistant',messageId:context.assistantMessage?.id}).wholeContainer;
     const movedNames=new Set();
@@ -441,7 +448,7 @@ export function groundTurnLedgerEnvelope(memory, envelope, context = {}) {
       const carried=holder===actor && /随身|袖(?:内|里|中|袋)|衣袋|口袋/u.test(location);
       const container=takenIntoHand?'':(carried?location.match(/袖内暗袋|袖袋|衣袋|口袋|皮囊|锦囊|布袋/u)?.[0]:'') || wholeContainer || destinationContainer || quote.match(/青瓷匣|瓷匣|竹匣|铜匣|玉匣|木匣|铁匣/u)?.[0] || '';
       const containedMove=wholeContainer || /(?:装了|装着|盛着)[^，]{0,20}(?:木匣|铁匣)/u.test(quote);
-      const action={type:'item.move',itemId:item.id,quantity:wholeContainer?item.quantity:1,actor,holder,location:carried?'随身':location,...(container && (carried || containedMove || containerOnSurface || containerInDrawer || (/瓷|竹|铜|玉/u.test(container) && location.includes(container)) || (!quote.includes(item.name) && !quote.includes('丹')))?{container}:{}),evidence:{source:'assistant',quote}};
+      const action={type:'item.move',itemId:item.id,quantity:wholeContainer?item.quantity:1,actor,holder,location:carried?'随身':location,...(container && (carried || containedMove || containerOnSurface || containerInDrawer || drawerPush || (destinationContainer && destinationContainer!=='木匣' && woodenContainerIn(destinationContainer)) || (/瓷|竹|铜|玉/u.test(container) && location.includes(container)) || (!quote.includes(item.name) && !quote.includes('丹')))?{container}:{}),evidence:{source:'assistant',quote}};
       const count=generated.length;add(action);
       try { applyGroundedLedgerAction(projected,generated.at(-1),context);movedNames.add(item.name); }
       catch { generated.length=count; }

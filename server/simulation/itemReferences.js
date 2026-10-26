@@ -6,7 +6,21 @@ const text = value => String(value || '');
 const escape = value => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const kinds = [ ['丹', /丹(?:药)?|药丸/u], ['信', /(?<!相|自|确|深|坚)信(?!用|任|息|心|号|仰|念)|信封|(?:那|这)(?:一)?封/u], ['剑', /剑/u], ['灯', /灯/u], ['玉牌', /玉牌/u] ];
 const physicalContext = value => text(value).replace(/“[^”]*”|「[^」]*」|『[^』]*』|"[^"\n]*"/gu,'');
-const locationKey = value => text(value).replace(/木匣|铁匣/g,'匣').replace(/柜台|桌面|台面|青石/g,'台').replace(/正中|里面|之中|内|中|上|里/g,'');
+// Material must be explicit: a bare 匣/盒, a ceramic box or an iron box
+// does not prove that it is the wooden container the player requested.
+const woodBoxPattern = /(?:杉木|樟木|松木|檀木|楠木|榆木|桐木|柏木|槐木|柳木|桃木|梨木|枣木|木)(?:制|质)?(?:小|方|长)?(?:木)?(?:匣|盒)(?:子)?/u;
+export function woodenContainerIn(value) { return text(value).match(woodBoxPattern)?.[0] || ''; }
+export function containersEquivalent(a,b) {
+  const left=text(a).trim(),right=text(b).trim();
+  if (!left || !right) return false;
+  if (left===right) return true;
+  const x=woodenContainerIn(left),y=woodenContainerIn(right);
+  if (!x || !y || x!==left || y!==right) return false;
+  const material=value=>value.match(/^(杉木|樟木|松木|檀木|楠木|榆木|桐木|柏木|槐木|柳木|桃木|梨木|枣木)/u)?.[0] || '';
+  const first=material(x),second=material(y);
+  return !first || !second || first===second;
+}
+const locationKey = value => text(value).replace(/木匣|铁匣/g,'匣').replace(/柜台|柜面|台面/g,'柜台').replace(/正中|里面|之中|内|中|上|里/g,'');
 
 // Discussion can refer to an item without moving it. Unlike physical custody
 // resolution, answering a question must not require the speaker to hold it.
@@ -39,35 +53,50 @@ export function resolveItemReferences({items=[],quote='',content='',actors=[],pl
   const at=content.indexOf(quote);
   const prior=physicalContext(at<0?'':content.slice(0,at)).slice(-500);
   const knownContainers=[...new Set(items.flatMap(item=>item.container?[item.container]:[['青瓷匣','瓷匣','竹匣','铜匣','玉匣','木匣','铁匣'].find(c=>text(item.location).includes(c))]).filter(Boolean))];
+  // A nested fixture is more specific than the surface it is underneath.
+  // A table is not a counter, even if both are flat surfaces.
+  const placeOf = value=>{
+    const s=text(value);
+    const nested=s.match(/抽屉|木屉|药柜|矮架|前堂|后堂|地上|地面|地板/u)?.[0];
+    if(nested)return nested.replace(/地上|地板/u,'地面');
+    if(/(?:柜台|柜面|台面|桌面)(?:的)?(?:下|下方|下面)/u.test(s))return s.match(/桌面/u)?'桌面下':'柜台下';
+    if(/(?:柜台|柜面|台面|桌面)(?:的)?(?:旁边|旁|附近)/u.test(s))return s.match(/桌面/u)?'桌面旁':'柜台旁';
+    return s.match(/柜台|柜面|台面|桌面/u)?.[0]?.replace(/柜面|台面/u,'柜台') || '';
+  };
+  const woodenLabel=woodenContainerIn(quote);
+  const compatibleContainers=woodenLabel?knownContainers.filter(c=>containersEquivalent(c,woodenLabel)):[];
+  const moved=[];
   let containerSourceConflict=false;
-  const wholeContainer=source==='assistant' && knownContainers.find(c=>{
-    if(new RegExp(`(?:把|将)(?:那只|这只|整只|那|这)?${escape(c)}(?:放|移|搬|端|取|挪|推)|^${escape(c)}被(?:放|移|搬|挪|推)`, 'u').test(quote))return true;
-    // The known box remains the object even with a location, material, or
-    // contents before its name: “将柜台上那只装着丹的木匣搬到柜台”。
-    // Do not treat “把丹从木匣取出” as movement of the whole box.
-    const long=new RegExp(`(?:把|将)([^，,；;。！？]{0,64}?)${escape(c)}(?:搬到|搬至|挪到|挪至|移到|移至|推到|推至|放到|放在|放回|端到|端至)`, 'u').exec(quote);
-    if(!long || /从|取出|拿出/u.test(long[1]))return false;
-    // A nested fixture is more specific than the surface it is underneath:
-    // “柜台下的抽屉” must not be collapsed to the counter top.
-    const place = value=>{
-      const s=text(value);
-      const nested=s.match(/抽屉|药柜|矮架|前堂|后堂|地上|地面|地板/u)?.[0];
-      if(nested)return nested.replace(/地上|地板/u,'地面');
-      if(/(?:柜台|柜面|台面|桌面)(?:的)?(?:下|下方|下面)/u.test(s))return '柜台下';
-      if(/(?:柜台|柜面|台面|桌面)(?:的)?(?:旁边|旁|附近)/u.test(s))return '柜台旁';
-      return s.match(/柜台|柜面|台面|桌面/u)?.[0]?.replace(/柜面|台面|桌面/u,'柜台') || '';
-    };
-    const sourcePlace=place(long[1]);
-    const knownPlaces=items.filter(item=>item.container===c || (!item.container && text(item.location).includes(c))).map(item=>place(item.location)).filter(Boolean);
-    const compatible=!sourcePlace || !knownPlaces.length || knownPlaces.includes(sourcePlace);
-    if(!compatible)containerSourceConflict=true;
-    return compatible;
-  }) || (source==='assistant' && knownContainers.length===1 && /(?:把|将)(?:那只|这只|整只|整个|那|这)?匣子(?:放|移|搬|端|取|挪|推)/u.test(quote)?knownContainers[0]:'');
+  if(source==='assistant') for(const c of knownContainers){
+    const label=compatibleContainers.includes(c)?woodenLabel:c;
+    const direct=new RegExp(`(?:把|将)(?:那只|这只|整只|那|这)?${escape(label)}(?:放|移|搬|端|取|挪|推)|^${escape(label)}被(?:放|移|搬|挪|推)`, 'u').test(quote);
+    const long=new RegExp(`(?:把|将)([^，,；;。！？]{0,64}?)${escape(label)}(?:搬到|搬至|挪到|挪至|移到|移至|推到|推至|放到|放在|放回|端到|端至)`, 'u').exec(quote);
+    if(!direct && (!long || /从|取出|拿出/u.test(long[1])))continue;
+    const sourcePlace=long?placeOf(long[1]):'';
+    const knownPlaces=items.filter(item=>item.container===c || (!item.container && text(item.location).includes(c))).map(item=>placeOf(item.location));
+    // Unknown location does not prove a conflict and remains a candidate.
+    if(sourcePlace && knownPlaces.length && knownPlaces.every(p=>p && p!==sourcePlace)) {containerSourceConflict=true;continue;}
+    moved.push({container:c,sourcePlace,knownPlaces});
+  }
+  // An exact, specific label can identify its saved box over a generic label
+  // only if every generic candidate is known to be somewhere else. Shared or
+  // unknown locations do not prove two references identify different boxes.
+  if(moved.length>1 && woodenLabel){
+    const exact=moved.filter(x=>x.container===woodenLabel);
+    if(exact.length===1){
+      const target=exact[0], specific=/^(?:杉木|樟木|松木|檀木|楠木|榆木|桐木|柏木|槐木|柳木|桃木|梨木|枣木)/u.test(woodenLabel);
+      if(specific && target.knownPlaces.length && target.knownPlaces.every(Boolean)
+        && moved.filter(x=>x!==target).every(x=>x.knownPlaces.length && x.knownPlaces.every(p=>p && !target.knownPlaces.includes(p)))) moved.splice(0,moved.length,target);
+    }
+  }
+  if(moved.length>1)return {matches:[],ambiguous:true,basis:'container-alias-ambiguous',wholeContainer:''};
+  const selected=moved[0];
+  const wholeContainer=selected?.container || (source==='assistant' && knownContainers.length===1 && /(?:把|将)(?:那只|这只|整只|整个|那|这)?匣子(?:放|移|搬|端|取|挪|推)/u.test(quote)?knownContainers[0]:'');
   if(containerSourceConflict && !wholeContainer)return {matches:[],ambiguous:true,basis:'container-source-conflict',wholeContainer:''};
   const named=items.filter(x=>quote.includes(x.name));
   let candidates=named.length?named:items.filter(x=>kinds.some(([suffix,re])=>x.name.endsWith(suffix)&&re.test(quote)));
   let basis=named.length?'name':candidates.length?'kind':'';
-  if(wholeContainer){candidates=items.filter(x=>x.container===wholeContainer || (!x.container && text(x.location).includes(wholeContainer)));basis='container-move';}
+  if(wholeContainer){candidates=items.filter(x=>(x.container===wholeContainer || (!x.container && text(x.location).includes(wholeContainer))) && (!selected?.sourcePlace || !placeOf(x.location) || placeOf(x.location)===selected.sourcePlace));basis='container-move';}
   const containers=[...new Set(items.map(x=>x.container).filter(Boolean))];
   const container=containers.find(c=>quote.includes(c));
   if(!candidates.length && container){candidates=items.filter(x=>x.container===container);basis='container';}

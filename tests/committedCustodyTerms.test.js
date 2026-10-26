@@ -1,0 +1,95 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { inspectAgreementReply } from '../server/agent/agreementGuard.js';
+import { ensureSimulationMemory } from '../server/simulation/npcSimulation.js';
+const terms='免费保管一枚凝露丹至今日酉时，我可随时取回，不加手续或其他要求';
+const user=`我同意短存，${terms}。丹还在我这里。`;
+const memory=(status='proposed')=>ensureSimulationMemory({worldState:{location:'药铺',protagonist:{name:'沈砚',inventory:['凝露丹']},commitments:[{id:'p',title:'短存',terms,actor:'沈砚',counterparty:'陈舟',status,history:[]}]},simulation:{actors:[{id:'chen',name:'陈舟',location:'药铺',status:'在场'},{id:'lin',name:'林青',location:'药铺',status:'在场'}]}});
+const kinds=(reply,m=memory(),u=user)=>inspectAgreementReply(reply,m,u).issues.map(x=>x.kind);
+const cases=[
+ ['新增代取限制','陈舟把账册推过来，在条件后补了一句：不可代取。','unconfirmed-condition'],
+ ['限定玩家本人亲自取','陈舟说：「只能你本人亲自取，别人来了我不给。」','unconfirmed-condition'],
+ ['只限本人领取','陈舟说：「只限本人领取，不接受别人来取。」','unconfirmed-condition'],
+ ['新增登记条件','陈舟说：「落过册的才算数，没落册的话我记不牢。」','unconfirmed-condition'],
+ ['登记才给','陈舟说：「你来取前先登记，否则我不给。」','unconfirmed-condition'],
+ ['要求玩家先登记','陈舟说：「你若来取，须先在账册上登记。」','unconfirmed-condition'],
+ ['缺席导致无法随时取回','陈舟说：「巳时末我出城。你要在我不在时来，说什么都不算，等我回来当面说。」','custodian-unavailable'],
+ ['关门导致无法随时取回','陈舟说：「我不在的时候，药铺关门，你就取不到丹。」','custodian-unavailable'],
+ ['叙述中的缺席导致无法随时取回','陈舟不在时，沈砚来取丹只能等陈舟回来。','custodian-unavailable'],
+];
+for(const [name,reply,kind]of cases)test(`confirmed terms reject ${name}`,()=>assert.ok(kinds(reply).includes(kind)));
+test('the actual failed draft wording detects all three distinct violations',()=>{
+ const reply='陈舟把册子翻开，补了一句：不可代取。陈舟说：「落过册的才算数。」她补充：「你要在我不在时来，说什么都不算，等我回来当面说。」';
+ const found=kinds(reply);assert.ok(found.filter(x=>x==='unconfirmed-condition').length>=2);assert.ok(found.includes('custodian-unavailable'));
+});
+for(const reply of [
+ '陈舟说：「我记一笔免得忘，你不用签字，随时能取。」',
+ '陈舟说：「没有不可代取的限制，你可以让他人来取。」',
+ '陈舟说：「不可代取的规定已经取消，别人可以代取。」',
+ '陈舟说：「不可代取的规定不再执行，别人可以代取。」',
+ '陈舟说：「只限本人领取的规定已经取消。」',
+ '陈舟说：「不只限本人领取，别人也可以取。」',
+ '陈舟说：「不可代取的限制不是我们的规定，别人可以代取。」',
+ '陈舟说：「不可代取只是隔壁药铺的规定，我们不设限制。」',
+ '陈舟说：「不得代领的限制已经取消，你可以让别人代领。」',
+ '陈舟说：「隔壁药铺规定不可代取，咱们这里允许代取。」',
+ '陈舟说：「其他商铺规定不得代领，我们这里不设限制。」',
+ '陈舟说：「要不要考虑不可代取？你不需要同意。」',
+ '陈舟说：「你来取的时候我先登记，不用你办手续。」',
+ '陈舟说：「你来取前最好先登记，也可以不登记。」',
+ '陈舟说：「你来取前不必登记。」',
+ '陈舟说：「我不在的时候，药铺关门，你也不会取不到丹。」',
+ '陈舟说：「落不落册都算数，随时可以取。」',
+ '陈舟说：「我不在时你不用等我回来，徒弟会把丹还你。」',
+ '陈舟说：「我巳时外出，离开前会先交还给你或等你明确同意安排。」',
+ '林青不在时，沈砚来取丹等林青回来。'
+])test(`ordinary bookkeeping, suggestions and available alternatives are allowed: ${reply}`,()=>assert.deepEqual(kinds(reply),[]));
+test('a rule stated by another shop cannot hide a distinct new restriction here',()=>{
+ assert.ok(kinds('陈舟说：「隔壁药铺规定不可代取，但我们这里也不可代取。」').includes('unconfirmed-condition'));
+ assert.ok(kinds('陈舟说：「隔壁药铺规定不得代领，但我们这里也不得代领。」').includes('unconfirmed-condition'));
+});
+test('no proposal or agreement means an NPC is free to discuss potential terms',()=>{
+ const m=memory();m.worldState.commitments=[];
+ assert.deepEqual(kinds('陈舟说：「不可代取，落过册的才算数。我不在时来要等我回来。」',m,'我想商量短存，不加手续或其他要求。'),[]);
+});
+test('explicitly accepted restriction and waiting are respected',()=>{
+ const m=memory('committed');m.worldState.commitments[0].terms='保管凝露丹，随时可取，不可代取';
+ assert.ok(!kinds('陈舟说：「不可代取。」',m,'继续。').includes('unconfirmed-condition'));
+ m.worldState.commitments[0].terms='保管凝露丹，随时可取，只限本人领取';
+ assert.ok(!kinds('陈舟说：「只能你本人亲自取。」',m,'继续。').includes('unconfirmed-condition'));
+ m.worldState.commitments[0].terms='保管凝露丹，随时可取，不只限本人领取，允许代取';
+ assert.ok(kinds('陈舟说：「只限本人领取。」',m,'继续。').includes('unconfirmed-condition'));
+ assert.ok(!kinds('陈舟说：「我不在时来，请等我回来取丹。」',m,'我同意你外出期间暂时不能取回，等你回来再取。').includes('custodian-unavailable'));
+});
+test('without an accepted promise or after the item is returned no new pickup rules are inferred',()=>{
+ const m=memory();m.worldState.commitments=[];
+ assert.deepEqual(kinds('陈舟说：「只限本人领取，你来取前先登记。我不在的时候药铺关门，你就取不到丹。」',m,'我想商量短存。'),[]);
+ const returned=memory('executed');returned.worldState.itemLedger=[{id:'pill',name:'凝露丹',quantity:1,owner:'沈砚',holder:'沈砚',location:'随身'}];
+ assert.ok(!kinds('陈舟说：「我不在的时候药铺关门，你就取不到丹。」',returned,'丹已经取回，我告辞。').includes('custodian-unavailable'));
+});
+test('an executed custody obligation that ended with return does not bar a future absence',()=>{
+ const m=memory('executed');m.worldState.itemLedger=[{id:'pill',name:'凝露丹',quantity:1,owner:'沈砚',holder:'沈砚',location:'随身'}];
+ assert.ok(!kinds('陈舟说：「我不在时来，等我回来当面说。」',m,'丹已经取回，我告辞。').includes('custodian-unavailable'));
+ for(const reply of ['陈舟说：「这里不可代取。」','陈舟说：「这笔买卖不得代领，必须交押金。」','陈舟说：「只限本人领取。」'])
+  assert.ok(!kinds(reply,m,'之后的买卖有什么规矩？').includes('unconfirmed-condition'),reply);
+});
+test('real service corrects violations before persisting the accepted reply',async t=>{
+ const {mkdtemp,rm}=await import('node:fs/promises'),{tmpdir}=await import('node:os'),{join}=await import('node:path');
+ const {JsonStore}=await import('../server/lib/jsonStore.js'),{ConfigService}=await import('../server/config/configService.js');
+ const {SessionService}=await import('../server/services/sessionService.js'),{AgentService}=await import('../server/services/agentService.js');
+ const root=await mkdtemp(join(tmpdir(),'custody-terms-'));t.after(()=>rm(root,{recursive:true,force:true}));
+ const config=new ConfigService(new JsonStore(root));await config.saveProviders({activeProviderId:'fake',providers:[{id:'fake',kind:'openai-compatible',baseUrl:'https://example.invalid',apiKey:'fake',model:'fake'}]});
+ let sessions=new SessionService(new JsonStore(root)),s=await sessions.getSession('main');s.memory=memory();await sessions.saveSession(s);
+ let calls=0;const draft='陈舟把册子翻开，补了一句：不可代取。陈舟说：「落过册的才算数。你要在我不在时来，等我回来当面说。」';
+ const answer='陈舟点头：「免费保管至酉时，你随时取回，不加手续或其他要求，我会确保你能取回。」';
+ const client={complete:async({messages})=>{if(/事实提取器|记忆整理器/u.test(messages[0]?.content))return {content:'{}'};calls++;return {content:calls===1?draft:answer};}};
+ const agent=new AgentService({configService:config,sessionService:sessions,providerClient:client});const result=await agent.sendMessage({sessionId:'main',content:user});await agent.backgroundMaintenance.flush();
+ sessions=new SessionService(new JsonStore(root));s=await sessions.getSession('main');
+ assert.equal(calls,2);assert.equal(result.reply.agreementIntegrity.repaired,true);assert.equal(s.messages.at(-1).content,answer);assert.ok(!s.messages.some(x=>x.content===draft));assert.equal(s.memory.worldState.commitments[0].status,'committed');
+ const failed=await sessions.createSessionWithConfig({id:'failed',title:'test',config:{},memory:memory()});
+ const before=await sessions.getSession(failed.id);
+ const bad=new AgentService({configService:config,sessionService:sessions,providerClient:{complete:async()=>({content:draft})}});
+ await assert.rejects(()=>bad.sendMessage({sessionId:failed.id,content:user}),e=>e.code==='AGREEMENT_REPAIR_FAILED');
+ const after=await new SessionService(new JsonStore(root)).getSession(failed.id);
+ assert.deepEqual(after.messages,before.messages);assert.deepEqual(after.memory.worldState,before.memory.worldState);
+});

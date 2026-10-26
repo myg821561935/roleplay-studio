@@ -86,3 +86,20 @@ test('unknown container names and requests with ambiguous multiple actors are no
  assert.equal(inspectAgreementReply('陈舟看着铁匣。',m,'请陈舟把铁匣搬到柜台。').active,false);
  assert.ok(!inspectAgreementReply('林青看着木匣。',m,'请陈舟和林青把木匣搬到柜台。').issues.some(x=>x.kind==='container-move-unresolved'));
 });
+
+test('a unique named wooden box and the generic wooden box remain equivalent',()=>{
+ const m=base();m.worldState.commitments=[];m.worldState.itemLedger[0].container='杉木小匣';m.worldState.itemLedger[0].location='柜台';
+ for(const user of ['请陈舟把整只木匣搬到柜台。','请陈舟把整只杉木小匣搬到柜台。']) {
+  assert.equal(issue('陈舟把杉木小匣搬到柜台。',m,user),false,user);
+  assert.equal(issue('陈舟看着杉木小匣。',m,user),true,user);
+ }
+});
+test('ceramic, iron and distinctly named woods cannot replace the requested wooden box',()=>{
+ const m=base();m.worldState.commitments=[];m.worldState.itemLedger[0].container='杉木小匣';m.worldState.itemLedger[0].location='柜台';
+ for(const content of ['陈舟把青瓷匣搬到柜台。','陈舟把铁匣搬到柜台。','陈舟把樟木小匣搬到柜台。'])assert.equal(issue(content,m,'请陈舟把整只杉木小匣搬到柜台。'),true,content);
+});
+test('multiple different compatible wooden box labels remain ambiguous',()=>{
+ const m=base();m.worldState.commitments=[];m.worldState.itemLedger[0].container='杉木小匣';
+ m.worldState.itemLedger.push({id:'letter',name:'青信',quantity:1,owner:'沈砚',holder:'',custodian:'陈舟',location:'柜台',container:'樟木木匣'});
+ assert.equal(issue('陈舟把木匣搬到柜台。',m,'请陈舟把整只木匣搬到柜台。'),true);
+});

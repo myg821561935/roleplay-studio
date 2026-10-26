@@ -54,6 +54,8 @@ const requiredFiles = [
   'tests/unknownDepartureSubject.test.js',
   'tests/drawerCustody.test.js',
   'tests/custodyDepartureRelease.test.js',
+  'tests/committedCustodyTerms.test.js',
+  'tests/woodenContainerAlias.test.js',
   'tests/itemMovementSequence.test.js',
   'scripts/validation-request-budget.mjs',
   'tests/validationRequestBudget.test.js',
