@@ -27,6 +27,14 @@ test('a promised deposit cannot silently impose expiry disposal or ban the playe
  for(const s of ['乙说：「药铺代管到酉时。酉时之后这东西就按无主散药处置。」','乙说：「我替你保管至酉时。你若不来，丹就卖掉。」','乙说：「药铺代管到酉时。别拿什么瓶子匣子来包。」'])assert.ok(issues(s).length,s);
  for(const s of ['乙说：「我不接受你的方案；若要寄存，酉时之后我会处置，请你考虑。」','乙说：「药铺代管到酉时。你若不来，我不会擅自处置。」','乙说：「我替你保管至酉时。可以用木匣，也可以不用。」','乙说：「我替你保管至酉时。若你不来，我会另行处置，你同意吗？」'])assert.equal(issues(s).length,0,s);
 });
+test('an accepted no-extra-terms deposit cannot require player inspection or a special pickup procedure',()=>{
+ const m={worldState:{protagonist:{name:'甲'},commitments:[]},simulation:{actors:[{name:'乙'}]}};
+ const user='我想商量短存：免费保管一枚丹至酉时，我随时取回，不加手续或其他要求，尚未交出。';
+ const markers=s=>inspectAgreementReply(s,m,user).issues.flatMap(x=>x.markers||[]);
+ assert.ok(markers('乙说：「条件我应了。」她抬眼。「只一样——先让我看一眼。看过了我才收。」').includes('收存前强制验视'));
+ assert.ok(markers('乙说：「我答应了。你若来，敲三下柜面，我就出来。我不在的时候你别自己掀。」').includes('取回前强制敲击'));
+ for(const s of ['乙说：「我答应了。」她接过后看了一眼丹色，再把丹放进木匣。','乙说：「我应了，建议我看一眼，但不影响寄存。」','乙说：「我应了。要不要让我看一眼？」','乙说：「我不答应，若要寄存先让我看一眼，你考虑一下。」','乙说：「我应了。你来时叫我一声，我就出来还你。」','乙说：「我应了。你来时可以敲三下柜面，我听见就出来。」'])assert.equal(markers(s).length,0,s);
+});
 test('one repair uses original context, counts both usages and never accepts a second failed reply',async()=>{
  let calls=0;const input={result:{content:'「先交押金才能取回。」',usage:{prompt_tokens:10,completion_tokens:2}},memory,userMessage,messages:[{role:'user',content:userMessage.content}]};
  const result=await enforceAgreementReply({...input,complete:async messages=>{calls++;assert.match(messages.at(-1).content,/未通过约定校验/);assert.match(messages.at(-1).content,/人物全名、物品名称和接收人或位置/);return {content:'她把丹放在柜台。',usage:{prompt_tokens:20,completion_tokens:4}};}});
