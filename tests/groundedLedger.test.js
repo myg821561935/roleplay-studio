@@ -90,6 +90,15 @@ test('an attributed affirmative followed by a restatement is consent only when i
  assert.equal(counterpartyResponse({...opts,content:good})?.decision,'accepted');
  for(const content of ['苏月白说：「可以。免费替你保管到今日午时。」','苏月白说：「可以。免费保管到今日酉时，但是你必须先交押金。」','苏月白说：「我同意吗？」','苏月白说：「我没说我同意。」'])assert.notEqual(counterpartyResponse({...opts,content})?.decision,'accepted',content);
 });
+test('a unique proposal can be accepted by offering both receipt and return, without inventing delivery',()=>{
+ let m=memory();const terms='免费保管一枚养魂丹至今日酉时，我可随时取回，不加手续或其他要求';
+ const user=`我想商量短存：短存条件是${terms}。请苏月白回应。`;
+ const reply='苏月白说：「你要放，就放这儿。你要取，随时开口——我在里间配药也好，你唤一声，我出来给你。」';
+ const context={userMessage:{id:'offer-u',content:user},assistantMessage:{id:'offer-a',content:reply}};const e=groundTurnLedgerEnvelope(m,null,context);m=adjudicateActionEnvelope({memory:m,envelope:e,evidenceContext:context}).memory;
+ assert.equal(m.worldState.commitments[0].status,'proposed');assert.equal(m.worldState.commitments[0].counterpartyResponse.decision,'accepted');assert.ok(m.worldState.protagonist.inventory.includes('三枚养魂丹'));
+ const opts={counterparty:'苏月白',player:'闻雪照',actors:['苏月白'],terms,allowShort:true};
+ for(const content of ['苏月白说：「你要放，就放这儿。你要取，我不出来给你。」','苏月白说：「你要放，就放这儿。你要取，先交押金我出来给你。」','苏月白说：「你要放，就放这儿。我不保管，你要取我出来给你。」'])assert.notEqual(counterpartyResponse({...opts,content})?.decision,'accepted',content);
+});
 test('a temporal clause about a completed player remark does not steal the next NPC reply',()=>{
  const opts={counterparty:'苏月白',player:'闻雪照',actors:['苏月白','林青'],terms:'免费保管至今日酉时',allowShort:true};
  const good='苏月白在柜台后捣药。闻雪照把那句话说完的时候，她的杵停住了。她放下药杵，看向闻雪照。「不收钱。这是我答应的，不是我要你答应的。」';

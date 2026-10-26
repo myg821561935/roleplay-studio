@@ -128,6 +128,13 @@ export function counterpartyResponse({content='',counterparty='',player='',actor
     const disputeRule=!!disputeCondition(q.text);
     const changedTerms=!!(originalTime && replyTime && originalTime!==replyTime) || !!(extra && !explicitlyAgreed) || disputeRule || !!disclosureCondition(q.text);
     hasChangedTerms ||= changedTerms;
+    // An unambiguous offer to receive the item and personally return it on
+    // request is a response to the uniquely identified custody proposal.
+    // Preserve the spoken quote; never infer that the player has delivered it.
+    const receiptOffer=allowShort && /你(?:要|想|若)(?:放|存|寄)[，,]?(?:就|便)(?:放|存|寄)(?:这儿|这里|这)/u.test(q.text)
+      && /(?:你(?:要|想|若)(?:取|拿|领)|随时(?:来)?取)[^！？\n]{0,100}我(?:就|便|会)?(?:出来)?(?:给你|还你|交还)/u.test(q.text)
+      && !/(?:不(?:代管|保管|寄存|收存)|不出来给你|(?:必须|需要|得先|押金|手续费|才能|才可))/u.test(q.text);
+    if(receiptOffer && !changedTerms)events.push({decision:'accepted',quote:q.quote.length<=1000?q.quote:q.text.trim(),index:q.index});
     for(const sentence of q.text.split(/[。！？\n；;]/u)) {
       if(/转述|复述|你说过|你刚才说|(?:他|她|别人|旁人)(?:说|问|答应)|回忆|曾经|昨天|昨日/u.test(sentence))continue;
       const decline=/(?:我|这(?:短存|寄存|暂存|桩事)|这事|这方案|这个提议)[^，,；;。！？]{0,12}(?:不应|不答应|不同意|不接受|不接|不收(?!钱|费用|手续费|保管费|灵石|押金|条子)|不做保|不做|不成)|(?:不应|不答应|不同意|不接受|不接)(?:这桩|这事|这提议|这个方案|短存|寄存)|原(?:话|条件|方案|提议)[^，,；;。！？]{0,8}(?:接不住|接不了|不能接)/u.test(sentence);

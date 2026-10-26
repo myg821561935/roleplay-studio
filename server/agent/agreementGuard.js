@@ -55,6 +55,24 @@ function positivelyMentions(terms, marker) {
   return at >= 0 && !/不|无需|无须|免|禁止/u.test(terms.slice(Math.max(0, at - 10), at));
 }
 
+// Evaluate each disposal verb in its own clause. A negative commitment such as
+// “不会替你处置” does not authorize disposal, and must not hide a later
+// affirmative “但我会卖掉”.
+function positiveExpiryDisposal(sentence) {
+  const trigger=/(?:逾期|过期|到期|(?:酉|戌|亥|子|丑|寅|卯|辰|巳|午|未|申)时(?:之后|以后|过后)|(?:你|人)(?:到(?:今日|今天)?(?:酉|戌|亥|子|丑|寅|卯|辰|巳|午|未|申)时)?(?:若|要是|如果)?(?:不来|没来|不取|没取|未取))/u.exec(sentence);
+  if(!trigger)return null;
+  const operations=/处置|丢弃|扔掉|销毁|变卖|卖掉|充公|没收|归我|归店里|当作无主|视为无主/gu;
+  for(const operation of sentence.matchAll(operations)) {
+    if(operation.index<trigger.index || operation.index-trigger.index>80)continue;
+    const prefix=sentence.slice(trigger.index,operation.index).split(/[，,、]|但是|不过|然而|反而|而且|而是|但|却/u).at(-1)||'';
+    const doubleNegative=/(?:不|不会)(?:再)?不(?:擅自|自行|直接|替你|代你|帮你|代为){0,4}$/u.test(prefix);
+    const negative=/(?:不|不会|不予|不再|不能|不得|禁止)(?:再|擅自|自行|直接|替你|替主人|帮你|代你|代为|把它|将其|让别人|让他人|让第三人){0,5}$/u.test(prefix);
+    if(negative && !doubleNegative)continue;
+    return {0:sentence.slice(trigger.index,operation.index+operation[0].length),index:trigger.index};
+  }
+  return null;
+}
+
 // A proposed deal can be declined or counteroffered. Check only an explicit
 // acceptance followed by a mandatory storage vessel, or an already committed
 // custody agreement. Optional packaging advice remains ordinary dialogue.
@@ -96,12 +114,11 @@ function inspectCustodyBoundaries(narrative, user, records, player, people) {
         const agreedKnock=/(?:我同意|我接受|我要求|请你)[^。！？；;]{0,24}(?:敲|叩)[^。！？；;]{0,10}(?:柜|门|台面)/u.test(`${terms} ${user}`);
         if(knock && forbid && !agreedKnock)return [{kind:'unconfirmed-condition',evidence:'已接受的寄存方案承诺随时取回；不得同时禁止玩家自行开启并将特定敲击方式设为取回前提。可以说明如何联系保管人，也可以提出尚待玩家同意的替代方案。',markers:['取回前强制敲击']}];
         const prohibitive=/(?:别|不要|不许|不得|不准|禁止)(?:再|拿|用|带|给|把|将|什么|任何|其他|别的|你自己的){0,6}[^，,；;。！？]{0,14}(?:瓶|匣|盒|罐|袋)(?:子)?[^，,；;。！？]{0,8}(?:包|装|盛|存|放)/u.exec(sentence);
-        const disposal=/(?:逾期|过期|到期|(?:酉|戌|亥|子|丑|寅|卯|辰|巳|午|未|申)时(?:之后|以后|过后)|(?:你|人)(?:若|要是|如果)?(?:不来|没来|不取|没取|未取))[^。！？；;]{0,48}(?:处置|丢弃|扔掉|销毁|变卖|卖掉|充公|没收|归我|归店里|当作无主|视为无主)/u.exec(sentence);
+        const disposal=positiveExpiryDisposal(sentence);
         for(const [match,marker] of [[prohibitive,'禁止包装容器'],[disposal,'逾期擅自处置']]) {
           if(!match)continue;
           const before=sentence.slice(0,match.index).split(/[，,]/u).at(-1)||'';
           if(/(?:不是|并非|不会|不必|无需|不用|不要求|不一定|建议|不妨|可选|你同意后|经你同意|你若同意)[^，,；;。！？]{0,16}$/u.test(before))continue;
-          if(marker==='逾期擅自处置' && /(?:不|不会|不予|不再|不能|不得|禁止)(?:再|擅自|自行|直接)?(?:处置|丢弃|扔掉|销毁|变卖|卖掉|充公|没收)/u.test(match[0]))continue;
           // A genuinely pending counteroffer is not an already imposed rule.
           if(/(?:你(?:是否|可否|能否)?(?:同意|接受)|你(?:愿意|考虑)(?:吗|么|否)|是否接受|可否接受)[^。！？]{0,8}[？?]/u.test(value))continue;
           const agreed=marker==='禁止包装容器'
