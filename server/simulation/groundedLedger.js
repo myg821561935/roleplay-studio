@@ -483,6 +483,15 @@ export function groundTurnLedgerEnvelope(memory, envelope, context = {}) {
     const stopped=quote.match(new RegExp(`^(?:${escape(name)}|她|他)(?:走|行|跑|退)出[^，,；：*]{1,12}步[，,](?:忽然|随后|然后)?在([^，,；：*]{2,16}?)(?:停住|停下|站定)`,'u'));
     const travel=direction || located || stopped || quote.match(/(?:前往|走向|走到|回到|返回|去了)([^，,；：*]{1,24})/u);
     let location=travel?.[1]?.replace(/(?:送药|办事|继续|去送|去办|抓药|取药|整理|停了一下|停了脚|停住|站着|坐下|坐着).*$/u,'').trim() || '';
+    const departure=actorDepartureEvents({content:prose,quote,actors:[player,...actorNames]}).some(event=>event.actor===name);
+    // A local fixture followed by posture or activity is not a geographical
+    // destination. In particular, a later reference to a door in “案前背对着
+    // 门” must not turn the whole phrase into a departure. Keep an actual exit
+    // in the same sentence, and never manufacture a return from this alone.
+    if(located && /^(?:的)?(?:长案|书案|药案|案台|案几|柜台|药柜|桌子|桌|案|椅子|椅|药架|货架|窗|门)(?:前头|后头|旁边|边上|前面|后面|内侧|里侧|前|后|旁|边|上|下|里|中)(?!外)/u.test(location)) {
+      if(!departure)continue;
+      location='';
+    }
     // Bare posture/relative-room descriptions do not establish a new scene.
     // In particular a hand paused in mid-air is not an actor flying away.
     if (/^(?:半空|空中|里侧|内侧|外侧|这边|那边)$/u.test(location)) continue;
@@ -495,9 +504,12 @@ export function groundTurnLedgerEnvelope(memory, envelope, context = {}) {
     const knownLocations = [sceneLocation, ...list(memory.simulation?.actors).map(x=>clean(x.location).replace(/[·\s]/gu,''))];
     if (location && !/街|巷|城|镇|村|山|谷|林|河|湖|桥|岸|岛|港|殿|堂|阁|楼|院|室|房|店|铺|馆|场|营|洞|窟|门|柜台|药柜|柜边|桌边|桌旁|走廊/u.test(location)
       && !knownLocations.includes(location.replace(/[·\s]/gu,''))) location='';
-    const departure=actorDepartureEvents({content:prose,quote,actors:[player,...actorNames]}).some(event=>event.actor===name);
     if(location && location.length<=16) {
-      const sceneMatch=sceneLocation && location.length>=2 && (sceneLocation.includes(location.replace(/[·\s]/gu,'')) || location.replace(/[·\s]/gu,'').includes(sceneLocation));
+      // A venue name inside “药铺门外” does not put the person inside the
+      // venue. If both labels refer to the outside, retain the normal match.
+      const outsideVenue=/(?:门外|店外|铺外|院外|楼外|外面)/u.test(location)
+        && !/(?:门外|店外|铺外|院外|楼外|外面)/u.test(sceneLocation);
+      const sceneMatch=!outsideVenue && sceneLocation && location.length>=2 && (sceneLocation.includes(location.replace(/[·\s]/gu,'')) || location.replace(/[·\s]/gu,'').includes(sceneLocation));
       const local=!direction && (sceneMatch || (/柜台|药柜|柜边|门边|门前/u.test(location) && !/街|巷|城|市口/u.test(location)));
       if(/^柜台(?:前|后|旁|边)?$/u.test(location) && actor.location && !actor.location.includes('柜台'))location=actor.location+location;
       if(!local && (direction || /前往|走向/u.test(quote)))location+='（途中）';

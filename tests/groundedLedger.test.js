@@ -217,6 +217,24 @@ test('relative positions beside another person do not mark an actor as leaving t
  assert.equal(m.simulation.actors.find(x=>x.id==='lin').location,'药铺');
 });
 
+test('local posture and furniture cannot create departure, while explicit exits and named destinations still do',()=>{
+ const m=memory();const actor=m.simulation.actors.find(x=>x.name==='苏月白');actor.location='药铺';actor.status='在场';
+ for(const content of ['苏月白在长案前背对着门。','苏月白在桌边低头整理药材。','苏月白在药柜旁看着门外。','苏月白在柜台后抬手。']){
+  const context={userMessage:{id:'posture-u',content:'继续。'},assistantMessage:{id:'posture-a',content}};
+  const envelope=groundTurnLedgerEnvelope(m,null,context);
+  const after=(envelope?adjudicateActionEnvelope({memory:m,envelope,evidenceContext:context}).memory:m).simulation.actors.find(x=>x.id==='su');assert.notEqual(after.status,'已离场',content);assert.equal(after.location,'药铺',content);
+ }
+ for(const content of ['苏月白在长案前，随后离开药铺。','苏月白走出药铺。','苏月白前往东巷。','苏月白在药铺门外。']){
+  const context={userMessage:{id:'exit-u',content:'请去东巷。'},assistantMessage:{id:'exit-a',content}};
+  const result=adjudicateActionEnvelope({memory:m,envelope:groundTurnLedgerEnvelope(m,null,context),evidenceContext:context});
+  assert.equal(result.memory.simulation.actors.find(x=>x.id==='su').status,'已离场',content);
+ }
+ const outside=memory();outside.worldState.location={current:'药铺门外'};const outsideActor=outside.simulation.actors.find(x=>x.id==='su');outsideActor.location='药铺门外';outsideActor.status='在场';
+ const context={userMessage:{id:'outside-u',content:'继续。'},assistantMessage:{id:'outside-a',content:'苏月白在药铺门外。'}};
+ const envelope=groundTurnLedgerEnvelope(outside,null,context);const observed=envelope?adjudicateActionEnvelope({memory:outside,envelope,evidenceContext:context}).memory:outside;
+ assert.equal(observed.simulation.actors.find(x=>x.id==='su').status,'在场');
+});
+
 test('a real departure survives an unrelated later negation and overrides contradictory model presence',()=>{
  const m=memory();m.simulation.actors.find(x=>x.name==='苏月白').location='药铺';
  for(const quote of ['苏月白背起药箱出门，沿墙根往东走，没有回头。','苏月白走出十几步，忽然在巷子中间停住，回身看了一眼。']) {
