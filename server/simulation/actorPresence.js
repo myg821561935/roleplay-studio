@@ -16,7 +16,10 @@ const localSuffix = /(?:的)?(?:柜台|药柜|桌子|桌|门|窗)(?:前|后|旁|
 function descriptiveLocalPosition(value,sceneLocation) {
   const position=normalize(value);
   if(/[·/]/u.test(position))return null;
-  const match=position.match(/^(?:的)?(?:柜台|药柜|桌子|桌|门|窗|药架|货架)(?:前头|后头|旁边|边上|前面|后面|内侧|里侧|前|后|旁|边|上)(.+)$/u);
+  // An unqualified indoor corner can introduce a descriptive fixture, e.g.
+  // “墙角那口半人高的榆木药柜前蹲下”. The description does not identify
+  // a different scene; it also does not prove a specific venue by itself.
+  const match=position.match(/^(?:(?:墙角|屋角|室内|店内|铺内)(?:那|这)?(?:口|只|个)?[^街巷城镇店铺房院门·/]{0,20})?(?:的)?(?:柜台|药柜|桌子|桌|门|窗|药架|货架)(?:前头|后头|旁边|边上|前面|后面|内侧|里侧|前|后|旁|边|上)(.+)$/u);
   if(!match)return null;
   const tail=match[1].replace(/^[，,；;：:]*/u,'');
   // Explicit completed departures remain stronger than a local prefix.

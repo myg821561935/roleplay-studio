@@ -80,7 +80,7 @@ test('different specific subarea names in the same part of a venue remain uncert
 });
 test('a local position with an activity stays uncertain instead of erasing the model scene',()=>{
  const m=memory();m.worldState.location.current='青云道宗药铺';m.simulation.actors[0].status='在场';
- for(const location of ['柜台后头碾一味青灰色的药','柜台旁边低头翻账本','药架前面整理药材','桌子后坐着等候']) {
+ for(const location of ['柜台后头碾一味青灰色的药','柜台旁边低头翻账本','药架前面整理药材','桌子后坐着等候','墙角那口半人高的榆木药柜前蹲下','屋角一只木药柜旁低头整理','铺内那只高大的货架前翻找']) {
   m.simulation.actors[0].location=location;assert.equal(actorScenePresence(m,'陈舟'),'unknown',location);
   const msg=frameMessage(m);msg.turnFrame.scene.location='青云道宗药铺';reconcileMessagePresence(msg,m);assert.ok(msg.turnFrame.scene.presentActors.includes('陈舟'),location);
   msg.turnFrame.scene.presentActors=['沈砚'];reconcileMessagePresence(msg,m);assert.deepEqual(msg.turnFrame.scene.presentActors,['沈砚'],'uncertain local text must not manufacture presence');
@@ -90,6 +90,9 @@ test('a local position with an activity stays uncertain instead of erasing the m
  m.simulation.actors[0].location='柜台后头没有离开药铺';assert.equal(actorScenePresence(m,'陈舟'),'unknown');
  m.simulation.actors[0].location='柜台后头进入沉思';assert.equal(actorScenePresence(m,'陈舟'),'unknown');
  m.simulation.actors[0].location='柜台后头转身离开药铺';m.worldState.location.current='东巷';assert.equal(actorScenePresence(m,'陈舟'),'unknown','leaving a different place does not prove absence from the current scene');
+ m.worldState.location.current='青云道宗药铺';m.simulation.actors[0].location='墙角那口榆木药柜前转身离开药铺';assert.equal(actorScenePresence(m,'陈舟'),'absent');
+ m.simulation.actors[0].location='墙角那口榆木药柜前没有离开药铺';assert.equal(actorScenePresence(m,'陈舟'),'unknown');
+ m.simulation.actors[0].location='东巷药柜前蹲下';assert.equal(actorScenePresence(m,'陈舟'),'absent');
  m.simulation.actors[0].location='南城·药铺柜台后头碾药';m.worldState.location.current='北城·药铺';assert.equal(actorScenePresence(m,'陈舟'),'absent');
 });
 for(const [scene,actor]of [
