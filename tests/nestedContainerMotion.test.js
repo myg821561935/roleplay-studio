@@ -17,6 +17,19 @@ test('nested placement on a counter records surface, box, owner and responsible 
  const after=apply(base(),storage);
  assert.deepEqual([item(after).holder,item(after).location,item(after).container,item(after).custodian,item(after).owner],['','柜台','木匣','苏月白','闻雪照']);
 });
+test('a box already inside a cabinet is not held by its custodian',()=>{
+ const after=apply(base(),'苏月白把一枚养魂丹放进窄柜中格那只空木匣里，仍旧以素布垫底，丹落在匣心。');
+ assert.deepEqual([item(after).holder,item(after).location,item(after).container,item(after).custodian,item(after).owner],['','窄柜中格','木匣','苏月白','闻雪照']);
+ const moved=apply(after,'苏月白把装有一枚养魂丹的木匣从窄柜中格搬到柜台上。','请把整只木匣搬到柜台。','cabinet-out');
+ assert.deepEqual([item(moved).holder,item(moved).location,item(moved).container,item(moved).custodian],['','柜台','木匣','苏月白']);
+ const different=apply(after,'苏月白把装有一枚养魂丹的木匣从药柜里搬到柜台上。','继续。','different-cabinet');
+ assert.deepEqual(item(different),item(after),'a different explicit cabinet cannot borrow this box');
+});
+test('a container explicitly moved from the counter inside to its surface keeps its contents',()=>{
+ const m=apply(base(),'苏月白把一枚养魂丹放进柜台上那只木匣里。');Object.assign(m.worldState.itemLedger[0],{location:'柜台内侧'});
+ const after=apply(m,'苏月白将装有一枚养魂丹的整只木匣从柜台内侧搬到柜台上。','请苏月白把整只木匣搬到柜台。','b');
+ assert.deepEqual([item(after).holder,item(after).location,item(after).container,item(after).custodian],['','柜台','木匣','苏月白']);
+});
 test('a fully described box can be moved to a surface while contents remain inside',()=>{
  let m=apply(base(),storage);
  m=apply(m,move,'请苏月白把整只木匣搬到柜台，不要取出丹。','b');

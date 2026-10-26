@@ -11,6 +11,7 @@ for(const content of [
  '陈舟把木匣搬到柜台，没有打开匣盖。',
  '陈舟没有打开匣盖，陈舟把木匣搬到柜台。',
  '陈舟将柜台里侧那只装着凝露丹的木匣搬到柜台外侧。',
+ '陈舟将装有凝露丹的整只木匣从柜台内侧搬到柜台上。',
  '陈舟把木匣从柜台靠里的一边挪到柜台靠外的一边。'
 ])test(`the same counter may contain a real completed move: ${content}`,()=>assert.equal(issue(content),false));
 for(const content of [
