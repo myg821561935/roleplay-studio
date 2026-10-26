@@ -12,7 +12,18 @@ function attributedQuotes({content='',counterparty='',player='',actors=[]}={}) {
   for(const q of source.matchAll(/「([^」]+)」|“([^”]+)”|『([^』]+)』/gu)) {
     const prior=continuityProse(source.slice(0,q.index));
     const hits=[...prior.matchAll(subject)].filter(x=>x[2].trim() && !/^\s*(?:的(?!声音)|手里|身上|面前)/u.test(x[2]));
-    const last=hits.at(-1);if(!last || last[1]!==counterparty)continue;
+    const last=hits.at(-1);
+    // A short reply can be followed immediately by a named, italicized speaker
+    // beat (“「可以。」*苏月白抬头…*「随时取。」”). An explicit speech
+    // attribution before the quote always wins over the following action.
+    const short=/^(?:可以|好|行|依你|就依你)[。！!]?$/u.test((q[1]||q[2]||q[3]).trim());
+    const explicitBefore=prior.match(new RegExp(`(${names})(?:说|问|答|答道|说道|开口|回答|应道|笑道)[：:\\s]*$`,'u'))?.[1];
+    const following=source.slice(q.index+q[0].length);
+    const after=short ? following.match(new RegExp(`^\\s*\\*+\\s*(${names})(?=[^*\\n]{1,200}\\*+\\s*[「“『])`,'u'))?.[1] : '';
+    const speaker=explicitBefore||after||last?.[1];
+    if(speaker!==counterparty)continue;
+    if(after && !explicitBefore){result.push({text:q[1]||q[2]||q[3],quote:q[0],index:q.index});continue;}
+    if(!last)continue;
     const tail=prior.slice(last.index+last[0].length);
     if(/(?:客人|伙计|店员|少年|少女|陌生人|路人|另一人)[^。！？\n，,；;*]{0,20}(?:说|道|问|开口|出声)/u.test(tail))continue;
     result.push({text:q[1]||q[2]||q[3],quote:q[0],index:q.index});
@@ -102,7 +113,7 @@ export function counterpartyDisclosureOffers(options={}) {
 // speculation, quotation of another person's words, or an unknown speaker is
 // deliberately left unresolved. Results are derived from saved prose, so they
 // can be reconstructed when the action history is replayed.
-export function counterpartyResponse({content='',counterparty='',player='',actors=[],terms=''}={}) {
+export function counterpartyResponse({content='',counterparty='',player='',actors=[],terms='',allowShort=false}={}) {
   if(!counterparty)return null;
   const source=String(content||'');
   const events=[];let hasChangedTerms=false;
@@ -121,7 +132,8 @@ export function counterpartyResponse({content='',counterparty='',player='',actor
       const uncertain=/(?:如果|假如|要是|也许|可能|是否|会不会)/u.test(sentence) || /(?:不是|并非|没有|并不是|不算)[^，,；;。！？]{0,8}(?:接不住|接不了|不能接)/u.test(sentence);
       if(decline && !question && !uncertain){events.push({decision:'declined',quote:q.quote.length<=1000?q.quote:sentence.trim(),index:q.index});continue;}
       const accept=/(?:我(?:应了|答应|同意|接受)|(?:条件|方案|约定)(?:我)?(?:应了|答应|同意|接受)|(?:好|可以|行)[，,]?(?:就)?(?:按|依)(?:你|原|方才|先前|刚才|说定)|(?:我|我们|本铺|本店|药铺)(?:免费|替你|代你|替|代|为你|会|将|可以|就|便){0,4}(?:代管|保管|寄存|收存)(?:到|至|一枚|这枚|那枚|丹|，|,|。|$))/u.test(sentence)
-        || (/^\s*(?:就)?依你\s*$/u.test(sentence) && !/(?:^|[。！？；;])\s*(?:就)?依你\s*[？?]/u.test(q.text));
+        || (/^\s*(?:就)?依你\s*$/u.test(sentence) && !/(?:^|[。！？；;])\s*(?:就)?依你\s*[？?]/u.test(q.text))
+        || (allowShort && /^\s*(?:可以|好|行)\s*$/u.test(sentence) && /^(?:可以|好|行)[。！!]?$/u.test(q.text.trim()));
       if(accept && !changedTerms && !/(?:不|没|未|不能|尚未|并非|没有|不会|如果|假如|若)[^，,；;。！？]{0,12}(?:应|答应|同意|接受|代管|保管|寄存|收存)/u.test(sentence))events.push({decision:'accepted',quote:q.quote.length<=1000?q.quote:sentence.trim(),index:q.index});
     }
   }

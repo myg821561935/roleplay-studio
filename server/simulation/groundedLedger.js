@@ -193,7 +193,13 @@ function validatePlayerConfirmation(memory, record, proof) {
   if(!/(?:我|本人).{0,8}(?:同意|答应|接受|承诺)|明确(?:同意|答应|接受)|点头同意/u.test(proof.quote))fail('LEDGER_PLAYER_CONFIRMATION_REQUIRED');
 }
 function currentCounterpartyResponse(memory,record,context) {
-  return counterpartyResponse({content:clean(context?.assistantMessage?.content),counterparty:record.counterparty,player:playerName(memory),actors:list(memory.simulation?.actors).map(x=>x.name),terms:record.terms});
+  const user=clean(context?.userMessage?.content);
+  const pending=list(memory.worldState?.commitments).filter(x=>x.status==='proposed' && x.counterparty===record.counterparty);
+  const proposals=[...user.matchAll(/条件是/gu)].length;
+  const pointsToOffer=(user.includes(record.title) && /条件是|我(?:同意|答应|接受)|请[^。！？\n]{0,24}(?:回应|答复|回答)/u.test(user))
+    || /(?:请|让)[^。！？\n]{0,24}(?:考虑|回应|答复)[^。！？\n]{0,12}(?:原方案|原条件)/u.test(user);
+  const allowShort=pointsToOffer && pending.length<=1 && proposals<=1;
+  return counterpartyResponse({content:clean(context?.assistantMessage?.content),counterparty:record.counterparty,player:playerName(memory),actors:list(memory.simulation?.actors).map(x=>x.name),terms:record.terms,allowShort});
 }
 
 export function applyGroundedLedgerAction(memory, action, context) {

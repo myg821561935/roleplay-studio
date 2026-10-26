@@ -67,6 +67,23 @@ test('依你 in questions, speculation, refusals or another speaker is not conse
  const opts={counterparty:'苏月白',player:'闻雪照',actors:['苏月白','林青'],terms:'免费保管至今日酉时'};
  for(const content of ['苏月白说：「依你？」','苏月白说：「如果依你，我还要考虑。」','苏月白说：「我不能依你。」','林青说：「依你。」','闻雪照说：「依你。」','苏月白说：「依你的说法，这事不成。」'])assert.notEqual(counterpartyResponse({...opts,content})?.decision,'accepted',content);
 });
+test('a brief response with an immediate named speaker beat is saved for the uniquely requested offer',()=>{
+ let m=memory();const terms='免费保管一枚养魂丹至今日酉时，我可随时取回，不加手续或其他要求';
+ const turn=(n,user,assistant)=>{const context={userMessage:{id:`brief-u${n}`,content:user},assistantMessage:{id:`brief-a${n}`,content:assistant}};const envelope=groundTurnLedgerEnvelope(m,null,context);if(envelope)m=adjudicateActionEnvelope({memory:m,envelope,evidenceContext:context}).memory;};
+ turn(1,`我想商量短存：短存条件是${terms}。请苏月白回应。`,'闻雪照说完，药碾停了。「可以。」*苏月白放下药碾，抬起头。*「酉时前随到随取。」');
+ assert.equal(m.worldState.commitments[0].status,'proposed');assert.equal(m.worldState.commitments[0].counterpartyResponse.decision,'accepted');assert.equal(m.worldState.commitments[0].counterpartyResponse.quote,'「可以。」');
+ turn(2,`我同意短存，${terms}。`,'苏月白说：「好，按原条件。」');assert.equal(m.worldState.commitments[0].status,'committed');
+});
+test('brief replies cannot be attributed to another speaker, another question, or multiple pending offers',()=>{
+ const opts={counterparty:'苏月白',player:'闻雪照',actors:['苏月白','林青'],terms:'三日内取回',allowShort:true};
+ for(const content of ['林青说：「可以。」*苏月白抬头。*「随时取。」','苏月白问：「可以吗？」','苏月白说：「可以？」','闻雪照说：「可以。」'])assert.notEqual(counterpartyResponse({...opts,content})?.decision,'accepted',content);
+ const m=memory();m.simulation.actors.push({id:'lin',name:'林青'});m.worldState.commitments=[{id:'p',title:'短存',terms:'三日内取回',counterparty:'苏月白',status:'proposed',history:[]}];
+ for(const user of ['请苏月白回答茶能喝吗？','短存期间这茶可以喝吗？']){
+  const context={userMessage:{id:'u',content:user},assistantMessage:{id:'a',content:'苏月白说：「可以。」'}};const env=groundTurnLedgerEnvelope(m,null,context);const next=env?adjudicateActionEnvelope({memory:m,envelope:env,evidenceContext:context}).memory:m;assert.notEqual(next.worldState.commitments[0].counterpartyResponse?.decision,'accepted',user);
+ }
+ m.worldState.commitments.push({id:'q',title:'借柜',terms:'到午前',counterparty:'苏月白',status:'proposed',history:[]});
+ const context={userMessage:{id:'u2',content:'请苏月白回应原方案。'},assistantMessage:{id:'a2',content:'苏月白说：「可以。」'}};const env=groundTurnLedgerEnvelope(m,null,context);const next=env?adjudicateActionEnvelope({memory:m,envelope:env,evidenceContext:context}).memory:m;assert.ok(next.worldState.commitments.every(x=>x.counterpartyResponse?.decision!=='accepted'));
+});
 test('a question, hypothetical or negated inability does not become refusal of the original offer',()=>{
  const opts={counterparty:'苏月白',player:'闻雪照',actors:['苏月白'],terms:'免费保管至今日酉时'};
  for(const content of ['苏月白说：「原话我接不住吗？」','苏月白说：「如果原话我接不住，我会告诉你。」','苏月白说：「原话我不是接不住。」'])assert.notEqual(counterpartyResponse({...opts,content})?.decision,'declined',content);
