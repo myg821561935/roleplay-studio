@@ -1,0 +1,22 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { inspectInventedPlayerReply } from '../server/agent/responseAgency.js';
+import { inspectAgreementReply, enforceAgreementReply } from '../server/agent/agreementGuard.js';
+
+const memory={worldState:{protagonist:{name:'闻雪照',inventory:[]}},simulation:{actors:[{name:'苏月白'},{name:'林青'}]}};
+const user='我询问短存，暂时不交出物品。';
+test('a new NPC question cannot manufacture an answer from the player',()=>{
+ for(const content of ['苏月白问：「你身上带了几枚？」听完答复，她收起药勺。','苏月白说：「你打算去哪里？」她听了你的回答，便打开门。','苏月白问：「你要不要留下？」等到你的回应后，她关上门。']){
+  assert.equal(inspectInventedPlayerReply(content,memory,user)[0]?.kind,'invented-player-answer',content);
+  assert.ok(inspectAgreementReply(content,memory,user).issues.some(x=>x.kind==='invented-player-answer'));
+ }
+});
+test('waiting, prior answers, other speakers and explicit co-writing stay available',()=>{
+ for(const content of ['苏月白问：「你身上带了几枚？」她等着你的答复。','苏月白问：「你要去哪？」她没有听到答复，便继续整理药材。','苏月白问：「你之前说过要去哪？」她想起昨天听完答复的情景。','闻雪照问：「你身上带了几枚？」苏月白听完答复，摇摇头。','苏月白对林青说：「你身上带了几枚？」林青答道：「三枚。」苏月白听完答复，点点头。','苏月白问：「你身上带了几枚？」林青回答说自己不知道。她听完答复，放下药勺。'])assert.equal(inspectInventedPlayerReply(content,memory,user).length,0,content);
+ assert.equal(inspectInventedPlayerReply('苏月白问：「你去哪里？」听完答复，她点头。',memory,'请替我回答她的问题。').length,0);
+});
+test('the faulty draft is rewritten once and the corrected reply is rechecked',async()=>{
+ let calls=0;const initial='苏月白问：「你身上带了几枚？」听完答复，她收起药勺。';
+ const result=await enforceAgreementReply({result:{content:initial},memory,userMessage:user,messages:[{role:'user',content:user}],complete:async messages=>{calls++;assert.match(messages.at(-1).content,/invented-player-answer/);return {content:'苏月白问：「你身上带了几枚？」她停下手，等着你的答复。'};}});
+ assert.equal(calls,1);assert.equal(result.agreementIntegrity.repaired,true);assert.match(result.content,/等着你的答复/);
+});

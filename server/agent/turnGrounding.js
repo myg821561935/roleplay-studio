@@ -1,4 +1,5 @@
 import { inspectQuestionAttribution } from './questionHistory.js';
+import { inspectInventedPlayerReply } from './responseAgency.js';
 import { mentionedItemNames } from '../simulation/itemReferences.js';
 import { classifyGroundingRequest } from './turnIntent.js';
 export { classifyGroundingRequest } from './turnIntent.js';
@@ -143,7 +144,8 @@ export function renderTurnGrounding(memory = {}, userMessage = '') {
 export function inspectTurnGrounding(content, memory = {}, userMessage = '') {
   const user = text(userMessage), intent = classifyGroundingRequest(user), issues = [
     ...inspectQuestionAttribution(text(content),memory,user),
-    ...inspectContainerLocationHistory(text(content),memory,user)
+    ...inspectContainerLocationHistory(text(content),memory,user),
+    ...inspectInventedPlayerReply(text(content),memory,user)
   ];
   const narrative = text(content);
   if (intent.verify) {

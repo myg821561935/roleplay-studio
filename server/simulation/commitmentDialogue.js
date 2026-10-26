@@ -3,7 +3,7 @@ import { continuityProse } from '../agent/sceneContinuity.js';
 const escape=value=>String(value||'').replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
 export const offerDeadline=value=>String(value||'').match(/(?:到|至)(?:今日|今天)?(午前|午后|(?:子|丑|寅|卯|辰|巳|午|未|申|酉|戌|亥)时(?:初|末|前)?|明日|明天)/u)?.[1]||'';
 
-function attributedQuotes({content='',counterparty='',player='',actors=[]}={}) {
+export function attributedQuotes({content='',counterparty='',player='',actors=[]}={}) {
   if(!counterparty)return [];
   const source=String(content||''),people=[...new Set([counterparty,player,...actors].filter(Boolean))];
   const names=people.map(escape).join('|');

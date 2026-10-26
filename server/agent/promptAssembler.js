@@ -1864,7 +1864,7 @@ function renderDefaultPromptLayerContract({ characterCard, worldBook, roleplayMo
     '# 默认保护层（不可由预设静默覆盖）',
     `主角锚点：${characterName} 的身份、已确认行动与叙事控制权必须保留。`,
     `世界锚点：角色卡、已启用世界书和已确认会话事实按优先级共同约束本轮；当前检测到 ${worldRuleCount} 条常驻世界规则。`,
-    `互动锚点：当前为 ${roleplayMode === 'dm' ? '标准 DM' : '会话'} 模式，任何预设只能补充文风与静态语义，不能代替玩家作出重大行动。`,
+    `互动锚点：当前为 ${roleplayMode === 'dm' ? '标准 DM' : '会话'} 模式，任何预设只能补充文风与静态语义，不能代替玩家作出重大行动。角色本轮提问后，未经玩家明确授权，不要写成已听到玩家回答。`,
     '兼容边界：SillyTavern 预设的静态提示词、深度、角色与宏语义可参与组装；未知 JavaScript、STScript、DOM 与 iframe 必须先审核，并只在本地受控运行时执行，绝不取得 Provider/API 密钥。'
   ].join('\n');
 }
