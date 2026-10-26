@@ -4,7 +4,7 @@ import { inspectAgreementReply } from '../server/agent/agreementGuard.js';
 import { ensureSimulationMemory } from '../server/simulation/npcSimulation.js';
 const terms='免费保管一枚凝露丹至今日酉时，我可随时取回，不加手续或其他要求';
 const user=`我同意短存，${terms}。丹还在我这里。`;
-const memory=(status='proposed')=>ensureSimulationMemory({worldState:{location:'药铺',protagonist:{name:'沈砚',inventory:['凝露丹']},commitments:[{id:'p',title:'短存',terms,actor:'沈砚',counterparty:'陈舟',status,history:[]}]},simulation:{actors:[{id:'chen',name:'陈舟',location:'药铺',status:'在场'},{id:'lin',name:'林青',location:'药铺',status:'在场'}]}});
+const memory=(status='proposed')=>ensureSimulationMemory({worldState:{location:'药铺',protagonist:{name:'沈砚',inventory:['凝露丹']},commitments:[{id:'p',title:'短存',terms,actor:'沈砚',counterparty:'陈舟',status,history:[],counterpartyResponse:{decision:'accepted',quote:'陈舟同意原短存方案',messageId:'prior-offer'}}]},simulation:{actors:[{id:'chen',name:'陈舟',location:'药铺',status:'在场'},{id:'lin',name:'林青',location:'药铺',status:'在场'}]}});
 const kinds=(reply,m=memory(),u=user)=>inspectAgreementReply(reply,m,u).issues.map(x=>x.kind);
 test('a new third-party handling clause cannot be falsely attributed to the player',()=>{
  for(const reply of [

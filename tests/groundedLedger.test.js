@@ -44,6 +44,30 @@ test('rejection does not become consent later without a new proposal',()=>{
  const r=apply(p,[reject],reject.evidence.quote).memory;
  assert.equal(r.worldState.commitments[0].status,'rejected');assert.equal(apply(r,[commit],commit.evidence.quote).result.accepted.length,0);
 });
+test('a player proposal remains pending through refusal and commits only when the counterparty later accepts',()=>{
+ let m=memory();const terms='免费保管一枚养魂丹至今日酉时，我可随时取回，不加手续或其他要求';
+ const turn=(n,user,assistant)=>{const context={userMessage:{id:`bilateral-u${n}`,content:user},assistantMessage:{id:`bilateral-a${n}`,content:assistant}};const envelope=groundTurnLedgerEnvelope(m,null,context);if(envelope)m=adjudicateActionEnvelope({memory:m,envelope,evidenceContext:context}).memory;};
+ turn(1,`我想商量短存：短存条件是${terms}。请苏月白回应。`,'苏月白说：「我不接受这个方案。」');
+ assert.equal(m.worldState.commitments[0].status,'proposed');assert.equal(m.worldState.commitments[0].counterpartyResponse.decision,'declined');
+ turn(2,`我同意短存，${terms}。`,'苏月白说：「这短存，我不应。」');
+ assert.equal(m.worldState.commitments[0].status,'proposed');assert.equal(m.worldState.commitments[0].counterpartyResponse.decision,'declined');assert.equal(m.worldState.commitments[0].playerConfirmation.source,'user');
+ turn(3,'请苏月白再考虑原方案。','苏月白说：「我同意原条件。」');
+ assert.equal(m.worldState.commitments[0].status,'committed');assert.equal(m.worldState.commitments[0].counterpartyResponse.decision,'accepted');assert.equal(m.worldState.commitments[0].history.at(-1).source,'assistant');
+});
+test('unattributed, speculative, unrelated or another NPC assent cannot complete a player proposal',()=>{
+ const m=memory();const terms='三日内取回';const userMessage={id:'u',content:`我同意暂存，${terms}。`};
+ m.worldState.commitments=[{id:'p',title:'暂存',terms,actor:'闻雪照',counterparty:'苏月白',status:'proposed',history:[{source:'user'}]}];m.simulation.actors.push({id:'lin',name:'林青',location:'药铺'});
+ for(const content of ['苏月白沉默不语。','林青说：「我同意原条件。」','苏月白说：「如果我同意暂存，还需要想一想。」','闻雪照说：「我同意原条件。」']){
+  const context={userMessage,assistantMessage:{id:'a',content}};const envelope=groundTurnLedgerEnvelope(m,null,context);const next=envelope?adjudicateActionEnvelope({memory:m,envelope,evidenceContext:context}).memory:m;
+  assert.equal(next.worldState.commitments[0].status,'proposed',content);
+ }
+});
+test('a conditional or uncertain NPC statement is not an accepted offer',()=>{
+ const m=memory();const quote='苏月白说：我不确定寄存须三日内取回吗？';
+ const uncertain={...proposal,evidence:proof('assistant',quote)};const pending=apply(m,[uncertain],'',quote).memory;
+ assert.equal(pending.worldState.commitments[0].status,'proposed');assert.notEqual(pending.worldState.commitments[0].counterpartyResponse?.decision,'accepted');
+ const consent=commit.evidence.quote;const next=apply(pending,[commit],consent).memory;assert.equal(next.worldState.commitments[0].status,'proposed');
+});
 test('placing one of three pills, NPC custody, return and gift preserve quantities and distinguish owner from holder',()=>{
  let m=memory();const original=structuredClone(m);
  const put=move(m,'闻雪照把一枚养魂丹放在柜台');m=apply(m,[put],put.evidence.quote).memory;
@@ -118,8 +142,9 @@ test('explicit player fallback repairs paraphrased model evidence without inferr
  r=adjudicateActionEnvelope({memory:m,envelope:e,evidenceContext:{userMessage:u,assistantMessage}});
  assert.ok(r.memory.worldState.protagonist.inventory.includes('养魂丹×2枚'));assert.equal(r.memory.worldState.commitments[0].status,'proposed');
  const consent={id:'p3',content:'我同意暂存，三日内取回。但还没有交付，不要现在执行。'};
- e=groundTurnLedgerEnvelope(r.memory,null,{userMessage:consent,assistantMessage});
- r=adjudicateActionEnvelope({memory:r.memory,envelope:e,evidenceContext:{userMessage:consent,assistantMessage}});
+ const acceptance={id:'a3',content:'苏月白说：「我同意原条件。」'};
+ e=groundTurnLedgerEnvelope(r.memory,null,{userMessage:consent,assistantMessage:acceptance});
+ r=adjudicateActionEnvelope({memory:r.memory,envelope:e,evidenceContext:{userMessage:consent,assistantMessage:acceptance}});
  assert.equal(r.memory.worldState.commitments[0].status,'committed');
 });
 test('duplicate evidence cannot move the same unit twice; another named actor is not the player',()=>{

@@ -5,6 +5,7 @@ import { resolveItemReferences, referenceQuantity, isItemReceipt, woodenContaine
 import { createHash } from 'node:crypto';
 import { actorDepartureEvents, hasPersonMovementSubject } from './actorMovementEvidence.js';
 import { continuityProse } from '../agent/sceneContinuity.js';
+import { counterpartyResponse } from './commitmentDialogue.js';
 
 const clean = value => String(value || '').trim();
 const hash = value => createHash('sha256').update(value).digest('hex').slice(0, 16);
@@ -162,6 +163,19 @@ function syncViews(state, player) {
     state.obligations = [...list(state.obligations).filter(x => x?.source !== 'grounded-commitment-ledger'), ...state.commitments.map(x => ({ ...x, source: 'grounded-commitment-ledger', title: x.title, details: `${labels[x.status]}：${x.terms}`, responsible: x.actor }))];
   }
 }
+function validatePlayerConfirmation(memory, record, proof) {
+  const player=playerName(memory);
+  const attributedNpc=list(memory.simulation?.actors).filter(x=>x.name!==player).some(x=>new RegExp(`^[*\\s]*${escape(x.name)}.{0,12}(?:说|问|声称|告诉)`,'u').test(proof.sentence));
+  if(proof.source!=='user' || attributedNpc || /转述|复述|声称|谎称|假装|照读|念出|听说|你刚才说|你说过|是否|会不会|吗|么[？?]/u.test(proof.sentence))fail('LEDGER_PLAYER_CONFIRMATION_REQUIRED');
+  if(/如果|假如|要是|也许|可能|准备|打算|想要|(?:不|没有|没|尚未|并未|未曾|不曾|不要).{0,8}(?:同意|答应|接受|承诺)/u.test(proof.sentence))fail('LEDGER_PLAYER_CONFIRMATION_REQUIRED');
+  if(!proof.quote.includes(record.terms) && !/上述原条件|原条件不变|按你刚才的原条件/u.test(proof.quote))fail('LEDGER_TERMS_CONFIRMATION_REQUIRED');
+  if(!proof.quote.includes(record.title))fail('LEDGER_AMBIGUOUS_CONFIRMATION');
+  if(!/(?:我|本人).{0,8}(?:同意|答应|接受|承诺)|明确(?:同意|答应|接受)|点头同意/u.test(proof.quote))fail('LEDGER_PLAYER_CONFIRMATION_REQUIRED');
+}
+function currentCounterpartyResponse(memory,record,context) {
+  return counterpartyResponse({content:clean(context?.assistantMessage?.content),counterparty:record.counterparty,player:playerName(memory),actors:list(memory.simulation?.actors).map(x=>x.name)});
+}
+
 export function applyGroundedLedgerAction(memory, action, context) {
   // Validate and project on a clone: a rejected item action cannot partly seed,
   // split, decrement or rewrite inventory.
@@ -169,24 +183,41 @@ export function applyGroundedLedgerAction(memory, action, context) {
   if (action.type === 'commitment.update') {
     const proof = evidence(action, context);
     const records = list(state.commitments), old = records.find(x => x.id === action.commitmentId);
-    if (old?.status === action.status) fail('LEDGER_DUPLICATE_TRANSITION');
+    if (old?.status === action.status && action.status!=='proposed') fail('LEDGER_DUPLICATE_TRANSITION');
     if (action.status === 'proposed') {
-      if (old) fail('LEDGER_TERMS_IMMUTABLE');
-      if (!action.title || !action.terms) fail('LEDGER_TERMS_REQUIRED');
-      if (!proof.quote.includes(action.title) || !proof.quote.includes(action.terms)) fail('LEDGER_TERMS_NOT_GROUNDED');
-      records.push({ id: action.commitmentId, title: action.title, terms: action.terms, actor: player, counterparty: actorName(memory, action.counterparty), status: 'proposed', history: [{ status: 'proposed', ...proof }] });
+      if(old) {
+        if(old.status!=='proposed' || (action.terms && action.terms!==old.terms) || (action.title && action.title!==old.title))fail('LEDGER_TERMS_IMMUTABLE');
+        if(proof.source==='user') { validatePlayerConfirmation(memory,old,proof);old.playerConfirmation=proof; }
+        else {
+          const response=currentCounterpartyResponse(memory,old,context);
+          if(!response || response.quote!==proof.quote)fail('LEDGER_COUNTERPARTY_EVIDENCE_REQUIRED');
+          old.counterpartyResponse={...response,messageId:proof.messageId};
+        }
+      } else {
+        if (!action.title || !action.terms) fail('LEDGER_TERMS_REQUIRED');
+        if (!proof.quote.includes(action.title) || !proof.quote.includes(action.terms)) fail('LEDGER_TERMS_NOT_GROUNDED');
+        const record={ id: action.commitmentId, title: action.title, terms: action.terms, actor: player, counterparty: actorName(memory, action.counterparty), status: 'proposed', history: [{ status: 'proposed', ...proof }] };
+        const response=currentCounterpartyResponse(memory,record,context);
+        if(response)record.counterpartyResponse={...response,messageId:context?.assistantMessage?.id||''};
+        else if(proof.source==='assistant' && record.counterparty && proof.quote.includes(record.counterparty)
+          && !/不(?:应|答应|同意|接受|确定)|不能|未必|如果|假如|要是|也许|可能|是否|会不会|[？?]/u.test(proof.quote))record.counterpartyResponse={decision:'accepted',quote:proof.quote,messageId:proof.messageId};
+        records.push(record);
+      }
     } else {
       if (!old) fail('LEDGER_PROPOSAL_REQUIRED');
       if ((action.terms && action.terms !== old.terms) || (action.title && action.title !== old.title)) fail('LEDGER_TERMS_IMMUTABLE');
       if (action.status === 'committed' || action.status === 'rejected') {
-        if (old.status !== 'proposed' || proof.source !== 'user') fail('LEDGER_PLAYER_CONFIRMATION_REQUIRED');
+        if (old.status !== 'proposed') fail('LEDGER_PLAYER_CONFIRMATION_REQUIRED');
+        const response=currentCounterpartyResponse(memory,old,context);
+        if(action.status==='committed') {
+          if(proof.source==='user')validatePlayerConfirmation(memory,old,proof);
+          else if(proof.source!=='assistant' || !old.playerConfirmation || response?.decision!=='accepted' || response.quote!==proof.quote)fail('LEDGER_PLAYER_CONFIRMATION_REQUIRED');
+          if(response?.decision==='declined' || (!response && old.counterpartyResponse?.decision!=='accepted'))fail('LEDGER_COUNTERPARTY_CONFIRMATION_REQUIRED');
+        } else if(proof.source!=='user')fail('LEDGER_PLAYER_CONFIRMATION_REQUIRED');
         const attributedNpc = list(memory.simulation?.actors).filter(x => x.name !== player).some(x => new RegExp(`^[*\\s]*${escape(x.name)}.{0,12}(?:说|问|声称|告诉)`, 'u').test(proof.sentence));
-        if (attributedNpc || /转述|复述|声称|谎称|假装|照读|念出|听说|你刚才说|你说过|是否|会不会|吗|么[？?]/u.test(proof.sentence)) fail('LEDGER_PLAYER_CONFIRMATION_REQUIRED');
-        if (action.status === 'committed' && /如果|假如|要是|也许|可能|准备|打算|想要|(?:不|没有|没|尚未|并未|未曾|不曾|不要).{0,8}(?:同意|答应|接受|承诺)/u.test(proof.sentence)) fail('LEDGER_PLAYER_CONFIRMATION_REQUIRED');
-        if (action.status === 'committed' && !proof.quote.includes(old.terms) && !/上述原条件|原条件不变|按你刚才的原条件/u.test(proof.quote)) fail('LEDGER_TERMS_CONFIRMATION_REQUIRED');
+        if (action.status==='rejected' && (attributedNpc || /转述|复述|声称|谎称|假装|照读|念出|听说|你刚才说|你说过|是否|会不会|吗|么[？?]/u.test(proof.sentence))) fail('LEDGER_PLAYER_CONFIRMATION_REQUIRED');
         // Naming the proposal avoids promoting every pending promise on a bare yes.
-        if (!proof.quote.includes(old.title)) fail('LEDGER_AMBIGUOUS_CONFIRMATION');
-        if (action.status === 'committed' && !/(?:我|本人).{0,8}(?:同意|答应|接受|承诺)|明确(?:同意|答应|接受)|点头同意/u.test(proof.quote)) fail('LEDGER_PLAYER_CONFIRMATION_REQUIRED');
+        if (action.status==='rejected' && !proof.quote.includes(old.title)) fail('LEDGER_AMBIGUOUS_CONFIRMATION');
         if (action.status === 'rejected' && !/拒绝|不同意|不答应|不接受|不承诺/u.test(proof.quote)) fail('LEDGER_REJECTION_REQUIRED');
       } else {
         if (old.status !== 'committed') fail('LEDGER_COMMITMENT_REQUIRED');
@@ -202,6 +233,7 @@ export function applyGroundedLedgerAction(memory, action, context) {
           if (!executor || executor === player) fail('LEDGER_PLAYER_EXECUTION_REQUIRED');
         }
       }
+      if(action.status==='committed' && proof.source==='assistant')old.counterpartyResponse={decision:'accepted',quote:proof.quote,messageId:proof.messageId};
       old.status = action.status; old.history.push({ status: action.status, ...proof });
     }
     state.commitments = records;
@@ -312,7 +344,7 @@ export function isProtectedLedgerWrite(state, path, value) {
 export function renderGroundedLedger(memory = {}) {
   const items = initialItemLedger(memory), commitments = list(memory?.worldState?.commitments);
   if (!items.length && !commitments.length) return '';
-  return ['# 已校验的承诺与物品', '此处为当前有效状态。待协商不是承诺，已承诺不是已执行。NPC说“你答应过”不是玩家同意的证据。物品离身不等于失去所有权，寄存不等于赠送或消耗。不得在正文中替玩家同意、执行或补写取回。', JSON.stringify({ commitments, items })].join('\n');
+  return ['# 已校验的承诺与物品', '此处为当前有效状态。待协商不是承诺，已承诺不是已执行；一方确认不等于双方已同意，对方拒绝或态度不明时不得说约定已成立。NPC说“你答应过”不是玩家同意的证据。物品离身不等于失去所有权，寄存不等于赠送或消耗。不得在正文中替玩家同意、执行或补写取回。', JSON.stringify({ commitments, items })].join('\n');
 }
 
 // Conservative fallback for explicit player-authored statements. It does not
@@ -323,7 +355,7 @@ export function groundTurnLedgerEnvelope(memory, envelope, context = {}) {
   const rows = user.split(/[。！？\n]/u).map(clean).filter(Boolean);
   const actorNames = [...new Set(list(memory.simulation?.actors).map(x => x.name).filter(x => x !== player))];
   const counterparties = actorNames.filter(name => user.includes(name));
-  const add = action => generated.push({ ...action, id: `grounded-${hash(`${context.userMessage?.id}|${action.type}|${action.itemId || action.commitmentId}|${action.evidence.quote}`)}`, visibility: 'public', reason: '本轮玩家明确原文的保守状态同步' });
+  const add = action => generated.push({ ...action, id: `grounded-${hash(`${context.userMessage?.id}|${action.type}|${action.itemId || action.commitmentId}|${action.evidence.quote}`)}`, visibility: 'public', reason: action.evidence.source==='assistant'?'本轮角色明确回应的保守状态同步':'本轮玩家明确原文的保守状态同步' });
   for (const row of rows) {
     const proposed = row.match(/([\u4e00-\u9fff]{1,12})条件是([^「」『』“”]{1,100})/u);
     if (!proposed || /拒绝|不同意|假如|如果|原先|之前|昨天|曾经|转述|复述/u.test(row)) continue;
@@ -331,9 +363,22 @@ export function groundTurnLedgerEnvelope(memory, envelope, context = {}) {
     if (list(memory.worldState?.commitments).some(x => x.title === title && x.terms === terms)) continue;
     add({type:'commitment.update',commitmentId:`promise-${hash(title+'|'+terms)}`,title,terms,counterparty:counterparties.length===1?counterparties[0]:(modelActions.find(a=>a.type==='commitment.update' && a.status==='proposed' && list(memory.simulation?.actors).some(n=>(n.id===a.counterparty||n.name===a.counterparty) && clean(context.assistantMessage?.content).includes(n.name)))?.counterparty || ''),status:'proposed',evidence:{source:'user',quote:row}});
   }
-  for (const record of list(memory.worldState?.commitments).filter(x => x.status === 'proposed')) {
+  const pending=list(memory.worldState?.commitments).filter(x => x.status === 'proposed');
+  for (const record of pending) {
     const row = rows.find(x => x.includes(record.title) && /我(?:同意|答应|接受|承诺|拒绝|不同意|不答应)/u.test(x));
-    if (row) add({type:'commitment.update',commitmentId:record.id,status:/我(?:拒绝|不同意|不答应)/u.test(row)?'rejected':'committed',evidence:{source:'user',quote:row}});
+    const unambiguous=pending.length===1 || (user.includes(record.title) && pending.filter(x=>x.title===record.title).length===1);
+    const response=unambiguous?currentCounterpartyResponse(memory,record,context):null;
+    if(row && /我(?:拒绝|不同意|不答应)/u.test(row)) {
+      add({type:'commitment.update',commitmentId:record.id,status:'rejected',evidence:{source:'user',quote:row}});
+    } else if(row) {
+      const accepted=response?.decision==='accepted' || (!response && record.counterpartyResponse?.decision==='accepted');
+      add({type:'commitment.update',commitmentId:record.id,status:accepted?'committed':'proposed',evidence:{source:'user',quote:row}});
+      if(response?.decision==='declined')add({type:'commitment.update',commitmentId:record.id,status:'proposed',evidence:{source:'assistant',quote:response.quote}});
+    } else if(response?.decision==='accepted' && record.playerConfirmation) {
+      add({type:'commitment.update',commitmentId:record.id,status:'committed',evidence:{source:'assistant',quote:response.quote}});
+    } else if(response) {
+      add({type:'commitment.update',commitmentId:record.id,status:'proposed',evidence:{source:'assistant',quote:response.quote}});
+    }
   }
   const projected = structuredClone(memory);
   for (const action of generated) { try { applyGroundedLedgerAction(projected,action,context); } catch {} }
