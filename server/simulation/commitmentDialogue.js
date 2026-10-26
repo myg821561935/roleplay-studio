@@ -247,6 +247,8 @@ function retrievalObservations({content='',counterparty='',player='',actors=[]}=
     const text=q.text;if(text.length>600 || /如果|假如|要是|也许|可能|[？?]/u.test(text))continue;
     if(/(?:你(?:来|要|想|前来)(?:取|拿|领)|你取回|取回时|取的时候)[^。！？；;]{0,24}(?:报|说|告知|出示|提供|登记)(?:丹名|药名|名字|姓名|身份|凭证|口令|字据)/u.test(text)
       && !/(?:不必|不用|无需|不需要|可以不|可以|可选择)[^。！？；;]{0,15}(?:报|说|告知|出示|提供|登记)/u.test(text))notes.push({kind:'retrieval-instruction',quote:q.quote});
+    if(/(?:只问|会问|要问|问一句)[^。！？；;]{0,12}(?:是不是|是否)[^。！？；;]{0,12}(?:自己|本人|亲自)[^。！？；;]{0,6}(?:来取|取回|领取)/u.test(text)
+      && !/(?:不问|不用问|不必问|无需问|不会问)[^。！？；;]{0,18}(?:是不是|是否)/u.test(text))notes.push({kind:'retrieval-identity-question',quote:q.quote});
   }
   return notes.slice(0,3);
 }
@@ -320,7 +322,7 @@ export function counterpartyResponse({content='',counterparty='',player='',actor
     if(directReceipt && !hasChangedTerms)events.push({decision:'accepted',quote:q.quote.length<=1000?q.quote:q.text.trim(),index:q.index});
     for(const sentence of q.text.split(/[。！？\n；;]/u)) {
       if(/转述|复述|你说过|你刚才说|(?:他|她|别人|旁人)(?:说|问|答应)|回忆|曾经|昨天|昨日/u.test(sentence))continue;
-      const refusals=[...sentence.matchAll(/(?:我|这(?:短存|寄存|暂存|桩事)|这事|这方案|这个提议)[^，,；;。！？]{0,12}(?:不应|不答应|不同意|不接受|不接|不收(?!钱|费用|手续费|保管费|灵石|押金|条子)|不做保|不做|不成)|(?:不应|不答应|不同意|不接受|不接)(?:这桩|这事|这提议|这个方案|短存|寄存)|原(?:话|条件|方案|提议)[^，,；;。！？]{0,8}(?:接不住|接不了|不能接)/gu)];
+      const refusals=[...sentence.matchAll(/(?:我|这(?:短存|寄存|暂存|桩事)|这事|这方案|这个提议)[^，,；;。！？]{0,12}(?:不应|不答应|不同意|不接受|不接|不收(?!(?:(?:你|您|他|她|我|客人)(?:的)?)?(?:任何|一文|一分|一枚|一块|半块)?(?:钱|费用|手续费|保管费|灵石|押金|条子))|不做保|不做|不成)|(?:不应|不答应|不同意|不接受|不接)(?:这桩|这事|这提议|这个方案|短存|寄存)|原(?:话|条件|方案|提议)[^，,；;。！？]{0,8}(?:接不住|接不了|不能接)/gu)];
       const decline=refusals.some(refusal=>!/[一二两三四五六七八九十\d]+(?:条|类|种|样)(?:[^，,；;。！？]{0,6})不收/u.test(refusal[0]));
       const question=q.text.slice(q.text.indexOf(sentence)+sentence.length).trimStart().startsWith('？') || q.text.slice(q.text.indexOf(sentence)+sentence.length).trimStart().startsWith('?');
       const uncertain=/(?:如果|假如|要是|也许|可能|是否|会不会)/u.test(sentence) || /(?:不是|并非|没有|并不是|不算)[^，,；;。！？]{0,8}(?:接不住|接不了|不能接)/u.test(sentence);
@@ -331,9 +333,11 @@ export function counterpartyResponse({content='',counterparty='',player='',actor
       const explicitAccept=/(?:我(?:应了|应下(?:了)?|应承(?:了)?|答应|同意|接受)|(?:条件|方案|约定)(?:我)?(?:应了|应下(?:了)?|应承(?:了)?|答应|同意|接受)|(?:好|可以|行)[，,]?(?:就)?(?:按|依)(?:你|原|方才|先前|刚才|说定)|(?:我|我们|本铺|本店|药铺)(?:免费|替你|代你|替|代|为你|会|将|可以|就|便){0,4}(?:代管|保管|寄存|收存)(?:到|至|一枚|这枚|那枚|丹|，|,|。|$))/u.exec(sentence);
       const namedSelf=allowShort && new RegExp(`^\\s*${escape(counterparty)}(?:就|便)?(?:应下(?:了)?|应承(?:了)?|答应了|同意了|接受了)\\s*$`,'u').test(sentence);
       const acknowledgement=allowShort && /(?:这话|原话|原条件|这桩)(?:我)?认(?:了)?(?:[，,]|$)/u.test(sentence);
+      const numberedAssent=allowShort && /(?:你(?:说的)?|你这|这)[一二两三四五六七八九十\d]+(?:条|项)[，,]?(?:我)?(?:应下(?:了)?|应承(?:了)?|答应(?:了)?|同意(?:了)?)/u.test(sentence);
       const accept=!!explicitAccept
         || namedSelf
         || acknowledgement
+        || numberedAssent
         || (allowShort && /^(?:那)?我(?:就)?(?:照|按|依)(?:你说的|你方才说的|你刚才说的)(?:办|做|来)/u.test(sentence.trim()))
         || (/^\s*(?:就)?依你\s*$/u.test(sentence) && !/(?:^|[。！？；;])\s*(?:就)?依你\s*[？?]/u.test(q.text))
         || (allowShort && /^\s*(?:可以|好|行|成)\s*$/u.test(sentence) && (/^(?:可以|好|行|成)[。！!]?$/u.test(q.text.trim()) || briefWithRestatement));

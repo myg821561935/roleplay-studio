@@ -8,6 +8,17 @@ import {counterpartyCabinetOffers,counterpartyDisputeOffers,counterpartyDisclosu
 const base=()=>ensureSimulationMemory({worldState:{location:'药铺',protagonist:{name:'闻雪照',inventory:['养魂丹']}},simulation:{actors:[{id:'su',name:'苏月白',location:'药铺',status:'在场'},{id:'lin',name:'林青',location:'药铺',status:'在场'}]}});
 function turn(memory,n,user,assistant){const context={userMessage:{id:`u${n}`,content:user},assistantMessage:{id:`a${n}`,content:assistant}};const envelope=groundTurnLedgerEnvelope(memory,null,context);return envelope?adjudicateActionEnvelope({memory,envelope,evidenceContext:context}).memory:memory;}
 const first='苏月白说：「原短存我不接。」她指向柜子。「这格柜空着，地方我让给你，从现在起到午前。丹你自己放进去，钥匙你自己收着，不收费。」';
+test('waiving fees is not refusal and identity questions remain unresolved evidence',()=>{
+ const opts={counterparty:'苏月白',player:'闻雪照',actors:['苏月白','林青'],terms:'免费保管一枚养魂丹至今日酉时，我可随时取回，不加手续或其他要求',allowShort:true};
+ for(const fee of ['你的费用','您的手续费','任何费用','一文钱','你的一枚灵石'])assert.notEqual(counterpartyResponse({...opts,content:`苏月白说：「我不收${fee}。」`})?.decision,'declined',fee);
+ for(const refusal of ['我不收你的丹。','我不收这枚丹。','我不收你的费用，但这枚丹我不收。'])assert.equal(counterpartyResponse({...opts,content:`苏月白说：「${refusal}」`})?.decision,'declined',refusal);
+ const user='我想商量短存：短存条件是免费保管一枚养魂丹至今日酉时，我可随时取回，不加手续或其他要求。请苏月白回应。';
+ const reply='苏月白说：「你这三条，我应下。至今日酉时，不收费用，不办手续，你随时来，我随时还。到时候你来，我原样递还给你，只问一句是不是你自己来取，旁的不问。」她又说：「我不收你的费用，也不办手续，这是你定的，我照办。」';
+ let m=turn(base(),1,user,reply),c=m.worldState.commitments[0];assert.equal(c.status,'proposed');assert.equal(c.counterpartyResponse.decision,'uncertain');assert.ok(c.counterpartyResponse.quote.includes('我应下'));assert.ok(c.counterpartyResponse.observations.some(x=>x.kind==='retrieval-identity-question'&&x.quote.includes('是不是你自己来取')));
+ m=turn(m,2,'我同意短存，免费保管一枚养魂丹至今日酉时，我可随时取回，不加手续或其他要求。','苏月白沉默。');assert.equal(m.worldState.commitments[0].status,'proposed');
+ m=turn(m,3,'请确认原条件。','苏月白说：「我同意原条件，不必询问取回者身份。」');assert.equal(m.worldState.commitments[0].status,'committed');
+ for(const content of ['林青说：「我只问是不是你自己来取。」','苏月白说：「我不问是不是你自己来取。」','苏月白问：「我只问是不是你自己来取吗？」'])assert.notEqual(counterpartyResponse({...opts,content})?.decision,'uncertain',content);
+});
 test('speaker attribution tracks named action and pronoun continuation, without merging other speakers',()=>{
  const opts={counterparty:'苏月白',player:'闻雪照',actors:['苏月白','林青','陈舟'],terms:'免费保管一枚养魂丹至今日酉时，我可随时取回，不加手续或其他要求',allowShort:true};
  const rest='「可以。」她答得清楚：「一枚养魂丹，存到今日酉时，不收费，随时来取。」';
