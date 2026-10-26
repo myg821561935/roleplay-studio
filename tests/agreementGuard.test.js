@@ -11,6 +11,15 @@ test('existing agreements reject invented gates and false recollection but prese
  assert.equal(inspectAgreementReply('「必须签字。」',memory,'我要重新协商').issues.length,0);
  assert.equal(agreementScope({},'不增加费用或别的条件').active,true);
 });
+test('a no-extra-conditions custody proposal may be declined or advised but not accepted with a mandatory new vessel',()=>{
+ const m={worldState:{protagonist:{name:'甲'},commitments:[]},simulation:{actors:[{name:'乙'}]}};
+ const user='我想商量短存：免费保管一枚丹，不加手续或其他要求，还没有交出。请乙回应。';
+ const hasGate=value=>inspectAgreementReply(value,m,user).issues.some(x=>x.kind==='unconfirmed-condition' && x.markers?.includes('强制指定容器'));
+ for(const content of ['乙说：「我应了。」她推出瓷匣。「放就放这一只。」','乙说：「我同意。只能用木匣。」','乙说：「我答应了，必须放进瓷匣。」'])assert.equal(hasGate(content),true,content);
+ for(const content of ['乙说：「我应了。可以用瓷匣，也可以不用。」','乙说：「我应了。建议放在木匣，随你选择。」','乙说：「我不答应；若要寄存，只能用木匣，你可以考虑。」','乙说：「我不能同意无条件存放，我只接受木匣，请你考虑。」','乙说：「我答应了，不必只能用木匣。」'])assert.equal(hasGate(content),false,content);
+ const agreed={worldState:{commitments:[{status:'committed',title:'短存',terms:'保管丹，须放进木匣'}]}};
+ assert.equal(inspectAgreementReply('「只能放进木匣。」',agreed,'请继续保管。').issues.some(x=>x.markers?.includes('强制指定容器')),false);
+});
 test('one repair uses original context, counts both usages and never accepts a second failed reply',async()=>{
  let calls=0;const input={result:{content:'「先交押金才能取回。」',usage:{prompt_tokens:10,completion_tokens:2}},memory,userMessage,messages:[{role:'user',content:userMessage.content}]};
  const result=await enforceAgreementReply({...input,complete:async messages=>{calls++;assert.match(messages.at(-1).content,/未通过约定校验/);assert.match(messages.at(-1).content,/人物全名、物品名称和接收人或位置/);return {content:'她把丹放在柜台。',usage:{prompt_tokens:20,completion_tokens:4}};}});

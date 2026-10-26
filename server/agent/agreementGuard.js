@@ -42,7 +42,7 @@ export function renderAgreementGuard(memory, userMessage) {
   if (!scope.active) return '';
   return ['# 已确认约定的执行边界',
     '下列为已同意的原条件；执行阶段不能擅自新增费用、抵押、凭证、担保、赔偿、代领限制、截止时间或其他门槛，也不能把NPC新说法写成玩家已答应。收存、归还、取回本身不触发重新议价。',
-    '完成玩家本轮明确请求；已经明确委托NPC的动作，不能要求玩家再做一步或再确认一次，更不能补写玩家已经代做。不要先完成一半，再用额外手续或条款让玩家继续确认。普通包装和保管细节不是新合同，也不能使取回资格失效。可选建议必须不影响原约定执行。玩家明确要求重新协商时，可以提出新方案，但未获同意的方案不能生效。',
+    '完成玩家本轮明确请求；已经明确委托NPC的动作，不能要求玩家再做一步或再确认一次，更不能补写玩家已经代做。不要先完成一半，再用额外手续或条款让玩家继续确认。普通包装和保管细节不是新合同，也不能使取回资格失效。若玩家提出不加条件的方案，角色可以拒绝或提出待协商的替代方案，但不能先接受再强制指定容器或其他新条件。可选建议必须不影响原约定执行。玩家明确要求重新协商时，可以提出新方案，但未获同意的方案不能生效。',
     '物品代称优先依据当前持有人、所在位置、容器及最近明确提及对象。多个对象均符合时不要猜；只澄清无法判断的对象，不新增交易条件。已放到柜台不等于已交到玩家手中，整匣移动不等于物品出匣。',
     '发生收存、交接或归还时，用一个自然短句明确实际角色姓名、完整物品名、放进/放在等实际移动和具体容器或位置，之后可以使用代称。不能只有包装的中间过程或“它进去了”。正文、状态栏和动作块必须指向同一事实；动作证据引用实际发生的正文，不引用尚未执行的玩家请求。',
     '仍在保管且承诺随时可取的物品必须保持可取回。不得自行离场或把钥匙带走后让玩家等待；需要离开时先处理交还，或提出方案等待玩家明确同意，不能自动代替玩家授权第三人。物品交还后可正常离场。已确实离场的人不能瞬移，须沿真实经过返回。',
@@ -53,6 +53,38 @@ export function renderAgreementGuard(memory, userMessage) {
 function positivelyMentions(terms, marker) {
   const at = terms.indexOf(marker);
   return at >= 0 && !/不|无需|无须|免|禁止/u.test(terms.slice(Math.max(0, at - 10), at));
+}
+
+// A proposed deal can be declined or counteroffered. Check only an explicit
+// acceptance followed by a mandatory storage vessel, or an already committed
+// custody agreement. Optional packaging advice remains ordinary dialogue.
+function mandatoryStorageVessel(narrative, user, records, player, people) {
+  const committed=records.some(r=>/保管|寄存|短存|暂存/u.test(`${r.title||''} ${r.terms||''}`));
+  const proposal=extraBoundary.test(user) && /保管|寄存|短存|暂存/u.test(user);
+  if(!committed && !proposal)return [];
+  const terms=records.map(r=>r.terms||'').join(' ');
+  const explicitUser=/我(?:同意|接受|要求|指定)|请(?:用|放进|放入|收进)/u.test(user);
+  const namedVessel=/(?:青瓷|瓷|木|竹|铜|玉|铁)(?:制|质|小|方|长)?(?:匣|盒|罐|瓶|袋)|(?:这|那)(?:一)?(?:只|个|口)(?:匣子|盒子|罐子|瓶子|袋子)?/u;
+  const required=/(?:放|存|寄|收)(?:的话|就)?(?:只|仅)(?:能|准|许)?(?:放|存|寄|收)?(?:在|进|入|用)?[^，,；;。！？]{0,14}(?:匣|盒|罐|瓶|袋|这只|那只)|(?:必须|只能|只准|只许|非得|务必)(?:用|放进|放入|收进|存进|寄在|放在)[^，,；;。！？]{0,14}(?:匣|盒|罐|瓶|袋|这只|那只)|(?:放|存|寄)就(?:放|存|寄)(?:在|进|入)?(?:这|那)(?:一)?(?:只|个|口)(?:匣子|盒子|罐子|瓶子|袋子)?/u;
+  let accepted=committed;
+  for(const q of narrative.matchAll(/「([^」]+)」|“([^”]+)”|『([^』]+)』/gu)) {
+    const value=q[1]||q[2]||q[3];
+    const speaker=custodianDialogueSpeaker(narrative,q.index,people);
+    if(speaker && speaker===player)continue;
+    for(const sentence of value.split(/[。！？\n；;]/u)) {
+      if(proposal && /(?:我(?:应|答应|同意|接受)(?:了|下来)?|(?:条件|方案|约定)(?:我)?(?:应|答应|同意|接受)(?:了|下来)?)/u.test(sentence)
+        && !/(?:不|没|未|不能|尚未|并非|没有|不会|如果|假如|若)[^，,；;。！？]{0,8}(?:应|答应|同意|接受)/u.test(sentence))accepted=true;
+      const match=sentence.match(required);if(!accepted || !match)continue;
+      const before=sentence.slice(0,match.index).split(/[，,]/u).at(-1)||'';
+      if(/(?:不是|并非|不必|无需|不用|不要|别|不要求|不必非得|不一定|建议|不妨|可以|可选|要不要|是否|假如|如果|要是)[^，,；;。！？]{0,12}$/u.test(before))continue;
+      const target=match[0].match(namedVessel)?.[0]||'';
+      const knownTarget=/^(?:这|那)/u.test(target)?containerMention(narrative.slice(0,q.index)):containerMention(target);
+      const agreedTarget=containerMention(terms) || (explicitUser?containerMention(user):'');
+      if(knownTarget && agreedTarget && containersEquivalent(knownTarget,agreedTarget))continue;
+      return [{kind:'unconfirmed-condition',evidence:`已接受的寄存方案没有强制指定容器，不能在答应后新增必须使用某个容器：${sentence.trim().slice(0,180)}。可保留不影响执行的包装建议，或明确拒绝并协商新方案。`,markers:['强制指定容器']}];
+    }
+  }
+  return [];
 }
 // A demand that the player must disclose information before leaving or taking
 // back an item is a gate, not an optional request or an NPC's own desire to know.
@@ -360,6 +392,7 @@ export function inspectAgreementReply(content, memory, userMessage) {
   const activeEffective=effectiveRecords.filter(record=>record.status==='committed'
     || !/保管|寄存|短存|暂存/u.test(`${record.title||''} ${record.terms||''}`)
     || activeCustody.some(active=>active.id===record.id));
+  issues.push(...mandatoryStorageVessel(narrative,scope.user,activeEffective,playerName,[playerName,...npcNames]));
   const effectiveTerms=activeEffective.map(record=>record.terms).join('\n');
   const terms=effectiveTerms;
   const conditionsApply=activeEffective.length>0 || extraBoundary.test(scope.user);
