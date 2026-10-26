@@ -120,17 +120,34 @@ export function counterpartySelfStoreOffers(options={}) {
   for(let i=0;i<quotes.length;i++) {
     const q=quotes[i], text=q.text;
     if(text.length>600 || /如果|假如|要是|假设|也许|可能|打算|准备/u.test(text))continue;
-    if(!/(?:丹|药)(?:你)?自己(?:来)?放|你自己(?:把|将)?[^。！？；;，,]{0,12}(?:丹|药)[^。！？；;，,]{0,8}放/u.test(text))continue;
+    const namesItem=/(?:丹|药|信|玉牌|物品|东西)/u.test(text);
+    const selfPlacement=/(?:丹|药)(?:你)?自己(?:来)?放|你自己(?:把|将)?[^。！？；;，,]{0,12}(?:丹|药)[^。！？；;，,]{0,8}放/u.test(text)
+      || namesItem && /你自己(?:来)?放(?=[，,。；;！!]|(?:它|丹|药|信|玉牌|物品|东西|进去|进|入))/u.test(text);
+    if(!selfPlacement)continue;
     if(!/(?:我|本铺|本店)(?:不|不会|不能)(?:经手|收下|收丹|接手|代管|保管|碰(?=[，,。；;！!]|(?:丹|药|它|这枚|那枚|东西)))/u.test(text))continue;
     if(/(?:我|本铺|本店)(?:不|不会|不能)(?:经手|收下|收丹|接手|代管|保管|碰)[^。！？；;]{0,12}[？?]/u.test(text))continue;
     if(/(?:不必|不用|无需|不要|不需要)[^。！？；;，,]{0,8}自己(?:来)?放/u.test(text))continue;
-    const details=[];let time='';const next=quotes[i+1];
+    if(/(?:我|本铺|本店)(?:仍|依然|仍然|会|负责|替你|代你){1,4}(?:负责)?(?:代管|保管)/u.test(text))continue;
+    const details=[],pendingQuestions=[];let time=text.match(/(?:子|丑|寅|卯|辰|巳|午|未|申|酉|戌|亥)时(?:之前|以前|前|初|末)?|午前|午后|明日|明天/u)?.[0]||'';const next=quotes[i+1],previous=quotes[i-1];
+    if(!time && previous && q.index-(previous.index+previous.quote.length)<=200 && !/[「」“”『』]/u.test(source.slice(previous.index+previous.quote.length,q.index))
+      && /(?:这|那|此)(?:一)?(?:格|柜|匣|盒)[^。！？；;]{0,40}(?:取|拿)/u.test(previous.text)) {
+      const precedingTime=previous.text.match(/(?:子|丑|寅|卯|辰|巳|午|未|申|酉|戌|亥)时(?:之前|以前|前|初|末)?|午前|午后|明日|明天/u)?.[0]||'';
+      if(precedingTime){time=precedingTime;details.push(previous.quote);}
+    }
     if(next && next.index-(q.index+q.quote.length)<=240 && !/[「」“”『』]/u.test(source.slice(q.index+q.quote.length,next.index))
       && /(?:你要取|你想取|自己(?:来)?(?:取|拿)|自行(?:取|拿))/u.test(next.text)
       && !/(?:如果|假如|要是|也许|可能|打算|准备)/u.test(next.text)) {
       details.push(next.quote);time=next.text.match(/(?:子|丑|寅|卯|辰|巳|午|未|申|酉|戌|亥)时(?:之前|以前|前|初|末)?|午前|午后|明日|明天/u)?.[0]||'';
     }
-    offers.push({title:'自行存取',kind:'self-storage',terms:text,quote:q.quote,details,time});
+    for(const follow of quotes.slice(i+1,i+3)) {
+      if(follow.index-(q.index+q.quote.length)>300)break;
+      const gap=source.slice(q.index+q.quote.length,follow.index);
+      const intervening=[...gap.matchAll(/「([^」]+)」|“([^”]+)”|『([^』]+)』/gu)];
+      if(intervening.some(x=>!quotes.some(other=>other.index===q.index+q.quote.length+x.index)))break;
+      if(/(?:如果|假如|要是)[^。！？；;]{0,100}(?:空着|空的|未放|没放)[^。！？；;]{0,35}(?:收回|撤回|不留)/u.test(follow.text)
+        && /(?:你能应吗|你同意吗|你接受吗|可以吗)[？?]/u.test(follow.text) && !details.includes(follow.quote)){details.push(follow.quote);pendingQuestions.push(follow.quote);}
+    }
+    offers.push({title:'自行存取',kind:'self-storage',terms:text,quote:q.quote,details,time,pendingQuestions});
   }
   return offers;
 }
@@ -353,8 +370,15 @@ export function counterpartyResponse({content='',counterparty='',player='',actor
   const nodMatch=prose.match(nod);if(!events.length && nodMatch && !hasChangedTerms)events.push({decision:'accepted',quote:nodMatch[0],index:0});
   events.sort((a,b)=>a.index-b.index);
   const result=events.at(-1);
-  const alternative=[...counterpartySelfStoreOffers({content,counterparty,player,actors}),...counterpartySelfPlacementOffers({content,counterparty,player,actors})];
-  if(result?.decision==='accepted' && alternative.length && /保管|代管/u.test(terms) && !/自己(?:放|存|取)|自行存取/u.test(terms))return null;
+  const objectFamilies=value=>['丹','信','玉牌','灯','药囊','包裹'].filter(kind=>String(value||'').includes(kind));
+  const targetFamilies=objectFamilies(terms);
+  const alternative=[...counterpartySelfStoreOffers({content,counterparty,player,actors}),...counterpartySelfPlacementOffers({content,counterparty,player,actors})].filter(offer=>{
+    const offered=objectFamilies(offer.terms);return !targetFamilies.length || !offered.length || offered.some(kind=>targetFamilies.includes(kind));
+  });
+  if(alternative.length && result?.decision!=='declined' && /保管|代管/u.test(terms) && !/自己(?:放|存|取)|自行存取/u.test(terms)) {
+    const assent=events.findLast(e=>e.decision==='accepted');
+    return {decision:'uncertain',quote:assent?.quote || alternative[0].quote,observations:alternative.slice(0,3).map(offer=>({kind:offer.kind==='self-storage'?'self-storage-alternative':'self-placement-alternative',quote:offer.quote}))};
+  }
   const observations=[...inspectionObservations({content,counterparty,player,actors,terms}),...retrievalObservations({content,counterparty,player,actors})];
   if(observations.length && (!result || result.decision==='accepted' || result.decision==='unresolved')){
     const assent=events.findLast(e=>e.decision==='accepted');

@@ -8,6 +8,23 @@ import {counterpartyCabinetOffers,counterpartyDisputeOffers,counterpartyDisclosu
 const base=()=>ensureSimulationMemory({worldState:{location:'药铺',protagonist:{name:'闻雪照',inventory:['养魂丹']}},simulation:{actors:[{id:'su',name:'苏月白',location:'药铺',status:'在场'},{id:'lin',name:'林青',location:'药铺',status:'在场'}]}});
 function turn(memory,n,user,assistant){const context={userMessage:{id:`u${n}`,content:user},assistantMessage:{id:`a${n}`,content:assistant}};const envelope=groundTurnLedgerEnvelope(memory,null,context);return envelope?adjudicateActionEnvelope({memory,envelope,evidenceContext:context}).memory:memory;}
 const first='苏月白说：「原短存我不接。」她指向柜子。「这格柜空着，地方我让给你，从现在起到午前。丹你自己放进去，钥匙你自己收着，不收费。」';
+test('a later self-service alternative cannot inherit earlier acceptance of custody',()=>{
+ const user='我想商量短存：短存条件是免费保管一枚养魂丹至今日酉时，我可随时取回，不加手续或其他要求。请苏月白回应。';
+ const second='苏月白说：「好。」她指着木匣说：「就这一格，酉时之前你随时来取，我不收灵石。丹我不碰。你自己放，自己取。」';
+ for(const firstReply of ['苏月白说：「我还要考虑。」','苏月白说：「我同意原条件。」']){
+  let m=turn(base(),1,user,firstReply);m=turn(m,2,'我同意短存，免费保管一枚养魂丹至今日酉时，我可随时取回，不加手续或其他要求。',second);
+  const original=m.worldState.commitments.find(x=>x.title==='短存'),offer=m.worldState.commitments.find(x=>x.title==='自行存取');assert.equal(original.status,'proposed');assert.equal(original.counterpartyResponse.decision,'uncertain');assert.ok(original.counterpartyResponse.observations.some(o=>o.kind==='self-storage-alternative' && second.includes(o.quote)));assert.equal(offer.status,'proposed');assert.ok(second.includes(offer.terms));assert.equal(offer.offerReference.time,'酉时之前');
+  const chosen=turn(m,3,'我同意酉时之前的自行存取方案。','苏月白点头。');assert.equal(chosen.worldState.commitments.find(x=>x.title==='自行存取').status,'committed');assert.equal(chosen.worldState.commitments.find(x=>x.title==='短存').status,'proposed');
+ }
+ const earlier=turn(base(),1,user,'苏月白说：「我同意原条件。」'),record=earlier.worldState.commitments[0],confirmation='我同意短存，免费保管一枚养魂丹至今日酉时，我可随时取回，不加手续或其他要求';
+ const context={userMessage:{id:'u2',content:confirmation},assistantMessage:{id:'a2',content:second}};
+ const attempted=adjudicateActionEnvelope({memory:earlier,envelope:{spec:'lra.action/v1',actorId:'narrator',actions:[{type:'commitment.update',commitmentId:record.id,status:'committed',evidence:{source:'user',quote:confirmation}}]},evidenceContext:context});
+ assert.equal(attempted.result.rejected[0].code,'LEDGER_COUNTERPARTY_CONFIRMATION_REQUIRED');assert.equal(attempted.memory.worldState.commitments[0].status,'proposed');
+ const opts={counterparty:'苏月白',player:'闻雪照',actors:['苏月白','林青'],terms:'免费保管一枚养魂丹至今日酉时',allowShort:true};
+ for(const content of ['苏月白说：「丹我不碰。你自己放，自己取。」','苏月白说：「你自己放，自己取，丹我不碰。」'])assert.equal(counterpartySelfStoreOffers({...opts,content}).length,1,content);
+ for(const content of ['苏月白说：「丹我不碰茶盏，你自己放茶盏。」','苏月白说：「丹我不碰，你不用自己放。」','苏月白问：「丹我不碰，你自己放吗？」','林青说：「丹我不碰，你自己放。」','苏月白说：「丹我不碰，自己放，我负责保管。」'])assert.equal(counterpartySelfStoreOffers({...opts,content}).length,0,content);
+ assert.equal(counterpartyResponse({...opts,content:'苏月白说：「我同意原条件。」她指着铜环，铜环空出来。「你要挂就自己挂，我不碰药囊。」'})?.decision,'accepted');
+});
 test('simultaneous player confirmation and NPC assent retain both evidence records',()=>{
  const user='我想商量短存：短存条件是免费保管一枚养魂丹至今日酉时，我可随时取回，不加手续或其他要求。请苏月白回应。';
  let m=turn(base(),1,user,'苏月白说：「保管不收钱，格子给你空着，具体还要商量。」');assert.equal(m.worldState.commitments[0].status,'proposed');assert.notEqual(m.worldState.commitments[0].counterpartyResponse?.decision,'accepted');

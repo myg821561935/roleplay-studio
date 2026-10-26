@@ -243,7 +243,11 @@ function validatePlayerConfirmation(memory, record, proof) {
 }
 function currentCounterpartyResponse(memory,record,context) {
   const user=clean(context?.userMessage?.content);
-  const pending=list(memory.worldState?.commitments).filter(x=>x.status==='proposed' && x.counterparty===record.counterparty);
+  // A fresh counteroffer in this same reply was not a choice available when
+  // the player spoke; it must not change how that player's named proposal is
+  // bound while the response evidence is being committed.
+  const pending=list(memory.worldState?.commitments).filter(x=>x.status==='proposed' && x.counterparty===record.counterparty
+    && (x.id===record.id || !context?.assistantMessage?.id || x.history?.[0]?.messageId!==context.assistantMessage.id));
   const proposals=[...user.matchAll(/条件是/gu)].length;
   const pointsToOffer=(user.includes(record.title) && /条件是|我(?:同意|答应|接受)|请[^。！？\n]{0,24}(?:回应|答复|回答)/u.test(user))
     || /(?:请|让)[^。！？\n]{0,24}(?:考虑|回应|答复)[^。！？\n]{0,12}(?:原方案|原条件)/u.test(user);
@@ -279,7 +283,7 @@ export function applyGroundedLedgerAction(memory, action, context) {
         if(offer?.kind==='storage' && !offer.extra && records.some(x=>x.status==='proposed' && x.counterparty===offeredBy && offerDeadline(x.terms)===offerDeadline(offer.terms)))fail('LEDGER_DUPLICATE_OFFER');
         const record={ id: action.commitmentId, title: action.title, terms: action.terms, actor: player, counterparty: actorName(memory, action.counterparty), status: 'proposed', history: [{ status: 'proposed', ...proof }] };
         const response=currentCounterpartyResponse(memory,record,context);
-        if(offer){const time=offer.time||offerDeadline(offer.terms);const sameTime=records.some(x=>x.counterparty===record.counterparty && x.status==='proposed' && offerDeadline(x.terms)===time);record.offerReference={kind:offer.kind,time,...(offer.marker?{marker:offer.marker}:offer.extra && sameTime?{marker:offer.extra}:{}),...(offer.facts?{facts:offer.facts}:{}),...(offer.ordinal?{ordinal:offer.ordinal,groupMessageId:proof.messageId,details:offer.details||[],sharedContext:offer.sharedContext||[]}: {}),...(offer.kind==='self-storage'?{groupMessageId:proof.messageId,details:offer.details||[]}: {}),...(offer.kind==='self-placement'?{groupMessageId:proof.messageId,mode:offer.title==='自行悬挂'?'hang':'place',place:offer.place||'',placeEvidence:offer.placeEvidence||'',details:offer.details||[]}: {})};record.counterpartyResponse={decision:'accepted',quote:proof.quote,messageId:proof.messageId};}
+        if(offer){const time=offer.time||offerDeadline(offer.terms);const sameTime=records.some(x=>x.counterparty===record.counterparty && x.status==='proposed' && offerDeadline(x.terms)===time);record.offerReference={kind:offer.kind,time,...(offer.marker?{marker:offer.marker}:offer.extra && sameTime?{marker:offer.extra}:{}),...(offer.facts?{facts:offer.facts}:{}),...(offer.ordinal?{ordinal:offer.ordinal,groupMessageId:proof.messageId,details:offer.details||[],sharedContext:offer.sharedContext||[]}: {}),...(offer.kind==='self-storage'?{groupMessageId:proof.messageId,details:offer.details||[],...(offer.pendingQuestions?.length?{pendingQuestions:offer.pendingQuestions}: {})}: {}),...(offer.kind==='self-placement'?{groupMessageId:proof.messageId,mode:offer.title==='自行悬挂'?'hang':'place',place:offer.place||'',placeEvidence:offer.placeEvidence||'',details:offer.details||[]}: {})};record.counterpartyResponse={decision:'accepted',quote:proof.quote,messageId:proof.messageId};}
         else if(response)record.counterpartyResponse={...response,messageId:context?.assistantMessage?.id||''};
         else if(proof.source==='assistant' && record.counterparty && proof.quote.includes(record.counterparty)
           && !/不(?:应|答应|同意|接受|确定)|不能|未必|如果|假如|要是|也许|可能|是否|会不会|[？?]/u.test(proof.quote))record.counterpartyResponse={decision:'accepted',quote:proof.quote,messageId:proof.messageId};
