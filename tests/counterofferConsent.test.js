@@ -276,3 +276,18 @@ test('numbered options inside a single quote stay separate and cannot bridge ano
  assert.deepEqual(counterpartyEnumeratedOffers({...opts,content:'苏月白说：「第一条，我不打算提出方案。」林青说：「第二条，自己带走。」'}),[]);
  for(const content of ['苏月白说：「第一条，天道不容邪祟。第二条，药铺不许喧哗。」','苏月白说：「第一条，假设我替你保管。第二条，假如我借你柜子。」','苏月白说：「第一条，我以前替你保管。第二条，我曾经借你柜子。」'])assert.deepEqual(counterpartyEnumeratedOffers({...opts,content}),[],content);
 });
+
+test('numbered assent and retrieval notification retain distinct evidence',()=>{
+ const opts={counterparty:'苏月白',player:'闻雪照',actors:['苏月白','林青'],terms:'免费保管一枚养魂丹至今日酉时，我可随时取回，不加手续或其他要求',allowShort:true};
+ for(const line of ['四条我都应得下','这四条我应得下','你说的四项都应得下'])assert.equal(counterpartyResponse({...opts,content:`苏月白说：「${line}。」`})?.decision,'accepted',line);
+ for(const line of ['四条我都应不下','四条我都应得考虑','四条我都应得下？','假如四条我都应得下','四条我都不能应得下'])assert.notEqual(counterpartyResponse({...opts,content:`苏月白说：「${line}」`})?.decision,'accepted',line);
+ assert.notEqual(counterpartyResponse({...opts,allowShort:false,content:'苏月白说：「四条我都应得下。」'})?.decision,'accepted');
+ assert.notEqual(counterpartyResponse({...opts,content:'林青说：「四条我都应得下。」'})?.decision,'accepted');
+ const reply='苏月白说：「四条我都应得下。」她接着说：「你来取时唤我一声便是。」';const response=counterpartyResponse({...opts,content:reply});
+ assert.equal(response.decision,'uncertain');assert.equal(response.quote,'「四条我都应得下。」');assert.ok(response.observations.some(o=>o.kind==='retrieval-notification' && o.quote==='「你来取时唤我一声便是。」'));
+ for(const text of ['你来取时不用唤我一声。','你来取时唤我一声，不必。','你来取时唤我一声？'])assert.equal(counterpartyResponse({...opts,content:`苏月白说：「四条我都应得下。」她说：「${text}」`})?.decision,'accepted',text);
+ const user='我想商量短存：短存条件是免费保管一枚养魂丹至今日酉时，我可随时取回，不加手续或其他要求。请苏月白回应。';
+ let m=turn(base(),1,user,reply);assert.equal(m.worldState.commitments[0].status,'proposed');assert.equal(m.worldState.commitments[0].counterpartyResponse.decision,'uncertain');
+ m=turn(m,2,'我同意短存，免费保管一枚养魂丹至今日酉时，我可随时取回，不加手续或其他要求。','苏月白沉默。');assert.equal(m.worldState.commitments[0].status,'proposed');
+ m=turn(m,3,'请确认原条件。','苏月白说：「我同意原条件，不必唤我。」');assert.equal(m.worldState.commitments[0].status,'committed');
+});
