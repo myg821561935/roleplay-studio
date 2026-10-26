@@ -9,6 +9,22 @@ const localSpot = /^(?:的)?(?:柜台|药柜|桌|桌子|门|窗)(?:前|后|旁|�
 const venue = /^(药铺|客栈|茶馆|书房|院子|大厅)$/u;
 const localSuffix = /(?:的)?(?:柜台|药柜|桌子|桌|门|窗)(?:前|后|旁|边|内侧)?(?:[一二三四五六七八九十数几\d]+步(?:远)?)?$/u;
 
+// A model may put a whole activity into a location field. A local fixture at
+// the beginning is not evidence of a different scene, but it also cannot by
+// itself establish which venue or room the actor occupies. Keep it unknown so
+// the model's explicit presence is preserved without inventing a location.
+function descriptiveLocalPosition(value,sceneLocation) {
+  const position=normalize(value);
+  if(/[·/]/u.test(position))return null;
+  const match=position.match(/^(?:的)?(?:柜台|药柜|桌子|桌|门|窗|药架|货架)(?:前头|后头|旁边|边上|前面|后面|内侧|里侧|前|后|旁|边|上)(.+)$/u);
+  if(!match)return null;
+  const tail=match[1].replace(/^[，,；;：:]*/u,'');
+  // Explicit completed departures remain stronger than a local prefix.
+  const departure=tail.match(/^(?:(?:已经|已|随后|然后|接着|转身|便|就|又|再)){0,4}(?:离开|走出)(?:了)?(药铺|客栈|茶馆|书房|院子|大厅)/u);
+  if(departure && normalize(sceneLocation).includes(departure[1]))return 'absent';
+  return 'unknown';
+}
+
 function compatibleLocalScene(left, right) {
   const parts = value => normalize(value).split(/[·/]/u);
   const a = parts(left), b = parts(right);
@@ -83,6 +99,8 @@ export function actorScenePresence(memory, name, sceneLocation = currentSceneLoc
   // Travel is relative to the player's scene: companions can travel together.
   if (traveling(status)) return together ? 'present' : 'absent';
   if (describesDeparture(status)) return 'absent';
+  const descriptive=knownPlace(sceneLocation) && descriptiveLocalPosition(location,sceneLocation);
+  if(descriptive)return descriptive;
   if(!together && structuredRelation==='distinct')return 'absent';
   if (knownPlace(location) && knownPlace(sceneLocation) && !together) {
     // Local positions extend a known room without changing the shared scene.
