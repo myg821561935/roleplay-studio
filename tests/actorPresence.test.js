@@ -57,6 +57,33 @@ for(const [scene,actor]of [
 ])test(`shop-floor alias does not merge different or departed places: ${scene} / ${actor}`,()=>{
  const m=memory();m.worldState.location.current=scene;m.simulation.actors[0].location=actor;m.simulation.actors[0].status='在场';assert.equal(actorScenePresence(m,'陈舟'),'absent');
 });
+test('venue hierarchy is symmetric for common room shapes and preserves explicit departures',()=>{
+ for(const venue of ['药铺','客栈','茶馆'])for(const area of ['外堂','内堂','前厅','后厅','东厢','西厢','铺面','店面']) {
+  const m=memory();m.worldState.location.current=`望舒仙市·${venue}${area}柜台`;m.simulation.actors[0].location=venue;m.simulation.actors[0].status='background-active';
+  assert.equal(actorScenePresence(m,'陈舟'),'unknown',`${venue}/${area}`);
+  m.simulation.actors[0].status='已离场';assert.equal(actorScenePresence(m,'陈舟'),'absent',`${venue}/${area}`);
+  m.simulation.actors[0].status='background-active';m.simulation.actors[0].location=`望舒仙市·${venue}${area}柜台`;m.worldState.location.current=venue;
+  assert.notEqual(actorScenePresence(m,'陈舟'),'absent',`reverse ${venue}/${area}`);
+ }
+});
+
+test('venue-level actors are not removed for structured shop subareas',()=>{
+ const m=memory();m.simulation.actors[0].location='药铺';m.simulation.actors[0].status='background-active';
+ for(const scene of ['药铺外堂','药铺内堂','药铺大堂柜台','药铺前厅药柜旁','药铺后厅','药铺东厢','药铺候药区','望舒仙市·药铺外堂柜台']) {
+  m.worldState.location.current=scene;assert.equal(actorScenePresence(m,'陈舟'),'unknown',scene);
+  const msg=frameMessage(m);msg.turnFrame.scene.location=scene;reconcileMessagePresence(msg,m);assert.ok(msg.turnFrame.scene.presentActors.includes('陈舟'),scene);
+ }
+});
+test('different specific subarea names in the same part of a venue remain uncertain',()=>{
+ const m=memory();m.worldState.location.current='药铺外堂';m.simulation.actors[0].location='药铺前堂';m.simulation.actors[0].status='在场';
+ assert.equal(actorScenePresence(m,'陈舟'),'unknown');
+});
+for(const [scene,actor]of [
+ ['药铺外堂','药铺内堂'],['药铺前堂','药铺后堂'],['北城·药铺外堂','南城·药铺'],
+ ['陈舟药铺外堂','林青药铺'],['药铺外堂','药铺门外'],['药铺外堂','药铺隔壁'],['药铺外堂','药铺外侧'],['药铺外堂','药铺附近']
+])test(`structured venue comparison keeps truly separate locations distinct: ${scene} / ${actor}`,()=>{
+ const m=memory();m.worldState.location.current=scene;m.simulation.actors[0].location=actor;m.simulation.actors[0].status='在场';assert.equal(actorScenePresence(m,'陈舟'),'absent');
+});
 
 test('settled presence filters stale frame, speaker, panel and current-act affordances without changing facts', () => {
   const m = memory(), before = structuredClone(m), message = frameMessage(m);

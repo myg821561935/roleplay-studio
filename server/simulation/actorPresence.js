@@ -23,6 +23,37 @@ function compatibleLocalScene(left, right) {
   return x === y || (venue.test(x) && y.endsWith(x)) || (venue.test(y) && x.endsWith(y));
 }
 
+// A venue and its named internal area overlap, but a broad venue coordinate
+// does not itself prove which room someone occupies. Parse the venue boundary
+// before interpreting relative details so “外堂” is not confused with “门外”.
+function venueLocation(value) {
+  const parts=normalize(value).split(/[·/]/u),leaf=parts.pop()||'';
+  const match=leaf.match(/^(.*?)(药铺|客栈|茶馆|书房|院子|大厅)(.*)$/u);
+  if(!match)return null;
+  const [,owner,kind,tail]=match;
+  const outside=/^(?:的)?(?:门外|铺外|店外|院外|楼外|外面|外侧|附近|隔壁|对面|对街|前街|后街|外街|街上|巷口|路口)/u.test(tail);
+  const area=tail.match(/^(?:的)?((?:铺面|店面)|(?:前|后|里|内|外|东|西|南|北|正|大|小)(?:厅|堂|间|室|院|厢|房))/u)?.[1]||'';
+  let rest=area?tail.slice(tail.indexOf(area)+area.length):tail;
+  rest=rest.replace(/^(?:内侧|里侧|外侧|东侧|西侧|南侧|北侧|内|里|中)/u,'');
+  const recognized=!rest || localSpot.test(rest) || /^(?:的)?(?:柜面|台面|桌面|药架|货架)(?:前|后|旁|边|内侧|里侧|上)?$/u.test(rest);
+  return {qualifier:parts.join('·'),owner,kind,area,outside,recognized};
+}
+
+function venueRelation(left, right) {
+  const a=venueLocation(left),b=venueLocation(right);
+  if(!a || !b)return null;
+  if(a.qualifier && b.qualifier && a.qualifier!==b.qualifier)return 'distinct';
+  if(a.kind!==b.kind || (a.owner && b.owner && a.owner!==b.owner))return 'distinct';
+  if(a.outside || b.outside)return 'distinct';
+  if(a.area && b.area && a.area!==b.area) {
+    const side=value=>/^(?:前堂|外堂|前厅|外厅|外间|铺面|店面|正堂|正厅|大堂|大厅)$/u.test(value)?'front'
+      :/^(?:后堂|内堂|里堂|后厅|内厅|里间|内室|后院)$/u.test(value)?'back':'';
+    const first=side(a.area),second=side(b.area);
+    return first && second && first!==second ? 'distinct' : 'unknown';
+  }
+  return a.recognized && b.recognized ? 'compatible' : 'unknown';
+}
+
 // Scene labels can be qualified ("望舒仙市·药铺") or local ("药铺").
 // Compare whole components, not arbitrary substrings such as 东巷 vs 东巷口.
 export function sameSceneLocation(left, right) {
@@ -47,10 +78,12 @@ export function actorScenePresence(memory, name, sceneLocation = currentSceneLoc
   if (!actor) return 'unknown';
   const location = text(actor.location), status = text(actor.status);
   const together = sameSceneLocation(location, sceneLocation);
-  const localAlias = knownPlace(location) && knownPlace(sceneLocation) && compatibleLocalScene(location,sceneLocation);
+  const structuredRelation=knownPlace(location) && knownPlace(sceneLocation) ? venueRelation(location,sceneLocation) : null;
+  const localAlias = structuredRelation==='compatible' || (structuredRelation===null && knownPlace(location) && knownPlace(sceneLocation) && compatibleLocalScene(location,sceneLocation));
   // Travel is relative to the player's scene: companions can travel together.
   if (traveling(status)) return together ? 'present' : 'absent';
   if (describesDeparture(status)) return 'absent';
+  if(!together && structuredRelation==='distinct')return 'absent';
   if (knownPlace(location) && knownPlace(sceneLocation) && !together) {
     // Local positions extend a known room without changing the shared scene.
     const base = normalize(sceneLocation), spot = normalize(location);
@@ -60,7 +93,7 @@ export function actorScenePresence(memory, name, sceneLocation = currentSceneLoc
     // frame. Treat that alias as uncertain, not evidence of physical absence.
     const venueAlias = !/[·/]/u.test(spot) && /药铺|客栈|茶馆|书房|院子|大厅/u.test(spot)
       && sceneLeaf.includes(spot) && /^(?:前堂|后堂|里间|外间|铺面|店面|内|中|里)?$/u.test(sceneLeaf.slice(sceneLeaf.indexOf(spot) + spot.length));
-    const local = localAlias || venueAlias || localSpot.test(spot) || bases.some(place => spot.startsWith(place) && localSpot.test(spot.slice(place.length)));
+    const local = localAlias || structuredRelation==='unknown' || venueAlias || localSpot.test(spot) || bases.some(place => spot.startsWith(place) && localSpot.test(spot.slice(place.length)));
     if (!local) return 'absent';
   }
   return together || (localAlias && /^(?:在场|present)$/iu.test(status)) ? 'present' : 'unknown';
