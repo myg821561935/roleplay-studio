@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {ensureSimulationMemory} from '../server/simulation/npcSimulation.js';
 import {groundTurnLedgerEnvelope} from '../server/simulation/groundedLedger.js';
 import {adjudicateActionEnvelope} from '../server/simulation/worldStateArbiter.js';
-import {counterpartyCabinetOffers,counterpartyDisputeOffers,counterpartyDisclosureOffers,counterpartyEnumeratedOffers,counterpartySelfStoreOffers,counterpartySelfPlacementOffers,counterpartyResponse} from '../server/simulation/commitmentDialogue.js';
+import {counterpartyCabinetOffers,counterpartyDisputeOffers,counterpartyDisclosureOffers,counterpartyEnumeratedOffers,counterpartySelfStoreOffers,counterpartySelfPlacementOffers,counterpartyInspectionOffers,counterpartyResponse} from '../server/simulation/commitmentDialogue.js';
 
 const base=()=>ensureSimulationMemory({worldState:{location:'药铺',protagonist:{name:'闻雪照',inventory:['养魂丹']}},simulation:{actors:[{id:'su',name:'苏月白',location:'药铺',status:'在场'},{id:'lin',name:'林青',location:'药铺',status:'在场'}]}});
 function turn(memory,n,user,assistant){const context={userMessage:{id:`u${n}`,content:user},assistantMessage:{id:`a${n}`,content:assistant}};const envelope=groundTurnLedgerEnvelope(memory,null,context);return envelope?adjudicateActionEnvelope({memory,envelope,evidenceContext:context}).memory:memory;}
@@ -35,6 +35,33 @@ test('a speaker can explicitly accept using their own name, without binding ambi
  for(const reply of ['苏月白说：「苏月白应下了。」','苏月白说：「苏月白答应了。」','苏月白说：「苏月白同意了。」'])assert.equal(counterpartyResponse({...opts,content:reply})?.decision,'accepted',reply);
  for(const reply of ['林青说：「苏月白应下了。」','苏月白说：「苏月白应下了吗？」','苏月白说：「苏月白没有应下。」','苏月白说：「假如苏月白应下了。」','苏月白说：「苏月白昨天应下了。」','苏月白说：「苏月白应下了，不过你需要交押金。」','苏月白说：「苏月白应下了。」她又说：「你需要先交押金。」','苏月白说：「你需要先交押金。」她又说：「苏月白应下了。」','苏月白看向旅人。旅人说：「苏月白应下了。」'])assert.notEqual(counterpartyResponse({...opts,content:reply})?.decision,'accepted',reply);
  assert.equal(counterpartyResponse({...opts,allowShort:false,content:'苏月白说：「苏月白应下了。」'}),null);
+});
+test('an assent followed by an ambiguous inspection preserves both quotes without committing',()=>{
+ const user='我想商量短存：短存条件是免费保管一枚养魂丹至今日酉时，不加手续或其他要求。请苏月白回应。';
+ const reply='苏月白说：「成。」她顿了顿：「我还得看一眼。」她解释：「这不是要你应什么，也不是验什么。丹要我替你守，我总得知道它是什么成色。」';
+ let m=turn(base(),1,user,reply),original=m.worldState.commitments.find(x=>x.title==='短存');
+ assert.equal(original.status,'proposed');assert.equal(original.counterpartyResponse.decision,'uncertain');assert.equal(original.counterpartyResponse.quote,'「成。」');assert.ok(original.counterpartyResponse.observations.some(x=>x.quote==='「我还得看一眼。」'));assert.ok(original.counterpartyResponse.observations.some(x=>x.contextQuote?.includes('丹要我替你守')));
+ m=turn(m,2,'我同意短存，免费保管一枚养魂丹至今日酉时，不加手续或其他要求。','苏月白沉默。');assert.equal(m.worldState.commitments.find(x=>x.title==='短存').status,'proposed');
+ m=turn(m,3,'请苏月白确认原条件。','苏月白说：「我同意原条件，不必验看。」');assert.equal(m.worldState.commitments.find(x=>x.title==='短存').status,'committed');
+});
+test('a model-proposed commit cannot bypass a new uncertain inspection even after an earlier acceptance',()=>{
+ const user='我想商量短存：短存条件是免费保管养魂丹至今日酉时。请苏月白回应。';
+ const m=turn(base(),1,user,'苏月白说：「我同意原条件。」'),record=m.worldState.commitments.find(x=>x.title==='短存');assert.equal(record.counterpartyResponse.decision,'accepted');
+ const statement='我同意短存，免费保管养魂丹至今日酉时';const context={userMessage:{id:'uncertain-u',content:statement},assistantMessage:{id:'uncertain-a',content:'苏月白说：「我还得看一眼这枚丹。」'}};
+ const action={type:'commitment.update',commitmentId:record.id,status:'committed',evidence:{source:'user',quote:statement}};
+ const result=adjudicateActionEnvelope({memory:m,envelope:{spec:'lra.action/v1',actorId:'narrator',actions:[action]},evidenceContext:context});
+ assert.equal(result.result.rejected[0].code,'LEDGER_COUNTERPARTY_CONFIRMATION_REQUIRED');assert.equal(result.memory.worldState.commitments[0].status,'proposed');
+ const next=turn(m,2,statement,context.assistantMessage.content);assert.equal(next.worldState.commitments[0].status,'proposed');assert.equal(next.worldState.commitments[0].counterpartyResponse.decision,'uncertain');
+});
+test('explicit mandatory inspection is a separate offer while voluntary or unrelated observations are not',()=>{
+ const opts={counterparty:'苏月白',player:'闻雪照',actors:['苏月白','林青'],terms:'免费保管养魂丹至今日酉时',allowShort:true};
+ const mandatory='苏月白说：「成。」她补充：「你必须先让我验看养魂丹，我才保管。」';
+ const offers=counterpartyInspectionOffers({...opts,content:mandatory});assert.equal(offers.length,1);assert.ok(mandatory.includes(offers[0].terms));assert.notEqual(counterpartyResponse({...opts,content:mandatory})?.decision,'accepted');
+ const user='我想商量短存：短存条件是免费保管养魂丹至今日酉时。请苏月白回应。';let m=turn(base(),1,user,mandatory);assert.equal(m.worldState.commitments.find(x=>x.title==='验看条件').status,'proposed');
+ for(const response of ['我同意验看，但不允许你看养魂丹。','我同意验看玉牌后再保管。']){const contradictory=turn(m,2,response,'苏月白等她答复。');assert.equal(contradictory.worldState.commitments.find(x=>x.title==='验看条件').status,'proposed',response);}
+ m=turn(m,2,'我同意验看养魂丹后再保管。','苏月白点头。');assert.equal(m.worldState.commitments.find(x=>x.title==='验看条件').status,'committed');assert.equal(m.worldState.commitments.find(x=>x.title==='短存').status,'proposed');
+ for(const content of ['苏月白说：「成。」她说：「我收到以后会看看丹，不需要你配合。」','苏月白说：「成。」她说：「我还得看一眼窗外的雨。」','林青说：「你必须先让我验看养魂丹，我才保管。」','苏月白说：「你不必让我验看养魂丹，我照样保管。」','苏月白问：「你必须先让我验看养魂丹，我才保管？」'])assert.equal(counterpartyInspectionOffers({...opts,content}).length,0,content);
+ assert.equal(counterpartyResponse({...opts,content:'苏月白说：「成。」她说：「我收到以后会看看丹，不需要你配合。」'})?.decision,'accepted');
 });
 test('an offered self-service place preserves the exact proposal, local context and liability disclaimer',()=>{
  const user='我想商量短存：短存条件是免费保管一枚养魂丹至今日酉时，我可随时取回，不加手续。请苏月白回应。';

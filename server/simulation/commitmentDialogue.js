@@ -19,7 +19,7 @@ function attributedQuotes({content='',counterparty='',player='',actors=[]}={}) {
     // A short reply can be followed immediately by a named, italicized speaker
     // beat (“「可以。」*苏月白抬头…*「随时取。」”). An explicit speech
     // attribution before the quote always wins over the following action.
-    const short=/^(?:可以|好|行|依你|就依你)[。！!]?$/u.test((q[1]||q[2]||q[3]).trim());
+    const short=/^(?:可以|好|行|成|依你|就依你)[。！!]?$/u.test((q[1]||q[2]||q[3]).trim());
     const explicitBefore=prior.match(new RegExp(`(${names})(?:说|问|答|答道|说道|开口|回答|应道|笑道)[：:\\s]*$`,'u'))?.[1];
     const following=source.slice(q.index+q[0].length);
     const after=short ? following.match(new RegExp(`^\\s*\\*+\\s*(${names})(?=[^*\\n]{1,200}\\*+\\s*[「“『])`,'u'))?.[1] : '';
@@ -208,6 +208,37 @@ export function counterpartyDisclosureOffers(options={}) {
   return offers;
 }
 
+function inspectionCondition(value) {
+  const text=String(value||'');
+  if(/如果|假如|要是|也许|可能|不必|不用|无需|不需要|[？?]/u.test(text))return false;
+  return /(?:你(?:必须|需要|得)|(?:必须|需要|得)你)(?:先)?(?:让我|给我|将|把)?[^。！？；;]{0,20}(?:看一眼|看过|验看|查验|检查|验一下)[^。！？；;]{0,32}(?:才能|才可|我才|方能)[^。！？；;]{0,18}(?:收|保管|寄存|接)/u.test(text);
+}
+export function counterpartyInspectionOffers(options={}) {
+  return attributedQuotes(options).filter(q=>q.text.length<=600 && inspectionCondition(q.text))
+    .map(q=>({title:'验看条件',kind:'inspection-condition',terms:q.text,quote:q.quote}));
+}
+
+// Preserve an ambiguous inspection as spoken evidence, not as a fabricated
+// condition or a completed inspection. An adjacent attributed quote can bind
+// an otherwise omitted object and is stored verbatim as context.
+function inspectionObservations({content='',counterparty='',player='',actors=[],terms=''}={}) {
+  const source=String(content),quotes=attributedQuotes({content,counterparty,player,actors}),notes=[];
+  const kinds=['丹','信','剑','玉牌','灯'].filter(k=>String(terms).includes(k));if(!kinds.length)return notes;
+  for(let i=0;i<quotes.length;i++) {
+    const q=quotes[i],text=q.text;
+    if(text.length>600 || /如果|假如|要是|也许|可能|打算|准备|[？?]/u.test(text)
+      || /(?:不用|无需|不必|不需要|不会|不再)[^。！？；;]{0,8}(?:看|验|检查)/u.test(text))continue;
+    if(!/(?:我(?:还|总|先)?(?:得|需要|必须)|还得|总得|先让我)[^。！？；;]{0,12}(?:看一眼|看一下|看看|验看|验一下|查验|检查)/u.test(text))continue;
+    if(/窗外|天气|炉火|药炉|锅里|账簿/u.test(text) && !kinds.some(k=>text.includes(k)))continue;
+    const next=quotes[i+1], adjacent=next && next.index-(q.index+q.quote.length)<=240
+      && !/[「」“”『』]/u.test(source.slice(q.index+q.quote.length,next.index));
+    const context=adjacent && kinds.some(k=>next.text.includes(k)) ? next.quote : '';
+    if(!kinds.some(k=>text.includes(k)) && !context)continue;
+    notes.push({kind:'inspection',quote:q.quote,...(context?{contextQuote:context}:{})});
+  }
+  return notes.slice(0,3);
+}
+
 // Only explicit, attributable agreement/refusal is evidence. A bare mention,
 // speculation, quotation of another person's words, or an unknown speaker is
 // deliberately left unresolved. Results are derived from saved prose, so they
@@ -222,7 +253,7 @@ export function counterpartyResponse({content='',counterparty='',player='',actor
     const extraAt=extra?String(terms).indexOf(extra):-1;
     const explicitlyAgreed=extraAt>=0 && !/(?:不|不要|无需|不用|不收|免)[^，,；;。！？]{0,8}$/u.test(String(terms).slice(Math.max(0,extraAt-12),extraAt));
     const disputeRule=!!disputeCondition(q.text);
-    const changedTerms=!!(originalTime && replyTime && originalTime!==replyTime) || !!(extra && !explicitlyAgreed) || disputeRule || !!disclosureCondition(q.text);
+    const changedTerms=!!(originalTime && replyTime && originalTime!==replyTime) || !!(extra && !explicitlyAgreed) || disputeRule || !!disclosureCondition(q.text) || inspectionCondition(q.text);
     hasChangedTerms ||= changedTerms;
     // A later explicit change cannot leave an earlier acceptance of the old
     // terms as the final response. A prior explicit refusal remains a refusal.
@@ -254,15 +285,15 @@ export function counterpartyResponse({content='',counterparty='',player='',actor
       if(decline && !question && !uncertain){events.push({decision:'declined',quote:q.quote.length<=1000?q.quote:sentence.trim(),index:q.index});continue;}
       const restatement=originalTime && replyTime===originalTime && /(?:代管|保管|寄存|收存)/u.test(q.text)
         && !/(?:但是|不过|可是|但)[^。！？；;]{0,16}(?:必须|需要|得|要先|押金|手续|才能|才可|只限)|(?:如果|假如|要是|除非|前提是)[^。！？；;]{0,20}(?:才能|才可|必须|先)/u.test(q.text);
-      const briefWithRestatement=allowShort && /^(?:可以|好|行)[。！!]\s*/u.test(q.text.trim()) && !!restatement;
+      const briefWithRestatement=allowShort && /^(?:可以|好|行|成)[。！!]\s*/u.test(q.text.trim()) && !!restatement;
       const explicitAccept=/(?:我(?:应了|应下(?:了)?|应承(?:了)?|答应|同意|接受)|(?:条件|方案|约定)(?:我)?(?:应了|应下(?:了)?|应承(?:了)?|答应|同意|接受)|(?:好|可以|行)[，,]?(?:就)?(?:按|依)(?:你|原|方才|先前|刚才|说定)|(?:我|我们|本铺|本店|药铺)(?:免费|替你|代你|替|代|为你|会|将|可以|就|便){0,4}(?:代管|保管|寄存|收存)(?:到|至|一枚|这枚|那枚|丹|，|,|。|$))/u.exec(sentence);
       const namedSelf=allowShort && new RegExp(`^\\s*${escape(counterparty)}(?:就|便)?(?:应下(?:了)?|应承(?:了)?|答应了|同意了|接受了)\\s*$`,'u').test(sentence);
       const accept=!!explicitAccept
         || namedSelf
         || (allowShort && /^(?:那)?我(?:就)?(?:照|按|依)(?:你说的|你方才说的|你刚才说的)(?:办|做|来)/u.test(sentence.trim()))
         || (/^\s*(?:就)?依你\s*$/u.test(sentence) && !/(?:^|[。！？；;])\s*(?:就)?依你\s*[？?]/u.test(q.text))
-        || (allowShort && /^\s*(?:可以|好|行)\s*$/u.test(sentence) && (/^(?:可以|好|行)[。！!]?$/u.test(q.text.trim()) || briefWithRestatement));
-      const acceptAt=explicitAccept?.index??sentence.search(/依你|可以|好|行/u);
+        || (allowShort && /^\s*(?:可以|好|行|成)\s*$/u.test(sentence) && (/^(?:可以|好|行|成)[。！!]?$/u.test(q.text.trim()) || briefWithRestatement));
+      const acceptAt=explicitAccept?.index??sentence.search(/依你|可以|好|行|成/u);
       const preceding=sentence.slice(0,Math.max(0,acceptAt)).split(/[，,]/u).at(-1)||'';
       if(accept && !hasChangedTerms && !question && !uncertain && !/(?:不|没|未|不能|尚未|并非|没有|不会|如果|假如|若)[^，,；;。！？]{0,12}$/u.test(preceding))events.push({decision:'accepted',quote:q.quote.length<=1000?q.quote:sentence.trim(),index:q.index});
     }
@@ -276,5 +307,10 @@ export function counterpartyResponse({content='',counterparty='',player='',actor
   const result=events.at(-1);
   const alternative=[...counterpartySelfStoreOffers({content,counterparty,player,actors}),...counterpartySelfPlacementOffers({content,counterparty,player,actors})];
   if(result?.decision==='accepted' && alternative.length && /保管|代管/u.test(terms) && !/自己(?:放|存|取)|自行存取/u.test(terms))return null;
+  const observations=inspectionObservations({content,counterparty,player,actors,terms});
+  if(observations.length && (!result || result.decision==='accepted' || result.decision==='unresolved')){
+    const assent=events.findLast(e=>e.decision==='accepted');
+    return {decision:'uncertain',quote:assent?.quote || observations[0].quote,observations};
+  }
   return result && result.decision!=='unresolved'?{decision:result.decision,quote:result.quote}:null;
 }
