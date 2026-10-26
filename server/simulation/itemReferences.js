@@ -69,7 +69,7 @@ export function resolveItemReferences({items=[],quote='',content='',actors=[],pl
   let containerSourceConflict=false;
   if(source==='assistant') for(const c of knownContainers){
     const label=compatibleContainers.includes(c)?woodenLabel:c;
-    const direct=new RegExp(`(?:把|将)(?:那只|这只|整只|那|这)?${escape(label)}(?:(?:往|向)(?:柜台|柜面|台面)(?:里侧|内侧|外侧|中间|正中)(?:挪|推)|放|移|搬|端|取|挪|推|留在)|^${escape(label)}被(?:放|移|搬|挪|推)`, 'u').test(quote);
+    const direct=new RegExp(`(?:把|将)(?:那只|这只|整只|那|这)?${escape(label)}(?:(?:往|向)(?:柜台|柜面|台面)(?:里侧|内侧|外侧|中间|正中)(?:挪|推)|放|移|搬|端|取|挪|推|留在|停在)|^${escape(label)}被(?:放|移|搬|挪|推)`, 'u').test(quote);
     const long=new RegExp(`(?:把|将)([^，,；;。！？]{0,64}?)${escape(label)}(?:从([^，,；;。！？]{1,20}?))?(?:搬到|搬至|挪到|挪至|移到|移至|推到|推至|放到|放在|放回|端到|端至)`, 'u').exec(quote);
     if(!direct && (!long || /从|取出|拿出/u.test(long[1])))continue;
     const sourcePlace=long?placeOf(long[2]||long[1]):'';
@@ -104,7 +104,7 @@ export function resolveItemReferences({items=[],quote='',content='',actors=[],pl
     && containersEquivalent(knownContainers[0],woodenContainerIn(recentBox[0])||recentBox[0])
     && !/(?:另一|另一个|另只|另一只|第二只|其他|拿起|取出|拿出|一只|一个)(?:[^，,；;。！？]{0,12})(?:匣|盒)/u.test(recent.slice(recentBox.index+recentBox[0].length))
     && /(?:把|将)(?:这|那)匣(?:子)?(?:推进|推入|推到|推至|放进|放入|放回|放在|放到|搬到|搬至|挪到|挪至|端到|端至)/u.test(quote);
-  const wholeContainer=selected?.container || (closedBoxAnaphor||bareBox?knownContainers[0]:'') || (source==='assistant' && knownContainers.length===1 && /(?:把|将)(?:那只|这只|整只|整个|那|这)?匣子(?:(?:往|向)(?:柜台|柜面|台面)(?:里侧|内侧|外侧|中间|正中)(?:挪|推)|放|移|搬|端|取|挪|推)/u.test(quote)?knownContainers[0]:'');
+  const wholeContainer=selected?.container || (closedBoxAnaphor||bareBox?knownContainers[0]:'') || (source==='assistant' && knownContainers.length===1 && /(?:把|将)(?:那只|这只|整只|整个|那|这)?匣子(?:(?:往|向)(?:柜台|柜面|台面)(?:里侧|内侧|外侧|中间|正中)(?:挪|推)|放|移|搬|端|取|挪|推|停在)/u.test(quote)?knownContainers[0]:'');
   if(containerSourceConflict && !wholeContainer)return {matches:[],ambiguous:true,basis:'container-source-conflict',wholeContainer:''};
   const named=items.filter(x=>quote.includes(x.name));
   let candidates=named.length?named:items.filter(x=>kinds.some(([suffix,re])=>x.name.endsWith(suffix)&&re.test(quote)));

@@ -213,3 +213,23 @@ test('an explicitly relocated box remains movable after its custodian releases i
  const after=apply(m,'苏月白把装着养魂丹的木匣搬到柜台上。木匣落稳，她松开手，又把木匣留在柜台后。','继续。','explicit-box');
  assert.equal(item(after).location,'柜台后');assert.equal(item(after).container,'木匣');
 });
+
+test('a unique box stopped on the counter remains there after its custodian steps away',()=>{
+ const m=base();Object.assign(m.worldState.itemLedger[0],{holder:'苏月白',location:'木匣',container:'木匣',custodian:'苏月白'});
+ const after=apply(m,'苏月白把匣子停在柜台靠里那一侧，匣盖斜扣着，仍留一指宽的缝。她转回炉边。','继续。','box-stopped');
+ assert.deepEqual([item(after).holder,item(after).location,item(after).container,item(after).custodian,item(after).owner],['','柜台靠里那一侧','木匣','苏月白','闻雪照']);
+});
+test('stopped boxes are not placed when planned, denied, airborne, held or ambiguous',()=>{
+ for(const sentence of ['苏月白没有把匣子停在柜台靠里那一侧。','苏月白准备把匣子停在柜台靠里那一侧。','苏月白把匣子停在柜台上方，仍托在空中。','苏月白把匣子停在柜台靠里那一侧，手仍托着匣底。']){
+  const m=base();Object.assign(m.worldState.itemLedger[0],{holder:'苏月白',location:'木匣',container:'木匣',custodian:'苏月白'});assert.deepEqual(item(apply(m,sentence)),item(m),sentence);
+ }
+ const m=base();Object.assign(m.worldState.itemLedger[0],{holder:'苏月白',location:'木匣',container:'木匣',custodian:'苏月白'});m.worldState.itemLedger.push({id:'letter',name:'青信',quantity:1,owner:'闻雪照',holder:'苏月白',location:'木匣',container:'木匣'});assert.deepEqual(initialItemLedger(apply(m,'苏月白把匣子停在柜台靠里那一侧。')),initialItemLedger(m));
+});
+
+test('the arbiter rejects forged denied or still-held stopped-box claims',()=>{
+ for(const content of ['苏月白没有把匣子停在柜台靠里那一侧。','苏月白把匣子停在柜台靠里那一侧，手仍托着匣底。']){
+  const m=base();Object.assign(m.worldState.itemLedger[0],{holder:'苏月白',location:'木匣',container:'木匣',custodian:'苏月白'});
+  const action={type:'item.move',itemId:'pill',quantity:1,actor:'苏月白',holder:'',location:'柜台靠里那一侧',container:'木匣',evidence:{source:'assistant',quote:content.slice(0,-1)}};
+  assert.throws(()=>applyGroundedLedgerAction(m,action,{userMessage:{id:'u-forged',content:'继续。'},assistantMessage:{id:'a-forged',content}}),content);
+ }
+});
