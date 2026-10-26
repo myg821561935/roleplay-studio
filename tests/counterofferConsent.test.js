@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {ensureSimulationMemory} from '../server/simulation/npcSimulation.js';
 import {groundTurnLedgerEnvelope} from '../server/simulation/groundedLedger.js';
 import {adjudicateActionEnvelope} from '../server/simulation/worldStateArbiter.js';
-import {counterpartyCabinetOffers,counterpartyDisputeOffers,counterpartyDisclosureOffers,counterpartyEnumeratedOffers,counterpartySelfStoreOffers,counterpartyResponse} from '../server/simulation/commitmentDialogue.js';
+import {counterpartyCabinetOffers,counterpartyDisputeOffers,counterpartyDisclosureOffers,counterpartyEnumeratedOffers,counterpartySelfStoreOffers,counterpartySelfPlacementOffers,counterpartyResponse} from '../server/simulation/commitmentDialogue.js';
 
 const base=()=>ensureSimulationMemory({worldState:{location:'药铺',protagonist:{name:'闻雪照',inventory:['养魂丹']}},simulation:{actors:[{id:'su',name:'苏月白',location:'药铺',status:'在场'},{id:'lin',name:'林青',location:'药铺',status:'在场'}]}});
 function turn(memory,n,user,assistant){const context={userMessage:{id:`u${n}`,content:user},assistantMessage:{id:`a${n}`,content:assistant}};const envelope=groundTurnLedgerEnvelope(memory,null,context);return envelope?adjudicateActionEnvelope({memory,envelope,evidenceContext:context}).memory:memory;}
@@ -35,6 +35,22 @@ test('a speaker can explicitly accept using their own name, without binding ambi
  for(const reply of ['苏月白说：「苏月白应下了。」','苏月白说：「苏月白答应了。」','苏月白说：「苏月白同意了。」'])assert.equal(counterpartyResponse({...opts,content:reply})?.decision,'accepted',reply);
  for(const reply of ['林青说：「苏月白应下了。」','苏月白说：「苏月白应下了吗？」','苏月白说：「苏月白没有应下。」','苏月白说：「假如苏月白应下了。」','苏月白说：「苏月白昨天应下了。」','苏月白说：「苏月白应下了，不过你需要交押金。」','苏月白说：「苏月白应下了。」她又说：「你需要先交押金。」','苏月白说：「你需要先交押金。」她又说：「苏月白应下了。」','苏月白看向旅人。旅人说：「苏月白应下了。」'])assert.notEqual(counterpartyResponse({...opts,content:reply})?.decision,'accepted',reply);
  assert.equal(counterpartyResponse({...opts,allowShort:false,content:'苏月白说：「苏月白应下了。」'}),null);
+});
+test('an offered self-service place preserves the exact proposal, local context and liability disclaimer',()=>{
+ const user='我想商量短存：短存条件是免费保管一枚养魂丹至今日酉时，我可随时取回，不加手续。请苏月白回应。';
+ const reply='苏月白说：「药铺不做寄存。」她将木牌摘下，铜环空出来，环口朝上。「你要挂就自己系，药囊的绳结自己打死结，钥匙在你手里，我不碰。你几时来解，几时拿走。我不替你保管，不要钱。」她补充：「这是两回事。我不收你的丹。丹出了什么事，别来找我。」';
+ const m=turn(base(),1,user,reply),orig=m.worldState.commitments.find(c=>c.title==='短存'),offer=m.worldState.commitments.find(c=>c.title==='自行悬挂');
+ assert.equal(orig.status,'proposed');assert.equal(orig.counterpartyResponse.decision,'declined');assert.equal(offer.status,'proposed');assert.ok(reply.includes(offer.terms));assert.equal(offer.offerReference.place,'铜环');assert.ok(reply.includes(offer.offerReference.placeEvidence));assert.ok(reply.includes(offer.offerReference.details[0]));
+ const accepted=turn(m,2,'我同意把药囊自己挂在铜环的方案。','苏月白点头。');assert.equal(accepted.worldState.commitments.find(c=>c.title==='自行悬挂').status,'committed');assert.equal(accepted.worldState.commitments.find(c=>c.title==='短存').status,'proposed');
+ for(const user of ['我同意自己挂铜环，但你要负责保管。','我同意自行悬挂，但我不自己系绳结。','我同意自行悬挂，但不打死结。','我同意自行悬挂，但你来系绳。','我同意自行悬挂，但我不拿钥匙。','我同意自行悬挂，不过你必须赔偿损失。']){const next=turn(m,2,user,'苏月白沉默。');assert.equal(next.worldState.commitments.find(c=>c.title==='自行悬挂').status,'proposed',user);}
+ const ambiguous=structuredClone(m);ambiguous.worldState.commitments.push({...structuredClone(offer),id:'other-hang',offerReference:{...offer.offerReference,place:'铁钩'}});
+ let next=turn(ambiguous,2,'我同意自行悬挂。','苏月白沉默。');assert.ok(next.worldState.commitments.filter(c=>c.title==='自行悬挂').every(c=>c.status==='proposed'));
+ next=turn(ambiguous,2,'我同意把药囊自己挂在铜环的方案。','苏月白点头。');assert.equal(next.worldState.commitments.find(c=>c.id===offer.id).status,'committed');assert.equal(next.worldState.commitments.find(c=>c.id==='other-hang').status,'proposed');
+});
+test('self-service alternatives cover other objects without guessing plans, speakers or unrelated actions',()=>{
+ const opts={counterparty:'苏月白',player:'闻雪照',actors:['苏月白','林青']};
+ for(const [content,place] of [['苏月白指着木架说：「你要放就自己摆，信封自己拿走，我不替你保管，不收费。」','木架'],['苏月白指着布袋说：「你要存就自己放，玉牌自己拿走，我不负责保管，不收费。」','布袋']]){const offers=counterpartySelfPlacementOffers({...opts,content});assert.equal(offers.length,1,content);assert.equal(offers[0].place,place);assert.ok(content.includes(offers[0].placeEvidence));}
+ for(const content of ['苏月白说：「假如你要挂就自己系，我不替你保管。」','林青说：「你要挂就自己系药囊，我不替你保管。」','苏月白说：「你要挂就自己系药囊，我替你保管。」','苏月白说：「你不必自己挂药囊，我不经手。」','苏月白问：「你要挂就自己系药囊，我不替你保管？」'])assert.deepEqual(counterpartySelfPlacementOffers({...opts,content}),[],content);
 });
 test('an explicit NPC counteroffer is saved verbatim as a separate proposal and can be accepted by title and deadline',()=>{
  let m=turn(base(),1,'我想商量短存：短存条件是免费保管至今日酉时，不加手续。请苏月白回应。',first);

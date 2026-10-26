@@ -5,7 +5,7 @@ import { resolveItemReferences, referenceQuantity, isItemReceipt, woodenContaine
 import { createHash } from 'node:crypto';
 import { actorDepartureEvents, actorRoomEvents, hasPersonMovementSubject } from './actorMovementEvidence.js';
 import { continuityProse } from '../agent/sceneContinuity.js';
-import { counterpartyResponse, counterpartyCabinetOffers, counterpartyStorageOffers, counterpartyDisputeOffers, counterpartyDisclosureOffers, counterpartyEnumeratedOffers, counterpartySelfStoreOffers, offerDeadline } from './commitmentDialogue.js';
+import { counterpartyResponse, counterpartyCabinetOffers, counterpartyStorageOffers, counterpartyDisputeOffers, counterpartyDisclosureOffers, counterpartyEnumeratedOffers, counterpartySelfStoreOffers, counterpartySelfPlacementOffers, offerDeadline } from './commitmentDialogue.js';
 
 const clean = value => String(value || '').trim();
 const hash = value => createHash('sha256').update(value).digest('hex').slice(0, 16);
@@ -165,6 +165,17 @@ function syncViews(state, player) {
 }
 function mentionsNamedOffer(record, value, {forRejection=false}={}) {
   const ref=record.offerReference, text=clean(value);
+  if(ref?.kind==='self-placement') {
+    const match=ref.mode==='hang'?/(?:自行悬挂|自己[^。！？]{0,20}(?:挂|系))/u:/(?:自行存放|自己[^。！？]{0,20}(?:放|存|摆|搁))/u;
+    if(!match.test(text))return false;
+    if(!forRejection && /(?:不|不要|拒绝|不愿|不会|无需|不用)[^，,；;。！？]{0,12}(?:自行|自己)[^，,；;。！？]{0,12}(?:挂|系|放|存|摆|搁)?/u.test(text))return false;
+    if(!forRejection && /(?:你|由你)[^，,；;。！？]{0,12}(?:负责|保管|代管|赔偿|担保|必须[^，,；;。！？]{0,6}(?:挂|系|放|存|摆))/u.test(text))return false;
+    if(!forRejection && /(?:你|由你)(?:来|替我|负责|必须|需要)[^，,；;。！？]{0,8}(?:挂|系|放|存|摆|搁)/u.test(text))return false;
+    if(!forRejection && /打死结/u.test(record.terms||'') && /(?:不|不要|拒绝|不愿)[^，,；;。！？]{0,6}(?:系|打)(?:死)?结|不要死结/u.test(text))return false;
+    if(!forRejection && /钥匙在你手里/u.test(record.terms||'') && /(?:不|不要|拒绝|不愿)[^，,；;。！？]{0,6}(?:拿|收|持有)钥匙/u.test(text))return false;
+    if(ref.place && /[\u4e00-\u9fff]{1,3}(?:环|钩|架|柜|格|袋|箱|匣)/u.test(text) && !text.includes(ref.place))return false;
+    return true;
+  }
   if(ref?.kind==='self-storage') {
     if(!/(?:自行|自己)(?:存取|存放|寄存)|自己[^，,；;。！？]{0,8}放[^。！？]{0,30}自己[^，,；;。！？]{0,8}(?:取|拿)/u.test(text))return false;
     if(!forRejection && /(?:不要|不愿|不想|拒绝|不同意|不接受)[^，,；;。！？]{0,12}(?:自行|自己)/u.test(text))return false;
@@ -242,13 +253,13 @@ export function applyGroundedLedgerAction(memory, action, context) {
         if (!action.title || !action.terms) fail('LEDGER_TERMS_REQUIRED');
         const offeredBy=actorName(memory,action.counterparty);
         const options={content:clean(context?.assistantMessage?.content),counterparty:offeredBy,player,actors:list(memory.simulation?.actors).map(x=>x.name)};
-        const offer=proof.source==='assistant' && [...counterpartyEnumeratedOffers(options),...counterpartySelfStoreOffers(options),...counterpartyCabinetOffers(options),...counterpartyStorageOffers(options),...counterpartyDisputeOffers(options),...counterpartyDisclosureOffers(options)]
+        const offer=proof.source==='assistant' && [...counterpartyEnumeratedOffers(options),...counterpartySelfStoreOffers(options),...counterpartySelfPlacementOffers(options),...counterpartyCabinetOffers(options),...counterpartyStorageOffers(options),...counterpartyDisputeOffers(options),...counterpartyDisclosureOffers(options)]
           .find(x=>x.title===action.title && x.quote===proof.quote && x.terms===action.terms);
         if ((!proof.quote.includes(action.title) && !offer) || !proof.quote.includes(action.terms)) fail('LEDGER_TERMS_NOT_GROUNDED');
         if(offer?.kind==='storage' && !offer.extra && records.some(x=>x.status==='proposed' && x.counterparty===offeredBy && offerDeadline(x.terms)===offerDeadline(offer.terms)))fail('LEDGER_DUPLICATE_OFFER');
         const record={ id: action.commitmentId, title: action.title, terms: action.terms, actor: player, counterparty: actorName(memory, action.counterparty), status: 'proposed', history: [{ status: 'proposed', ...proof }] };
         const response=currentCounterpartyResponse(memory,record,context);
-        if(offer){const time=offer.time||offerDeadline(offer.terms);const sameTime=records.some(x=>x.counterparty===record.counterparty && x.status==='proposed' && offerDeadline(x.terms)===time);record.offerReference={kind:offer.kind,time,...(offer.marker?{marker:offer.marker}:offer.extra && sameTime?{marker:offer.extra}:{}),...(offer.facts?{facts:offer.facts}:{}),...(offer.ordinal?{ordinal:offer.ordinal,groupMessageId:proof.messageId,details:offer.details||[],sharedContext:offer.sharedContext||[]}: {}),...(offer.kind==='self-storage'?{groupMessageId:proof.messageId,details:offer.details||[]}: {})};record.counterpartyResponse={decision:'accepted',quote:proof.quote,messageId:proof.messageId};}
+        if(offer){const time=offer.time||offerDeadline(offer.terms);const sameTime=records.some(x=>x.counterparty===record.counterparty && x.status==='proposed' && offerDeadline(x.terms)===time);record.offerReference={kind:offer.kind,time,...(offer.marker?{marker:offer.marker}:offer.extra && sameTime?{marker:offer.extra}:{}),...(offer.facts?{facts:offer.facts}:{}),...(offer.ordinal?{ordinal:offer.ordinal,groupMessageId:proof.messageId,details:offer.details||[],sharedContext:offer.sharedContext||[]}: {}),...(offer.kind==='self-storage'?{groupMessageId:proof.messageId,details:offer.details||[]}: {}),...(offer.kind==='self-placement'?{groupMessageId:proof.messageId,mode:offer.title==='自行悬挂'?'hang':'place',place:offer.place||'',placeEvidence:offer.placeEvidence||'',details:offer.details||[]}: {})};record.counterpartyResponse={decision:'accepted',quote:proof.quote,messageId:proof.messageId};}
         else if(response)record.counterpartyResponse={...response,messageId:context?.assistantMessage?.id||''};
         else if(proof.source==='assistant' && record.counterparty && proof.quote.includes(record.counterparty)
           && !/不(?:应|答应|同意|接受|确定)|不能|未必|如果|假如|要是|也许|可能|是否|会不会|[？?]/u.test(proof.quote))record.counterpartyResponse={decision:'accepted',quote:proof.quote,messageId:proof.messageId};
@@ -415,7 +426,7 @@ export function groundTurnLedgerEnvelope(memory, envelope, context = {}) {
     add({type:'commitment.update',commitmentId:`promise-${hash(title+'|'+terms)}`,title,terms,counterparty:counterparties.length===1?counterparties[0]:(modelActions.find(a=>a.type==='commitment.update' && a.status==='proposed' && list(memory.simulation?.actors).some(n=>(n.id===a.counterparty||n.name===a.counterparty) && clean(context.assistantMessage?.content).includes(n.name)))?.counterparty || ''),status:'proposed',evidence:{source:'user',quote:row}});
   }
   const offerActors=new Set([...counterparties,...list(memory.worldState?.commitments).filter(x=>x.status==='proposed').map(x=>x.counterparty),...generated.filter(x=>x.type==='commitment.update' && x.status==='proposed').map(x=>x.counterparty)].filter(Boolean));
-  for(const name of actorNames.filter(x=>offerActors.has(x)))for(const offer of [...counterpartyEnumeratedOffers({content:clean(context.assistantMessage?.content),counterparty:name,player,actors:actorNames}),...counterpartySelfStoreOffers({content:clean(context.assistantMessage?.content),counterparty:name,player,actors:actorNames}),...counterpartyCabinetOffers({content:clean(context.assistantMessage?.content),counterparty:name,player,actors:actorNames}),...counterpartyStorageOffers({content:clean(context.assistantMessage?.content),counterparty:name,player,actors:actorNames}),...counterpartyDisputeOffers({content:clean(context.assistantMessage?.content),counterparty:name,player,actors:actorNames}),...counterpartyDisclosureOffers({content:clean(context.assistantMessage?.content),counterparty:name,player,actors:actorNames})]) {
+  for(const name of actorNames.filter(x=>offerActors.has(x)))for(const offer of [...counterpartyEnumeratedOffers({content:clean(context.assistantMessage?.content),counterparty:name,player,actors:actorNames}),...counterpartySelfStoreOffers({content:clean(context.assistantMessage?.content),counterparty:name,player,actors:actorNames}),...counterpartySelfPlacementOffers({content:clean(context.assistantMessage?.content),counterparty:name,player,actors:actorNames}),...counterpartyCabinetOffers({content:clean(context.assistantMessage?.content),counterparty:name,player,actors:actorNames}),...counterpartyStorageOffers({content:clean(context.assistantMessage?.content),counterparty:name,player,actors:actorNames}),...counterpartyDisputeOffers({content:clean(context.assistantMessage?.content),counterparty:name,player,actors:actorNames}),...counterpartyDisclosureOffers({content:clean(context.assistantMessage?.content),counterparty:name,player,actors:actorNames})]) {
     if(offer.kind==='storage') {
       const time=offerDeadline(offer.terms);
       const baseline=[...list(memory.worldState?.commitments),...generated].filter(x=>x.status==='proposed' && (x.counterparty===name || !x.counterparty)).map(x=>x.terms||'');

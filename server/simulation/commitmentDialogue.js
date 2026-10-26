@@ -124,6 +124,32 @@ export function counterpartySelfStoreOffers(options={}) {
   return offers;
 }
 
+// Preserve an explicit self-service option independently of the specific
+// object or fixture. The action, limits and any nearby disclaimer remain exact
+// source evidence; they are not an executed deposit or player consent.
+export function counterpartySelfPlacementOffers(options={}) {
+  const source=String(options.content||''),quotes=attributedQuotes(options),offers=[];
+  for(let i=0;i<quotes.length;i++) {
+    const q=quotes[i], value=q.text;
+    if(value.length>600 || /如果|假如|要是|假设|也许|可能|打算|准备|[？?]/u.test(value))continue;
+    const action=value.match(/你(?:要|想|若)(挂|放|存|寄|摆|搁)(?:就|便|可以|可)(?:你)?自己(?:挂|系|放|摆|搁|存)/u);
+    if(!action || !/(?:我|本铺|本店)(?:不|不会|不能)(?:替你|代你)?(?:经手|碰|收|负责|代管|保管|赔)/u.test(value))continue;
+    const previous=quotes[i-1], gap=source.slice(previous?previous.index+previous.quote.length:Math.max(0,q.index-200),q.index);
+    const placeMatch=!/[「」“”『』]/u.test(gap)
+      ? gap.match(/([\u4e00-\u9fff]{1,3}(?:环|钩|架|柜|格|袋|台|箱|匣))(?:空出来|腾出来|空着|留给你)/u)
+        || gap.match(/(?:指着|指向|腾出|让出)([\u4e00-\u9fff]{1,3}(?:环|钩|架|柜|格|袋|台|箱|匣))/u)
+      : null;
+    if(!placeMatch && !/药囊|药袋|信封|信件|玉牌|丹药|木匣|布袋|包裹|东西/u.test(value))continue;
+    const details=[];const next=quotes[i+1];
+    if(next && next.index-(q.index+q.quote.length)<=240 && !/[「」“”『』]/u.test(source.slice(q.index+q.quote.length,next.index))
+      && /(?:出了什么事|出了事|丢失|丢了|损失|损坏)[^。！？；;]{0,24}(?:别来找我|我不负责|不负责|不赔)/u.test(next.text)
+      && !/如果|假如|也许|可能|[？?]/u.test(next.text))details.push(next.quote);
+    offers.push({title:action[1]==='挂'?'自行悬挂':'自行存放',kind:'self-placement',terms:value,quote:q.quote,
+      place:placeMatch?.[1]||'',placeEvidence:placeMatch?.[0]||'',details});
+  }
+  return offers;
+}
+
 // A directly spoken alternative storage duration is another distinct offer.
 // The caller compares its deadline with the pending proposal before recording.
 export function counterpartyStorageOffers(options={}) {
@@ -248,7 +274,7 @@ export function counterpartyResponse({content='',counterparty='',player='',actor
   const nodMatch=prose.match(nod);if(!events.length && nodMatch && !hasChangedTerms)events.push({decision:'accepted',quote:nodMatch[0],index:0});
   events.sort((a,b)=>a.index-b.index);
   const result=events.at(-1);
-  const alternative=counterpartySelfStoreOffers({content,counterparty,player,actors});
+  const alternative=[...counterpartySelfStoreOffers({content,counterparty,player,actors}),...counterpartySelfPlacementOffers({content,counterparty,player,actors})];
   if(result?.decision==='accepted' && alternative.length && /保管|代管/u.test(terms) && !/自己(?:放|存|取)|自行存取/u.test(terms))return null;
   return result && result.decision!=='unresolved'?{decision:result.decision,quote:result.quote}:null;
 }
