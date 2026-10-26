@@ -39,7 +39,31 @@ export function resolveItemReferences({items=[],quote='',content='',actors=[],pl
   const at=content.indexOf(quote);
   const prior=physicalContext(at<0?'':content.slice(0,at)).slice(-500);
   const knownContainers=[...new Set(items.flatMap(item=>item.container?[item.container]:[['青瓷匣','瓷匣','竹匣','铜匣','玉匣','木匣','铁匣'].find(c=>text(item.location).includes(c))]).filter(Boolean))];
-  const wholeContainer=source==='assistant' && knownContainers.find(c=>new RegExp(`(?:把|将)(?:那只|这只|整只|那|这)?${escape(c)}(?:放|移|搬|端|取)|^${escape(c)}被(?:放|移|搬)`, 'u').test(quote)) || (source==='assistant' && knownContainers.length===1 && /(?:把|将)(?:那只|这只|整只|整个|那|这)?匣子(?:放|移|搬|端|取)/u.test(quote)?knownContainers[0]:'');
+  let containerSourceConflict=false;
+  const wholeContainer=source==='assistant' && knownContainers.find(c=>{
+    if(new RegExp(`(?:把|将)(?:那只|这只|整只|那|这)?${escape(c)}(?:放|移|搬|端|取|挪|推)|^${escape(c)}被(?:放|移|搬|挪|推)`, 'u').test(quote))return true;
+    // The known box remains the object even with a location, material, or
+    // contents before its name: “将柜台上那只装着丹的木匣搬到柜台”。
+    // Do not treat “把丹从木匣取出” as movement of the whole box.
+    const long=new RegExp(`(?:把|将)([^，,；;。！？]{0,64}?)${escape(c)}(?:搬到|搬至|挪到|挪至|移到|移至|推到|推至|放到|放在|放回|端到|端至)`, 'u').exec(quote);
+    if(!long || /从|取出|拿出/u.test(long[1]))return false;
+    // A nested fixture is more specific than the surface it is underneath:
+    // “柜台下的抽屉” must not be collapsed to the counter top.
+    const place = value=>{
+      const s=text(value);
+      const nested=s.match(/抽屉|药柜|矮架|前堂|后堂|地上|地面|地板/u)?.[0];
+      if(nested)return nested.replace(/地上|地板/u,'地面');
+      if(/(?:柜台|柜面|台面|桌面)(?:的)?(?:下|下方|下面)/u.test(s))return '柜台下';
+      if(/(?:柜台|柜面|台面|桌面)(?:的)?(?:旁边|旁|附近)/u.test(s))return '柜台旁';
+      return s.match(/柜台|柜面|台面|桌面/u)?.[0]?.replace(/柜面|台面|桌面/u,'柜台') || '';
+    };
+    const sourcePlace=place(long[1]);
+    const knownPlaces=items.filter(item=>item.container===c || (!item.container && text(item.location).includes(c))).map(item=>place(item.location)).filter(Boolean);
+    const compatible=!sourcePlace || !knownPlaces.length || knownPlaces.includes(sourcePlace);
+    if(!compatible)containerSourceConflict=true;
+    return compatible;
+  }) || (source==='assistant' && knownContainers.length===1 && /(?:把|将)(?:那只|这只|整只|整个|那|这)?匣子(?:放|移|搬|端|取|挪|推)/u.test(quote)?knownContainers[0]:'');
+  if(containerSourceConflict && !wholeContainer)return {matches:[],ambiguous:true,basis:'container-source-conflict',wholeContainer:''};
   const named=items.filter(x=>quote.includes(x.name));
   let candidates=named.length?named:items.filter(x=>kinds.some(([suffix,re])=>x.name.endsWith(suffix)&&re.test(quote)));
   let basis=named.length?'name':candidates.length?'kind':'';
@@ -103,7 +127,25 @@ export function resolveItemReferences({items=[],quote='',content='',actors=[],pl
   const explicitMultiple=named.length>0 && new Set(named.map(x=>x.name)).size>1;
   const anyCarriedUnit=source==='user' && /(?:一|1)(?:枚|颗|封|张|把|件|块)/u.test(quote) && candidates.every(x=>x.holder===player && x.location==='随身');
   const interchangeable=candidates.length>1 && new Set(candidates.map(x=>JSON.stringify([x.name,x.owner,x.holder,x.location,anyCarriedUnit?'':x.container||'']))).size===1;
-  const containerAmbiguous=wholeContainer && new Set(candidates.filter(x=>!messageId || x.evidence?.messageId!==messageId || x.evidence?.quote!==quote).map(x=>JSON.stringify([x.holder,x.location]))).size>1;
+  const possibleContents=candidates.filter(x=>!messageId || x.evidence?.messageId!==messageId || x.evidence?.quote!==quote);
+  const containerAmbiguous=wholeContainer && (()=>{
+    if(new Set(possibleContents.map(x=>JSON.stringify([x.holder,x.location]))).size>1)return true;
+    if(possibleContents.length<2)return false;
+    // Same label, person and surface do not establish a shared container
+    // instance. Accept a current explicit enumeration or one common accepted
+    // source that actually places every item/quantity in this box.
+    const countsProved=source=>[...new Set(possibleContents.map(x=>x.name))].every(name=>{
+      const total=possibleContents.filter(x=>x.name===name).reduce((sum,x)=>sum+x.quantity,0);
+      return source.includes(name) && referenceQuantity(source,name,total,{resolved:true})===total;
+    });
+    const beforeMove=quote.split(/搬到|搬至|挪到|挪至|移到|移至|推到|推至|放到|放在|放回|端到|端至/u)[0];
+    const explicitContents=/(?:装着|装有|盛着|盛有|内有|放着)[^，,；;。！？]{0,64}(?:木匣|铁匣|青瓷匣|瓷匣|竹匣|铜匣|玉匣)/u.test(beforeMove) && countsProved(beforeMove);
+    const proof=possibleContents[0].evidence;
+    const sharedEvidence=proof && typeof proof==='object' && proof.messageId && proof.quote
+      && possibleContents.every(item=>item.evidence?.messageId===proof.messageId && item.evidence?.quote===proof.quote)
+      && proof.quote.includes(wholeContainer) && /放进|放入|收进|装进|置入|装着|盛着/u.test(proof.quote) && countsProved(proof.quote);
+    return !(explicitContents || sharedEvidence);
+  })();
   const ambiguous=!!containerAmbiguous || (candidates.length>1 && !explicitMultiple && !interchangeable && !wholeContainer);
   return {matches:ambiguous?[]:candidates.map(x=>x.id),ambiguous,basis,interchangeable,wholeContainer:wholeContainer||''};
 }

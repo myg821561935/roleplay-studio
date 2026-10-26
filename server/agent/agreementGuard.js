@@ -20,7 +20,12 @@ export function agreementScope(memory, userMessage) {
   const records = rows(memory?.worldState?.commitments).filter(x => ['committed', 'executed'].includes(x.status));
   const user = text(userMessage);
   const items=initialItemLedger(memory);
-  const itemRequest=items.length>0 && (mentionedItemNames({items,content:user}).length>0 || /那封|这封|那枚|这枚|手里的|手中的/u.test(user)) && /交给|递给|转交|放回|放到|拿在手|取出|拿出|取到|托在|托着|掌心|手心|放在(?:她的|他的|自己(?:的)?)?(?:手里|手中)|不要移动|不动|别动|留在原处/u.test(user);
+  const containers=['青瓷匣','瓷匣','竹匣','铜匣','玉匣','木匣','铁匣'];
+  const knownBox=containers.some(box=>user.includes(box) && items.some(item=>item.container===box || (!item.container && String(item.location||'').includes(box))));
+  const mentioned=mentionedItemNames({items,content:user}).length>0 || /那封|这封|那枚|这枚|手里的|手中的/u.test(user) || knownBox;
+  const movement=/交给|递给|转交|放回|放到|拿在手|取出|拿出|取到|托在|托着|掌心|手心|放在(?:她的|他的|自己(?:的)?)?(?:手里|手中)|不要移动|不动|别动|留在原处/u.test(user)
+    || positiveSurfaceRequests(user).some(row=>/搬到|搬至|挪到|挪至|推到|移到/u.test(row));
+  const itemRequest=items.length>0 && mentioned && movement;
   return { active: records.length > 0 || extraBoundary.test(user) || itemRequest, records, user };
 }
 export function renderAgreementGuard(memory, userMessage) {
@@ -40,6 +45,25 @@ function positivelyMentions(terms, marker) {
   const at = terms.indexOf(marker);
   return at >= 0 && !/不|无需|无须|免|禁止/u.test(terms.slice(Math.max(0, at - 10), at));
 }
+// A demand that the player must disclose information before leaving or taking
+// back an item is a gate, not an optional request or an NPC's own desire to know.
+// Keep this narrow: an ambiguous “我得先知道” does not prove coercion.
+function coercedReplyBeforeAction(sentence, player) {
+  const escaped=String(player||'').replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+  const who=escaped?`(?:你|${escaped})`:'你';
+  const goal='(?:出门|离开|出去|走出|出这道门|过这道门|(?:取回|拿回)(?:(?:那|这)(?:一)?(?:枚|封|颗))?(?:丹药|丹|信|物品|东西)?|取丹|走)';
+  const answer='(?:回答|告诉我|交代|说清|说出|说明|解释)';
+  if(/(?:不是|并非|并不是|没有说|没说)[^。！？]{0,20}(?:你|不(?:告诉我|回答|交代|说清))/u.test(sentence))return false;
+  if(/(?:回忆|转述|曾经|昨天|昨日)[^。！？]{0,30}(?:你|不(?:告诉我|回答|交代|说清))/u.test(sentence))return false;
+  const approach='(?:人|若|要是|如果|要|想|打算|准备|现在|今日|今天|一旦|将要|就|想要|要想|若要|从[^，,。！？]{1,10})';
+  const direct=new RegExp(`${who}(?:${approach}){0,4}${goal}(?:(?:的话|之前|以前|时|时候)|[，,、\\s]){0,8}(?:(?:你(?:就|便)?)|(?:就|便)?)?(?:必须|得|需要)(?:先)?[^。！？]{0,25}${answer}`,'u');
+  const negatedPrerequisite=`不(?:先)?${answer}`;
+  const blocked='(?:不能|不许|不得|不准|别想)';
+  const playerIsResponder=new RegExp(`${who}(?:若|如果|要是)?${negatedPrerequisite}[^。！？]{0,30}(?:就)?${blocked}[^。！？]{0,10}${goal}`,'u');
+  const playerIsBlocked=new RegExp(`${negatedPrerequisite}[^。！？]{0,30}(?:${who}(?:就)?${blocked}|(?:我)?不让${who}|不许${who})[^。！？]{0,10}${goal}`,'u');
+  const onlyAfter=new RegExp(`${who}(?:先|必须|得|要|只要)?${answer}[^。！？]{0,30}(?:我才|才)(?:让|放)${who}${goal}`,'u');
+  return direct.test(sentence) || playerIsResponder.test(sentence) || playerIsBlocked.test(sentence) || onlyAfter.test(sentence);
+}
 function projectLedgerReply(memory,user,narrative,trace=[]) {
   const projected=structuredClone(memory||{});
   const context={userMessage:{id:'guard-user',content:user},assistantMessage:{id:'guard-assistant',content:narrative}};
@@ -56,11 +80,12 @@ function positiveSurfaceRequests(user) {
   return user.split(/[。！？\n；;]/u).filter(sentence=>{
     if(!/(?:请|麻烦)/u.test(sentence))return false;
     return sentence.split(/[，,]/u).some(clause=>{
-      const move=clause.match(/(?:放回|放到|放在|搁在|摆在)(?:柜台|台面|桌面)/u);
+      const move=clause.match(/(?:放回|放到|放在|搁在|摆在|搬到|搬至|挪到|挪至|推到|移到)(?:柜台|台面|桌面)/u);
       return move && !/(?:不要|别|无需|不必|不|没|尚未|还没|无法|不能|禁止)[^，,；;。！？]{0,30}$/u.test(clause.slice(0,move.index));
     });
   });
 }
+const onSurface = value => /柜台|台面|桌面/u.test(value || '') && !/(?:柜台|台面|桌面)(?:的)?(?:上方|上空|旁边|附近|下|下面|下方|底下|底部)/u.test(value || '') && !/(?:柜台|台面|桌面)[^，,。；;]{0,12}(?:抽屉|暗屉|柜内)/u.test(value || '');
 
 function requestedLaterPlacement(request,item,items,action) {
   const handAt=request.search(/掌心|手心|手中|手里/u);
@@ -75,6 +100,32 @@ function requestedLaterPlacement(request,item,items,action) {
     if(/把|将/u.test(object) && !object.includes(item.name) && !/把(?:它|这(?:一)?(?:枚|封|颗)|那(?:一)?(?:枚|封|颗))/u.test(object))return false;
     return move[1].includes(action.location) || (action.container && move[1].includes(action.container));
   });
+}
+
+// When a box already sits on the requested surface, a completed re-positioning
+// can be a genuine no-op in the coarse location ledger. Require the actual
+// prose to name that same box and a completed placement, never just its prior
+// location or an unrelated box. All values remain current-turn evidence.
+function observedBoxPlacements(narrative, box, actorNames, player) {
+  const prose=continuityProse(narrative);
+  const literal=box.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+  const movement=new RegExp(`(?:把|将)[^，,。！？；;]{0,70}${literal}[^，,。！？；;]{0,35}(?:搬到|搬至|搬回|移到|移回|挪到|挪至|挪回|放在|放到|放回|放进|放入|收进|搁在|摆在|推到)(?:了)?([^，,。！？；;]{1,30})`, 'u');
+  const placements=[];
+  for(const raw of prose.split(/[。！？\n；;，,]/u)){
+    const quote=raw.replace(/^[*\s]+|[*\s]+$/gu,'').trim();
+    if(/如果|假如|要是|准备|打算|可能|也许|想要|将要|尚未|还没|并未|没有|没(?:有|把|放|搬|移|挪)|不要|不能|无法|拒绝|不曾|未曾|不(?:搬|放|移|挪)/u.test(quote))continue;
+    const match=quote.match(movement);
+    if(!match)continue;
+    // An observer or speaker is not the actor moving the box.
+    const prefix=quote.slice(0,match.index);
+    if(/看着|看见|目送|听见|转述|复述|让.{0,12}|请.{0,12}/u.test(prefix))continue;
+    const at=match[0].lastIndexOf(box)+box.length;
+    const tail=match[0].slice(at,match[0].length-match[1].length);
+    if(/木匣|铁匣|青瓷匣|瓷匣|竹匣|铜匣|玉匣/u.test(tail))continue;
+    const actor=resolveActingPerson({content:prose,quote,actors:actorNames});
+    if(actor && actor!==player)placements.push({actor,location:match[1],quote});
+  }
+  return placements;
 }
 export function inspectAgreementReply(content, memory, userMessage) {
   const scope = agreementScope(memory, userMessage);
@@ -141,11 +192,39 @@ export function inspectAgreementReply(content, memory, userMessage) {
       if(!`${item.location} ${item.container||''}`.includes(destination))issues.push({kind:'requested-container-mismatch',evidence:`本轮要求${item.name}放进${destination}，实际却是${item.location} ${item.container||''}。按请求执行，不沿用旧容器替换；无法完成应明确说明。`});
     }
     const box=request.match(/(?:整只|整个|把)(?:装着[^，]{1,16}的)?(木匣|铁匣|青瓷匣|瓷匣|竹匣|铜匣|玉匣)/u)?.[1];
-    if(box && /(?:搬到|放到|放在)(?:柜台|台面|桌面)/u.test(request)) {
+    if(box && positiveSurfaceRequests(request).length && /(?:搬到|搬至|挪到|挪至|推到|移到|放到|放在)(?:柜台|台面|桌面)/u.test(request)) {
       const targets=requestedItems.filter(x=>x.container===box || (!x.container&&x.location.includes(box)));
-      if(targets.length && !/无法|不能|拒绝|尚未|还没/u.test(narrative))for(const item of targets){
+      const declined=/(?:无法|不能|拒绝|尚未|还没)[^。！？\n]{0,20}(?:搬|挪|移|放|端)|(?:木匣|铁匣|瓷匣)[^。！？\n]{0,12}(?:无法|不能|拒绝|尚未|还没)[^。！？\n]{0,6}(?:搬|挪|移|放|端)/u.test(narrative);
+      const requestedActors=npcNames.filter(name=>request.includes(name));
+      if(requestedActors.length>1)continue;
+      const expectedActor=requestedActors.length===1?requestedActors[0]:'';
+      const placements=observedBoxPlacements(narrative,box,[playerName,...npcNames],playerName);
+      const lastPlacement=placements.at(-1);
+      const completed=lastPlacement && onSurface(lastPlacement.location) && (!expectedActor || lastPlacement.actor===expectedActor);
+      // A shared container label and a shared surface do not prove that two
+      // lots occupy the same physical box. Apply the same instance-binding
+      // test as the item ledger even when a coarse same-surface move is a no-op.
+      const binding=lastPlacement && resolveItemReferences({items:requestedItems,quote:lastPlacement.quote,content:continuityProse(narrative),actors:npcNames,player:playerName,actor:lastPlacement.actor,source:'assistant',messageId:'guard-assistant'});
+      if(!declined && targets.length && binding?.ambiguous) {
+        issues.push({kind:'container-move-unresolved',evidence:`无法确认哪些物品属于同一只${box}，不能把同名容器或同一位置当作共同入匣的证据。无法确定时请暂停移动并澄清，不要补造共同入匣历史。`});
+        continue;
+      }
+      // If a later explicit completed action puts the same box elsewhere, a
+      // stale positive projection of an earlier placement cannot prove the end.
+      const contradicted=lastPlacement && !onSurface(lastPlacement.location);
+      if(targets.length && !declined)for(const item of targets){
+        const itemName=item.name.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+        const stationary=new RegExp(`${itemName}(?:仍然|仍|保持|先|暂时)?(?:不动|别动|不要移动|不要动|留在原处)`, 'u').test(scope.user);
+        if(stationary && completed && binding?.matches.includes(item.id)) {
+          issues.push({kind:'stationary-item-moved',evidence:`玩家明确要求${item.name}不动，但本轮将装有它的${box}整体移动；即使粗略位置仍为柜台，也不能把实际搬动当作静止。`});
+          continue;
+        }
         const after=initialItemLedger(projected).find(x=>x.id===item.id);
-        if(!after || after.holder || !/柜台|台面|桌面/u.test(after.location) || after.container!==box)issues.push({kind:'container-move-unresolved',evidence:`整只${box}搬到柜台后，里面的${item.name}必须保持在匣内并同步位置。若已完成，请用明确人物与容器名称写出整体放置，不只写端起或它落下。`});
+        const atDestination=after && !after.holder && onSurface(after.location) && after.container===box;
+        const acceptedMove=trace.some(({action,items})=>action.itemId===item.id && action.evidence?.source==='assistant' && (!expectedActor || action.actor===expectedActor)
+          && action.evidence.quote.includes(box) && items.some(x=>x.id===item.id && !x.holder && onSurface(x.location) && x.container===box));
+        const priorAtDestination=!item.holder && onSurface(item.location) && item.container===box;
+        if(!atDestination || contradicted || (!acceptedMove && !(priorAtDestination && completed)))issues.push({kind:'container-move-unresolved',evidence:`整只${box}搬到柜台后，里面的${item.name}必须保持在匣内并同步位置。若已完成，请用明确人物与容器名称写出整体放置，不只写端起或它落下。`});
       }
     }
   }
@@ -156,6 +235,9 @@ export function inspectAgreementReply(content, memory, userMessage) {
     .some(after => after.id === item.id && !after.holder && /柜台|台面|桌面/u.test(after.location)));
   const delegatedPhysicalRequest = /实际收存|等.{0,12}收好|(?:请|麻烦)[^。！？]{0,40}(?:收存|收好|保管|放回|放到|放进|取出|交给|递给)/u.test(scope.user);
   for (const sentence of narrative.split(/[。！？\n]/u).map(x=>x.trim()).filter(Boolean)) {
+    if((extraBoundary.test(scope.user) || extraBoundary.test(terms)) && coercedReplyBeforeAction(sentence,playerName)) {
+      issues.push({kind:'unconfirmed-condition',evidence:sentence.slice(0,260),markers:['离开或取回前必须回答']});continue;
+    }
     if(/随时可取回|随时取回/u.test(terms) && /不能取[^。！？]{0,16}另说|不得取回|不许取回/u.test(sentence)) { issues.push({kind:'changed-return-right',evidence:sentence.slice(0,260)});continue; }
     const ordinaryPickup=/(?:我|她|他).{0,8}(?:拿|取).{0,8}(?:放|搁).{0,8}(?:台|桌).{0,12}你自己(?:收|取|拿)/u.test(sentence)
       || (surfaceRequestCompleted && /要(?:收|取|拿)[，,]你自己(?:收|取|拿)(?:[，,；;」]|$)/u.test(sentence));

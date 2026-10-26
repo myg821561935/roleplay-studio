@@ -17,7 +17,11 @@ export function takenIntoActorHand(quote, actor = '', actors = []) {
   if (!extraction) return false;
   const after = String(quote).slice(extraction.index + extraction[0].length);
   const owner = actor ? `(?:自己(?:的)?|本人(?:的)?|${escape(actor)}(?:的)?)?` : '(?:自己(?:的)?|本人(?:的)?)?';
-  const target = new RegExp(`(?:拿在|握在|托在|捧在|放在|托到|放到)(?:了|着)?${owner}(?:掌心|掌中|手心|手中|手里|手上)(?:里|中|上)?`, 'gu');
+  const target = new RegExp(`(?:`+
+    `(?:拿在|握在|托在|捧在|放在|托到|放到)(?:了|着)?${owner}(?:掌心|掌中|手心|手中|手里|手上)(?:里|中|上)?|`+
+    `(?:托在|捧在|握在)(?:了|着)?(?:两掌|双掌|两手|双手)(?:之间|中间)|`+
+    `(?:托住|捧住|握住)(?:了)?(?:它|这枚丹|那枚丹)?(?=$|[，,；;。！？])`+
+    `)`, 'gu');
   for (const match of after.matchAll(target)) {
     const prefix=after.slice(0,match.index).split(/[，,；;]/u).at(-1);
     if (tentativeAction(prefix) || /(?:要|拒绝)(?:再|先|直接|立即|轻轻|稳稳|地|去|把它|把丹|将它|将丹){0,5}\s*$/u.test(prefix)) continue;
@@ -72,7 +76,7 @@ export function itemMovementClauses(prose, content, actors = [], items = []) {
     // The first span retains the subject; a later 把/将 clause may refer to a
     // different object. Its prefix remains available to the discourse resolver.
     const segments = (subject ? sentence.split(subject) : [sentence])
-      .flatMap(row => row.split(/[，,；;](?=(?:这时|随后|然后|接着)?(?:她|他)?(?:才)?(?:把|将))/u))
+      .flatMap(row => row.split(/[，,；;](?=(?:这时|随后|然后|接着|又|再)?(?:她|他)?(?:才|又|再)?(?:把|将))/u))
       // A later plan or denial is not evidence for another physical movement.
       // Keep the affirmed preceding source span without inventing punctuation.
       .flatMap(row => row.split(/[，,；;](?=(?:但|却|随后|然后|她|他){0,2}(?:打算|准备|计划|想|希望|欲|试图|尝试|将要|未能|尚未|还没|并未|没有|不会|暂不))/u))

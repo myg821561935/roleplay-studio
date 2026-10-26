@@ -49,6 +49,7 @@ test('a sleeve movement is a state change even when the holder and owner are unc
 test('only known contents follow an entire closed box; quantities and ownership are preserved',()=>{
  const m=base();m.worldState.itemLedger[0].quantity=2;
  Object.assign(m.worldState.itemLedger[1],{location:'木匣',container:'木匣'});
+ for(const x of m.worldState.itemLedger.slice(0,2))x.evidence={source:'assistant',messageId:'shared-box',quote:'陈舟把两枚凝露丹和一封白信放进木匣'};
  const after=apply(m,'陈舟把木匣放在柜台。');
  for(const id of ['pill','white']){assert.equal(item(after,id).holder,'');assert.equal(item(after,id).container,'木匣');assert.equal(item(after,id).location,'柜台');assert.equal(item(after,id).owner,'沈砚');}
  assert.equal(item(after).quantity,2);assert.deepEqual(item(after,'blue'),item(m,'blue'));
@@ -57,7 +58,7 @@ test('a taken-out letter leaves the box while its other contents stay inside',()
  const m=base();Object.assign(m.worldState.itemLedger[1],{location:'木匣',container:'木匣'});
  const after=apply(m,'陈舟把白信从木匣取出，放在柜台。陈舟把木匣放进抽屉。');
  assert.equal(item(after,'white').holder,'');assert.equal(item(after,'white').container,'');assert.equal(item(after,'white').location,'柜台');
- assert.equal(item(after).holder,'陈舟');assert.equal(item(after).container,'木匣');assert.equal(item(after).location,'抽屉');
+ assert.equal(item(after).holder,'');assert.equal(item(after).custodian,'陈舟');assert.equal(item(after).container,'木匣');assert.equal(item(after).location,'抽屉');
 });
 test('count ellipsis answers only an unambiguous classifier and does not change state',()=>{
  const m=base();m.worldState.itemLedger[0].quantity=3;
@@ -130,6 +131,7 @@ test('eighteen saved turns preserve custody, extraction, container relocation an
 
 test('equal-name lots in one known box all move without merging provenance',()=>{
  const m=base();m.worldState.itemLedger.push({...m.worldState.itemLedger[0],id:'pill2',quantity:2});
+ for(const x of m.worldState.itemLedger.filter(x=>x.name==='凝露丹'))x.evidence={source:'assistant',messageId:'shared-box',quote:'陈舟把三枚凝露丹放进木匣'};
  const after=apply(m,'陈舟把木匣放在柜台。');
  for(const id of ['pill','pill2']){assert.equal(item(after,id).location,'柜台');assert.equal(item(after,id).holder,'');assert.equal(item(after,id).container,'木匣');}
  assert.equal(item(after,'pill2').quantity,2);

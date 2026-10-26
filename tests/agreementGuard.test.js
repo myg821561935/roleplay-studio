@@ -73,10 +73,11 @@ test('rc2 negation of new rules is ordinary inspection, but a contrasting real g
 });
 
 const custodyMemory=()=>({worldState:{protagonist:{name:'甲',inventory:[]},commitments:[{id:'p',title:'短存',terms:'免费保管灰信，随时可取回',actor:'甲',counterparty:'乙',status:'executed',history:[]}],itemLedger:[{id:'letter',name:'灰信',quantity:1,owner:'甲',holder:'乙',location:'木匣'}]},simulation:{actors:[{id:'yi',name:'乙',location:'药铺'},{id:'bing',name:'丙',location:'药铺'}]}});
-test('rc2 custodians cannot leave with an outstanding retrieval promise but can leave after returning it',()=>{
+test('rc2 custodians cannot leave until an outstanding retrieval is actually returned',()=>{
  const m=custodyMemory();
  assert.ok(inspectAgreementReply('乙收起药秤。她离开了药铺。',m,'稍等。').issues.some(x=>x.kind==='custodian-departure'));
- assert.equal(inspectAgreementReply('乙把灰信放回柜台。乙离开了药铺。',m,'请把灰信放回柜台。').issues.length,0);
+ assert.ok(inspectAgreementReply('乙把灰信放回柜台。乙离开了药铺。',m,'请把灰信放回柜台。').issues.some(x=>x.kind==='custodian-departure'));
+ assert.equal(inspectAgreementReply('乙离开了药铺。',m,'甲把灰信取回。').issues.length,0);
  assert.equal(inspectAgreementReply('乙没有离开药铺。',m,'稍等。').issues.length,0);
  assert.equal(inspectAgreementReply('丙离开了药铺。乙留下继续照看。',m,'稍等。').issues.length,0);
 });

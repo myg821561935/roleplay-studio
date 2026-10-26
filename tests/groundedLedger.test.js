@@ -134,7 +134,7 @@ test('NPC indirect prose tracks a unique pill moved with a ruler, but not a refu
  const context={userMessage:{id:'npc-u',content:'请实际收好养魂丹，灰信先别动。'},assistantMessage:{id:'npc-a',content:'苏月白收回手。\n\n「信我不接。」\n\n她从扁木匣里抽出旧竹尺，尺端压住黄麻纸，一推，纸带着丹滑了半寸，压到暗屉上沿；再一挑，连纸带丹落了进去。'}};
  const e=groundTurnLedgerEnvelope(m,null,context);assert.ok(e);
  const r=adjudicateActionEnvelope({memory:m,envelope:e,evidenceContext:context});
- const pill=r.memory.worldState.itemLedger.find(x=>x.quantity===1&&x.name==='养魂丹');assert.equal(pill.holder,'苏月白');assert.equal(pill.location,'暗屉');assert.equal(pill.owner,'闻雪照');
+ const pill=r.memory.worldState.itemLedger.find(x=>x.quantity===1&&x.name==='养魂丹');assert.equal(pill.holder,'');assert.equal(pill.custodian,'苏月白');assert.equal(pill.location,'暗屉');assert.equal(pill.owner,'闻雪照');
  assert.equal(r.memory.worldState.itemLedger.find(x=>x.name==='灰信').holder,'闻雪照');
  const ambiguous={...context,assistantMessage:{id:'other',content:'苏月白收回手。少年伸出手。她把丹放进木匣。'}};
  assert.equal(groundTurnLedgerEnvelope(m,null,ambiguous),null);
@@ -174,7 +174,7 @@ test('a unique item sealed in a named container follows its observed movement; v
  const context={userMessage:{id:'seal-u',content:'请苏月白实际收存养魂丹。'},assistantMessage:{id:'seal-a',content:'苏月白把油纸展开，抬头看闻雪照。闻雪照没讲。随后把木匣的盒盖扣上，纸垫、丹、隔火纸，一层压一层。木匣被放进抽屉第三格，她把锁挂上去，没有落锁。'}};
  const result=adjudicateActionEnvelope({memory:m,envelope:groundTurnLedgerEnvelope(m,null,context),evidenceContext:context});
  const pill=result.memory.worldState.itemLedger.find(x=>x.name==='养魂丹'&&x.quantity===1);
- assert.equal(pill.holder,'苏月白');assert.equal(pill.location,'抽屉第三格');assert.equal(pill.owner,'闻雪照');
+ assert.equal(pill.holder,'');assert.equal(pill.custodian,'苏月白');assert.equal(pill.location,'抽屉第三格');assert.equal(pill.owner,'闻雪照');
  assert.equal(apply(result.memory,[{type:'state.set',path:'resourceLedger',value:[]}]).result.rejected[0].code,'ACTION_PATH_FORBIDDEN');
  const pending=apply(result.memory,[proposal],'',proposal.evidence.quote).memory;
  assert.equal(apply(pending,[{type:'state.set',path:'obligations',value:[]}]).result.rejected[0].code,'ACTION_PATH_FORBIDDEN');

@@ -1,0 +1,114 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {ensureSimulationMemory} from '../server/simulation/npcSimulation.js';
+import {groundTurnLedgerEnvelope,applyGroundedLedgerAction,initialItemLedger} from '../server/simulation/groundedLedger.js';
+import {adjudicateActionEnvelope} from '../server/simulation/worldStateArbiter.js';
+import {resolveItemReferences} from '../server/simulation/itemReferences.js';
+const base=()=>ensureSimulationMemory({worldState:{protagonist:{name:'闻雪照',inventory:[]},location:'药铺',itemLedger:[{id:'pill',name:'养魂丹',unit:'枚',quantity:1,owner:'闻雪照',holder:'',location:'柜台',container:'',custodian:''}]},simulation:{actors:[{id:'su',name:'苏月白',location:'药铺',status:'在场'}]}});
+function apply(memory,content,user='请苏月白保管养魂丹。',id='a'){
+ const context={userMessage:{id:`u-${id}`,content:user},assistantMessage:{id,content}};
+ const envelope=groundTurnLedgerEnvelope(memory,null,context);
+ return envelope?adjudicateActionEnvelope({memory,envelope,evidenceContext:context}).memory:memory;
+}
+const item=(m,id='pill')=>initialItemLedger(m).find(x=>x.id===id);
+const storage='苏月白将这一枚养魂丹放进柜台上那只黄铜包角的樟木木匣里，让它落在樟木屑正中。';
+const move='苏月白将柜台上那只黄铜包角、内盛一枚养魂丹的樟木木匣搬到柜台靠外的一侧，牌面朝下压着匣盖，一路未启。';
+test('nested placement on a counter records surface, box, owner and responsible custodian',()=>{
+ const after=apply(base(),storage);
+ assert.deepEqual([item(after).holder,item(after).location,item(after).container,item(after).custodian,item(after).owner],['','柜台','木匣','苏月白','闻雪照']);
+});
+test('a fully described box can be moved to a surface while contents remain inside',()=>{
+ let m=apply(base(),storage);
+ m=apply(m,move,'请苏月白把整只木匣搬到柜台，不要取出丹。','b');
+ assert.deepEqual([item(m).holder,item(m).location,item(m).container,item(m).custodian,item(m).owner],['','柜台靠外的一侧','木匣','苏月白','闻雪照']);
+});
+test('an already saved long location is compatible with a later explicit whole-box move',()=>{
+ const m=base();Object.assign(m.worldState.itemLedger[0],{holder:'苏月白',location:'柜台上那只黄铜包角的樟木木匣',container:'',custodian:'苏月白'});
+ const after=apply(m,move);assert.equal(item(after).holder,'');assert.equal(item(after).container,'木匣');assert.match(item(after).location,/柜台/);
+});
+for(const action of ['搬到','搬至','挪到','推到','端到'])test(`explicit box movement ${action} preserves its contents`,()=>{
+ const m=apply(base(),storage),after=apply(m,`苏月白将柜台上那只装着养魂丹的木匣${action}柜台靠外一侧。`,'继续。','b');
+ assert.equal(item(after).holder,'');assert.equal(item(after).container,'木匣');assert.match(item(after).location,/柜台/);
+});
+for(const content of [
+ '苏月白没有将柜台上那只装着养魂丹的木匣搬到柜台靠外一侧。',
+ '苏月白不把柜台上那只装着养魂丹的木匣搬到柜台靠外一侧。',
+ '苏月白准备将柜台上那只装着养魂丹的木匣搬到柜台靠外一侧。',
+ '苏月白不是要把柜台上那只装着养魂丹的木匣搬到柜台靠外一侧。'
+])test(`a denied or planned movement does not move the box: ${content}`,()=>{
+ const before=apply(base(),storage),after=apply(before,content);assert.deepEqual(initialItemLedger(after),initialItemLedger(before));
+ const action={type:'item.move',itemId:'pill',quantity:1,actor:'苏月白',holder:'',location:'柜台靠外一侧',container:'木匣',evidence:{source:'assistant',quote:content.slice(0,-1)}};
+ assert.throws(()=>applyGroundedLedgerAction(before,action,{userMessage:{id:'u-forged',content:'继续。'},assistantMessage:{id:'a-forged',content}}));
+});
+test('a source location and item can distinguish two wooden boxes in different places',()=>{
+ const m=apply(base(),storage);
+ m.worldState.itemLedger.push({id:'letter',name:'青信',quantity:1,owner:'闻雪照',holder:'',location:'后堂',container:'木匣'});
+ const after=apply(m,'苏月白将柜台上那只装着养魂丹的木匣搬到柜台靠外一侧。','继续。','b');
+ assert.equal(item(after).location,'柜台靠外一侧');assert.deepEqual(item(after,'letter'),item(m,'letter'));
+ const ambiguous=apply(m,'苏月白把木匣搬到柜台靠外一侧。','继续。','c');
+ assert.deepEqual(initialItemLedger(ambiguous),initialItemLedger(m));
+});
+test('same-name boxes at the same location do not imply their contents are in one instance',()=>{
+ const m=apply(base(),storage);
+ m.worldState.itemLedger.push({id:'letter',name:'青信',quantity:1,owner:'闻雪照',holder:'',location:'柜台',container:'木匣',custodian:'苏月白'});
+ const content='苏月白把装着养魂丹的木匣搬到柜台靠外一侧。',after=apply(m,content,'继续。','b');
+ assert.deepEqual(initialItemLedger(after),initialItemLedger(m));
+});
+test('two lots of the same item in same-label boxes remain ambiguous without joint evidence',()=>{
+ const m=apply(base(),storage);
+ m.worldState.itemLedger.push({id:'pill-2',name:'养魂丹',quantity:1,owner:'闻雪照',holder:'',location:'柜台',container:'木匣',custodian:'苏月白'});
+ const content='苏月白把装着一枚养魂丹的木匣搬到柜台靠外一侧。',after=apply(m,content,'继续。','b');
+ assert.deepEqual(initialItemLedger(after),initialItemLedger(m));
+});
+test('an explicit joint listing in the moved box grounds both distinct contents',()=>{
+ const m=apply(base(),storage);
+ m.worldState.itemLedger.push({id:'letter',name:'青信',unit:'封',quantity:1,owner:'闻雪照',holder:'',location:'柜台',container:'木匣',custodian:'苏月白'});
+ const content='苏月白把装着一枚养魂丹和一封青信的木匣搬到柜台靠外一侧。',after=apply(m,content,'继续。','b');
+ assert.equal(item(after).location,'柜台靠外一侧');assert.equal(item(after,'letter').location,'柜台靠外一侧');
+ assert.equal(item(after).container,'木匣');assert.equal(item(after,'letter').container,'木匣');
+});
+for(const place of ['柜台上方','柜台上空','柜台旁边'])test(`a box still held at ${place} is not placed on the counter`,()=>{
+ const m=base();Object.assign(m.worldState.itemLedger[0],{holder:'苏月白',location:'木匣',container:'木匣',custodian:'苏月白'});
+ const before=initialItemLedger(m),after=apply(m,`苏月白把装着养魂丹的木匣搬到${place}，仍托在空中。`);
+ assert.deepEqual(initialItemLedger(after),before);
+});
+test('a later completed landing after lifting a box above the counter is recorded',()=>{
+ const m=base();Object.assign(m.worldState.itemLedger[0],{holder:'苏月白',location:'木匣',container:'木匣',custodian:'苏月白'});
+ const after=apply(m,'苏月白把装着养魂丹的木匣搬到柜台上方，随后放在柜台。');
+ assert.equal(item(after).holder,'');assert.equal(item(after).container,'木匣');assert.equal(item(after).location,'柜台');
+});
+test('consecutive whole-box moves retain the last actual drawer destination',()=>{
+ const m=apply(base(),storage),content='苏月白把木匣搬到柜台，又把木匣放回柜台下的抽屉。';
+ const after=apply(m,content,'继续。','b');
+ assert.match(item(after).location,/抽屉/);assert.doesNotMatch(item(after).location,/^柜台$/u);assert.equal(item(after).container,'木匣');assert.equal(item(after).owner,'闻雪照');
+});
+test('a different source location cannot borrow the known box identity',()=>{
+ const m=apply(base(),storage),content='苏月白将后堂那只装着养魂丹的木匣搬到柜台靠外一侧。';
+ const refs=resolveItemReferences({items:initialItemLedger(m),quote:content,content,actors:['苏月白'],player:'闻雪照',actor:'苏月白',source:'assistant'});
+ assert.equal(refs.ambiguous,true);assert.equal(refs.basis,'container-source-conflict');
+ assert.deepEqual(initialItemLedger(apply(m,content)),initialItemLedger(m));
+});
+test('placing an item in a box inside a drawer is not flattened to the counter surface',()=>{
+ const after=apply(base(),'苏月白将养魂丹放进柜台抽屉里那只木匣。');
+ assert.equal(item(after).location,'抽屉');assert.equal(item(after).container,'木匣');assert.equal(item(after).holder,'');assert.equal(item(after).custodian,'苏月白');
+});
+test('a second wooden box in a drawer under the counter is distinguished from one on top',()=>{
+ const m=apply(base(),storage);
+ m.worldState.itemLedger.push({id:'letter',name:'青信',quantity:1,owner:'闻雪照',holder:'',location:'柜台下的抽屉',container:'木匣',custodian:'苏月白'});
+ const content='苏月白将柜台下的抽屉里那只装着青信的木匣搬到地上。',after=apply(m,content,'继续。','b');
+ assert.deepEqual(item(after),item(m));assert.deepEqual([item(after,'letter').holder,item(after,'letter').location,item(after,'letter').container],['','地上','木匣']);
+});
+test('a box on the floor under the counter does not become a box on top',()=>{
+ const m=apply(base(),storage),after=apply(m,'苏月白将柜台上那只装着养魂丹的木匣放在柜台下面的地上。','继续。','b');
+ assert.deepEqual([item(after).holder,item(after).location,item(after).container,item(after).custodian],['','地上','木匣','苏月白']);
+});
+for(const location of ['柜台下面','地上','柜台下的抽屉'])test(`an item recorded at ${location} cannot be bound to the box on top`,()=>{
+ const m=base();Object.assign(m.worldState.itemLedger[0],{location,container:'木匣',holder:'',custodian:'苏月白'});
+ const after=apply(m,'苏月白将柜台上那只装着养魂丹的木匣搬到柜台靠外一侧。','继续。','b');
+ assert.deepEqual(initialItemLedger(after),initialItemLedger(m));
+});
+test('taking an item out of a box and moving the item is not a whole-box move',()=>{
+ const m=apply(base(),storage),content='苏月白把养魂丹从木匣取出，推到柜台正中。';
+ const result=apply(m,content,'继续。','b');
+ assert.equal(item(result).holder,'');assert.equal(item(result).location,'柜台正中');assert.equal(item(result).container||'','');
+});

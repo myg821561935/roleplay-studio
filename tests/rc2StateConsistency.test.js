@@ -31,13 +31,14 @@ test('rc2 explicit subject cannot be replaced by an ambiguous model-generated ac
  const r=adjudicateActionEnvelope({memory:m,evidenceContext:context,envelope:{spec:'lra.action/v1',actions:[{id:'a',type:'item.move',actor:'苏月白',itemId:'letter',holder:'陈舟',quantity:1,location:'随身',evidence:{source:'assistant',quote:'她把灰信交给陈舟'}}]}});
  assert.equal(r.result.accepted.length,0);assert.ok(r.result.rejected.length);
 });
-test('rc2 a schedule and explicit move cannot break retrieval custody, and return releases the constraint',()=>{
+test('rc2 retrieval custody persists on the counter until the player actually takes it back',()=>{
  let m=base();m.worldState.commitments=[{id:'p',title:'短存',terms:'免费保管灰信，随时可取回',actor:'闻雪照',counterparty:'苏月白',status:'executed',history:[]}];
  m.simulation.clock={day:1,minuteOfDay:480};m.simulation.actors[0].schedule=[{id:'leave',at:'08:01',days:[],location:'北街',activity:'送药',visibility:'public'}];
  const apply=actions=>adjudicateActionEnvelope({memory:m,envelope:{spec:'lra.action/v1',actions}});
  assert.ok(apply([{id:'move',type:'actor.move',actorId:'npc0',location:'北街'}]).result.rejected.some(x=>x.code==='COMMITMENT_CUSTODIAN_REQUIRED'));
  const advanced=apply([{id:'clock',type:'clock.advance',minutes:2}]);assert.equal(advanced.memory.simulation.actors[0].location,'药铺');assert.ok(advanced.memory.simulation.backstageEvents.some(x=>x.reason==='commitment-custody'));
- m=turn(m,'请把灰信放回柜台。','苏月白把灰信放回柜台。');assert.equal(apply([{id:'move2',type:'actor.move',actorId:'npc0',location:'北街'}]).memory.simulation.actors[0].location,'北街');
+ m=turn(m,'请把灰信放回柜台。','苏月白把灰信放回柜台。');assert.equal(apply([{id:'move2',type:'actor.move',actorId:'npc0',location:'北街'}]).result.rejected[0].code,'COMMITMENT_CUSTODIAN_REQUIRED');
+ m=turn(m,'闻雪照把灰信取回。','苏月白点头。');assert.equal(apply([{id:'move3',type:'actor.move',actorId:'npc0',location:'北街'}]).memory.simulation.actors[0].location,'北街');
 });
 test('rc2 custody delegation requires explicit player authorization, not an NPC workaround',()=>{
  let m=base();m.worldState.commitments=[{id:'p',title:'短存',terms:'免费保管灰信，随时可取回',actor:'闻雪照',counterparty:'苏月白',status:'executed',history:[]}];
@@ -144,7 +145,8 @@ test('rc2 putting the whole custody box on a surface keeps responsibility and us
  const item=m.worldState.itemLedger[0];assert.equal(item.location,'柜台');assert.equal(item.holder,'');assert.equal(item.container,'木匣');assert.equal(item.custodian,'苏月白');assert.equal(activeCustodyCommitments(m).length,1);
  assert.deepEqual(resolveItemReferences({items:m.worldState.itemLedger,quote:'她保管的那封',content:'她保管的那封',actors:names,player:'闻雪照',actor:'苏月白',source:'assistant'}).matches,['letter']);
  const blocked=adjudicateActionEnvelope({memory:m,envelope:{spec:'lra.action/v1',actions:[{id:'exit',type:'actor.move',actorId:'npc0',location:'北街'}]}});assert.equal(blocked.result.rejected[0].code,'COMMITMENT_CUSTODIAN_REQUIRED');
- m=turn(m,'请苏月白把灰信取出放回柜台。','苏月白把灰信从木匣取出，放回柜台。');assert.equal(m.worldState.itemLedger[0].custodian,'');assert.equal(m.worldState.itemLedger[0].container,'');assert.equal(activeCustodyCommitments(m).length,0);
+ m=turn(m,'请苏月白把灰信取出放回柜台。','苏月白把灰信从木匣取出，放回柜台。');assert.equal(m.worldState.itemLedger[0].custodian,'苏月白');assert.equal(m.worldState.itemLedger[0].container,'');assert.equal(activeCustodyCommitments(m).length,1);
+ m=turn(m,'闻雪照把灰信取回。','苏月白点头。');assert.equal(activeCustodyCommitments(m).length,0);
 });
 
 
