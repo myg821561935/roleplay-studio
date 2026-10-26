@@ -110,6 +110,30 @@ test('consecutive whole-box moves retain the last actual drawer destination',()=
  const after=apply(m,content,'继续。','b');
  assert.match(item(after).location,/抽屉/);assert.doesNotMatch(item(after).location,/^柜台$/u);assert.equal(item(after).container,'木匣');assert.equal(item(after).owner,'闻雪照');
 });
+test('putting a whole box into a numbered counter compartment releases the hand but preserves custody',()=>{
+ const m=base();Object.assign(m.worldState.itemLedger[0],{holder:'苏月白',location:'木匣',container:'木匣',custodian:'苏月白'});
+ const content='苏月白把木匣端起来，弯腰放进柜台底下的第三格，抽屉推进去，只留一条指宽的缝。';
+ const after=apply(m,content,'请继续保管。','numbered-slot');
+ assert.deepEqual([item(after).holder,item(after).location,item(after).container,item(after).custodian,item(after).owner],['','柜台底下的第三格','木匣','苏月白','闻雪照']);
+});
+test('numbered compartments require actual placement and do not erase explicit continued holding',()=>{
+ for(const place of ['柜台底下的第三格','药柜里第二格','木柜下的第2格']){
+  const m=base();Object.assign(m.worldState.itemLedger[0],{holder:'苏月白',location:'木匣',container:'木匣',custodian:'苏月白'});
+  const placed=apply(m,`苏月白把木匣放进${place}。`,'继续。','placed');
+  assert.equal(item(placed).holder,'',place);assert.equal(item(placed).location,place);assert.equal(item(placed).custodian,'苏月白');
+  const held=apply(m,`苏月白把木匣放进${place}，手仍托着匣底，没有松手。`,'继续。','held');
+  assert.equal(item(held).holder,'苏月白',place);
+  const released=apply(m,`苏月白把木匣放进${place}，手仍托着匣底，随后松开手。`,'继续。','released');
+  assert.equal(item(released).holder,'',place);
+  const denied=apply(m,`苏月白没有把木匣放进${place}。`,'继续。','denied');
+  assert.deepEqual(initialItemLedger(denied),initialItemLedger(m),place);
+ }
+});
+test('a position beside a numbered compartment is not an insertion into it',()=>{
+ const m=base();Object.assign(m.worldState.itemLedger[0],{holder:'苏月白',location:'木匣',container:'木匣',custodian:'苏月白'});
+ const after=apply(m,'苏月白托着木匣走到柜台第三格旁边，仍未松手。','继续。','slot-nearby');
+ assert.equal(item(after).holder,'苏月白');assert.notEqual(item(after).location,'柜台第三格');
+});
 test('the just-filled box pushed into an empty drawer keeps its contents and custodian',()=>{
  const content='苏月白把一枚养魂丹放进那只旧黄杨木匣，垫在艾绒上，再合上匣盖，榫头对得很正，然后把这匣推进柜台左侧的空屉里。';
  const after=apply(base(),content,'请苏月白把养魂丹收进木匣。');

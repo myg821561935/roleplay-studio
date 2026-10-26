@@ -17,9 +17,17 @@ const unexecutedMotion = (value,index) => {
 };
 // A fixed cabinet or drawer contains the item but does not physically hold it as a hand
 // or a worn bag does. Require an actual put-in/landing, not its vicinity.
-const fixedStoragePlacement = (quote,location) => /抽屉|暗屉|药屉|木屉|空屉|(?:柜|架)(?:子)?(?:中格|上格|下格|内格|底格|里|中|内|的?格子|的?格)/u.test(location)
-  && !/(?:上方|上空|旁边|附近|口|外|边沿)/u.test(location)
-  && /放进|放入|收进|置入|落进|落了进去|放回|推进|推入/u.test(quote);
+const fixedStoragePlacement = (quote,location) => {
+  const fixed=/抽屉|暗屉|药屉|木屉|空屉|(?:柜|架)(?:子)?(?:中格|上格|下格|内格|底格|里|中|内|的?格子|的?格)|(?:柜台|柜|架|货架|药架)[^，,；;。！？]{0,12}(?:第[一二两三四五六七八九十\d]+|上|下|内|中)(?:个)?格/u.test(location);
+  if(!fixed || /(?:上方|上空|旁边|附近|口|外|边沿)/u.test(location)
+    || !/放进|放入|收进|置入|落进|落了进去|放回|推进|推入/u.test(quote))return false;
+  // Entering a compartment and releasing it are distinct when the text
+  // explicitly says the actor keeps holding the object.
+  const after=quote.slice(Math.max(0,quote.search(/放进|放入|收进|置入|落进|落了进去|放回|推进|推入/u)));
+  const held=[...after.matchAll(/(?:仍|还|一直|始终)(?:然|旧)?(?:用手|双手|手)?(?:托着|拿着|握着|抓着|扶着|提着)|手(?:仍|还|一直)(?:托着|拿着|握着|抓着|扶着)|(?:没有|并未|尚未|不曾|未曾|没)(?:松手|松开|放手)/gu)].at(-1);
+  const released=[...after.matchAll(/(?:才|再|随后|然后)?(?:松开|松手|放手|收回手|抽回手)/gu)].filter(m=>!/(?:没有|并未|尚未|不曾|未曾|没)$/u.test(after.slice(Math.max(0,m.index-4),m.index))).at(-1);
+  return !held || !!released && released.index>held.index;
+};
 const fail = (code, detail = '') => { throw Object.assign(new Error(code), { code, detail }); };
 const playerName = memory => clean(memory?.worldState?.protagonist?.name) || '主角';
 function actorName(memory, value) {
@@ -548,7 +556,11 @@ export function groundTurnLedgerEnvelope(memory, envelope, context = {}) {
     // Keep an exact source span, retaining the clause's negations/conditions.
     if (direct && /柜台|台面|桌面/u.test(location)) {
       const boundary = quote.search(/[，,；;]/u);
-      if (boundary > direct.index + direct[0].length - 1) quote = quote.slice(0, boundary).replace(/\*+$/u, '').trim();
+      // A following explicit handhold changes whether a placement releases
+      // the object; do not truncate that evidence as a spatial aside.
+      const after=boundary>=0?quote.slice(boundary+1):'';
+      const continuingHold=/^(?:手|她|他|自己(?:的)?手)?(?:仍|还|一直|始终)(?:然|旧)?(?:托着|拿着|握着|抓着|扶着|提着)|^(?:没有|并未|尚未|没)(?:松手|松开|放手)/u.test(after.trim());
+      if (boundary > direct.index + direct[0].length - 1 && !continuingHold) quote = quote.slice(0, boundary).replace(/\*+$/u, '').trim();
     }
     const destinationContainer=direct && /^(?:放进|放入|塞进|收进)/u.test(direct[0])
       ? direct[1].match(/青瓷匣|瓷匣|竹匣|铜匣|玉匣|木匣|铁匣/u)?.[0] || woodenContainerIn(direct[1]) || '' : '';
