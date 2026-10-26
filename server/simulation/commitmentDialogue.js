@@ -102,6 +102,28 @@ export function counterpartyCabinetOffers(options={}) {
   return result;
 }
 
+// An explicitly self-operated deposit with the custodian not handling the
+// item may differ from delegated custody. Keep the spoken terms and a nearby
+// explicit retrieval/deadline quote; never invent a transfer or agreement.
+export function counterpartySelfStoreOffers(options={}) {
+  const source=String(options.content||''),quotes=attributedQuotes(options),offers=[];
+  for(let i=0;i<quotes.length;i++) {
+    const q=quotes[i], text=q.text;
+    if(text.length>600 || /如果|假如|要是|假设|也许|可能|打算|准备/u.test(text))continue;
+    if(!/(?:丹|药)(?:你)?自己(?:来)?放|你自己(?:把|将)?[^。！？；;，,]{0,12}(?:丹|药)[^。！？；;，,]{0,8}放/u.test(text))continue;
+    if(!/(?:我|本铺|本店)(?:不|不会|不能)(?:经手|收下|收丹|接手|代管|保管)/u.test(text))continue;
+    if(/(?:不必|不用|无需|不要|不需要)[^。！？；;，,]{0,8}自己(?:来)?放/u.test(text))continue;
+    const details=[];let time='';const next=quotes[i+1];
+    if(next && next.index-(q.index+q.quote.length)<=240 && !/[「」“”『』]/u.test(source.slice(q.index+q.quote.length,next.index))
+      && /(?:你要取|你想取|自己(?:来)?(?:取|拿)|自行(?:取|拿))/u.test(next.text)
+      && !/(?:如果|假如|要是|也许|可能|打算|准备)/u.test(next.text)) {
+      details.push(next.quote);time=next.text.match(/(?:子|丑|寅|卯|辰|巳|午|未|申|酉|戌|亥)时(?:之前|以前|前|初|末)?|午前|午后|明日|明天/u)?.[0]||'';
+    }
+    offers.push({title:'自行存取',kind:'self-storage',terms:text,quote:q.quote,details,time});
+  }
+  return offers;
+}
+
 // A directly spoken alternative storage duration is another distinct offer.
 // The caller compares its deadline with the pending proposal before recording.
 export function counterpartyStorageOffers(options={}) {
@@ -196,7 +218,8 @@ export function counterpartyResponse({content='',counterparty='',player='',actor
     if(receiptOffer && !changedTerms)events.push({decision:'accepted',quote:q.quote.length<=1000?q.quote:q.text.trim(),index:q.index});
     for(const sentence of q.text.split(/[。！？\n；;]/u)) {
       if(/转述|复述|你说过|你刚才说|(?:他|她|别人|旁人)(?:说|问|答应)|回忆|曾经|昨天|昨日/u.test(sentence))continue;
-      const decline=/(?:我|这(?:短存|寄存|暂存|桩事)|这事|这方案|这个提议)[^，,；;。！？]{0,12}(?:不应|不答应|不同意|不接受|不接|不收(?!钱|费用|手续费|保管费|灵石|押金|条子)|不做保|不做|不成)|(?:不应|不答应|不同意|不接受|不接)(?:这桩|这事|这提议|这个方案|短存|寄存)|原(?:话|条件|方案|提议)[^，,；;。！？]{0,8}(?:接不住|接不了|不能接)/u.test(sentence);
+      const refusals=[...sentence.matchAll(/(?:我|这(?:短存|寄存|暂存|桩事)|这事|这方案|这个提议)[^，,；;。！？]{0,12}(?:不应|不答应|不同意|不接受|不接|不收(?!钱|费用|手续费|保管费|灵石|押金|条子)|不做保|不做|不成)|(?:不应|不答应|不同意|不接受|不接)(?:这桩|这事|这提议|这个方案|短存|寄存)|原(?:话|条件|方案|提议)[^，,；;。！？]{0,8}(?:接不住|接不了|不能接)/gu)];
+      const decline=refusals.some(refusal=>!/[一二两三四五六七八九十\d]+(?:条|类|种|样)(?:[^，,；;。！？]{0,6})不收/u.test(refusal[0]));
       const question=q.text.slice(q.text.indexOf(sentence)+sentence.length).trimStart().startsWith('？') || q.text.slice(q.text.indexOf(sentence)+sentence.length).trimStart().startsWith('?');
       const uncertain=/(?:如果|假如|要是|也许|可能|是否|会不会)/u.test(sentence) || /(?:不是|并非|没有|并不是|不算)[^，,；;。！？]{0,8}(?:接不住|接不了|不能接)/u.test(sentence);
       if(decline && !question && !uncertain){events.push({decision:'declined',quote:q.quote.length<=1000?q.quote:sentence.trim(),index:q.index});continue;}
@@ -205,6 +228,7 @@ export function counterpartyResponse({content='',counterparty='',player='',actor
       const briefWithRestatement=allowShort && /^(?:可以|好|行)[。！!]\s*/u.test(q.text.trim()) && !!restatement;
       const explicitAccept=/(?:我(?:应了|应下(?:了)?|应承(?:了)?|答应|同意|接受)|(?:条件|方案|约定)(?:我)?(?:应了|应下(?:了)?|应承(?:了)?|答应|同意|接受)|(?:好|可以|行)[，,]?(?:就)?(?:按|依)(?:你|原|方才|先前|刚才|说定)|(?:我|我们|本铺|本店|药铺)(?:免费|替你|代你|替|代|为你|会|将|可以|就|便){0,4}(?:代管|保管|寄存|收存)(?:到|至|一枚|这枚|那枚|丹|，|,|。|$))/u.exec(sentence);
       const accept=!!explicitAccept
+        || (allowShort && /^(?:那)?我(?:就)?(?:照|按|依)(?:你说的|你方才说的|你刚才说的)(?:办|做|来)/u.test(sentence.trim()))
         || (/^\s*(?:就)?依你\s*$/u.test(sentence) && !/(?:^|[。！？；;])\s*(?:就)?依你\s*[？?]/u.test(q.text))
         || (allowShort && /^\s*(?:可以|好|行)\s*$/u.test(sentence) && (/^(?:可以|好|行)[。！!]?$/u.test(q.text.trim()) || briefWithRestatement));
       const acceptAt=explicitAccept?.index??sentence.search(/依你|可以|好|行/u);
@@ -218,5 +242,8 @@ export function counterpartyResponse({content='',counterparty='',player='',actor
   const prose=continuityProse(source);const nod=new RegExp(`${escape(counterparty)}(?:听[^。！？\\n]{0,18})?(?:轻轻|微微)?点(?:了点)?头`,'u');
   const nodMatch=prose.match(nod);if(!events.length && nodMatch && !hasChangedTerms)events.push({decision:'accepted',quote:nodMatch[0],index:0});
   events.sort((a,b)=>a.index-b.index);
-  const result=events.at(-1);return result?{decision:result.decision,quote:result.quote}:null;
+  const result=events.at(-1);
+  const alternative=counterpartySelfStoreOffers({content,counterparty,player,actors});
+  if(result?.decision==='accepted' && alternative.length && /保管|代管/u.test(terms) && !/自己(?:放|存|取)|自行存取/u.test(terms))return null;
+  return result?{decision:result.decision,quote:result.quote}:null;
 }

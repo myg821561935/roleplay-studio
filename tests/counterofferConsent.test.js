@@ -3,11 +3,33 @@ import assert from 'node:assert/strict';
 import {ensureSimulationMemory} from '../server/simulation/npcSimulation.js';
 import {groundTurnLedgerEnvelope} from '../server/simulation/groundedLedger.js';
 import {adjudicateActionEnvelope} from '../server/simulation/worldStateArbiter.js';
-import {counterpartyCabinetOffers,counterpartyDisputeOffers,counterpartyDisclosureOffers,counterpartyEnumeratedOffers} from '../server/simulation/commitmentDialogue.js';
+import {counterpartyCabinetOffers,counterpartyDisputeOffers,counterpartyDisclosureOffers,counterpartyEnumeratedOffers,counterpartySelfStoreOffers,counterpartyResponse} from '../server/simulation/commitmentDialogue.js';
 
 const base=()=>ensureSimulationMemory({worldState:{location:'药铺',protagonist:{name:'闻雪照',inventory:['养魂丹']}},simulation:{actors:[{id:'su',name:'苏月白',location:'药铺',status:'在场'},{id:'lin',name:'林青',location:'药铺',status:'在场'}]}});
 function turn(memory,n,user,assistant){const context={userMessage:{id:`u${n}`,content:user},assistantMessage:{id:`a${n}`,content:assistant}};const envelope=groundTurnLedgerEnvelope(memory,null,context);return envelope?adjudicateActionEnvelope({memory,envelope,evidenceContext:context}).memory:memory;}
 const first='苏月白说：「原短存我不接。」她指向柜子。「这格柜空着，地方我让给你，从现在起到午前。丹你自己放进去，钥匙你自己收着，不收费。」';
+test('exclusions do not reject the current offer, and self-service terms remain a separate proposal',()=>{
+ const user='我想商量短存：短存条件是免费保管一枚养魂丹至今日酉时，我可随时取回，不加手续或其他要求。请苏月白回应。';
+ const reply='苏月白说：「那我照你说的办。整条街都晓得我苏月白坐堂有三条不收：来路不明的活人不收、催命的急单不收。你这条不在这三条里。」她接着说：「丹你自己放，匣盖你自己合。我不经手，不点数，不在药簿上写一个字。」她又说：「酉时之前我守着，你要取，自己走过去拿了就走，不必先问我。」';
+ const m=turn(base(),1,user,reply),original=m.worldState.commitments.find(x=>x.title==='短存'),offer=m.worldState.commitments.find(x=>x.title==='自行存取');
+ assert.equal(original.status,'proposed');assert.notEqual(original.counterpartyResponse?.decision,'declined');assert.notEqual(original.counterpartyResponse?.decision,'accepted');
+ assert.equal(offer.status,'proposed');assert.ok(reply.includes(offer.terms));assert.equal(offer.offerReference.time,'酉时之前');assert.ok(reply.includes(offer.offerReference.details[0]));
+ let n=turn(m,2,'我同意酉时之前的自行存取方案。','苏月白点头。');assert.equal(n.worldState.commitments.find(x=>x.title==='自行存取').status,'committed');assert.equal(n.worldState.commitments.find(x=>x.title==='短存').status,'proposed');
+ for(const user of ['我同意自行存取，但你必须亲手收丹。','我同意自行存取，但我不自己放丹。','我同意酉时以后自行存取。','我同意午前自行存取。']){n=turn(m,2,user,'苏月白等她答复。');assert.equal(n.worldState.commitments.find(x=>x.title==='自行存取').status,'proposed',user);}
+ const ambiguous=structuredClone(m);ambiguous.worldState.commitments.push({...structuredClone(offer),id:'second-self-offer',offerReference:{...offer.offerReference,time:'午前'}});
+ n=turn(ambiguous,2,'我同意自行存取方案。','苏月白等她答复。');assert.ok(n.worldState.commitments.filter(x=>x.title==='自行存取').every(x=>x.status==='proposed'));
+ n=turn(ambiguous,2,'我同意酉时之前的自行存取方案。','苏月白点头。');assert.equal(n.worldState.commitments.find(x=>x.id===offer.id).status,'committed');assert.equal(n.worldState.commitments.find(x=>x.id==='second-self-offer').status,'proposed');
+});
+test('a genuine refusal remains a refusal and unrelated or hypothetical self-service is not an offer',()=>{
+ const opts={counterparty:'苏月白',player:'闻雪照',actors:['苏月白','林青'],terms:'免费保管一枚养魂丹至今日酉时'};
+ for(const content of ['苏月白说：「这枚丹我不收。」','苏月白说：「我不收这枚丹。」','苏月白说：「我有三条不收，但我不收这枚丹。」'])assert.equal(counterpartyResponse({...opts,content})?.decision,'declined',content);
+ for(const content of ['苏月白说：「假如你自己放，我不经手。」','林青说：「丹你自己放，我不经手。」','苏月白说：「你自己放茶盏，我不经手。」','苏月白说：「丹你不用自己放，我会收下。」'])assert.deepEqual(counterpartySelfStoreOffers({...opts,content}),[],content);
+});
+test('a direct promise to follow the uniquely identified original terms is affirmative without new self-service terms',()=>{
+ const opts={counterparty:'苏月白',player:'闻雪照',actors:['苏月白'],terms:'免费保管养魂丹至酉时',allowShort:true};
+ assert.equal(counterpartyResponse({...opts,content:'苏月白说：「那我照你说的办。」'})?.decision,'accepted');
+ assert.equal(counterpartyResponse({...opts,allowShort:false,content:'苏月白说：「那我照你说的办。」'}),null);
+});
 test('an explicit NPC counteroffer is saved verbatim as a separate proposal and can be accepted by title and deadline',()=>{
  let m=turn(base(),1,'我想商量短存：短存条件是免费保管至今日酉时，不加手续。请苏月白回应。',first);
  const original=m.worldState.commitments.find(x=>x.title==='短存'),offer=m.worldState.commitments.find(x=>x.title==='借柜');
