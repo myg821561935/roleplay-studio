@@ -599,7 +599,9 @@ export function groundTurnLedgerEnvelope(memory, envelope, context = {}) {
     // labels (or already known exact locations) can become actor coordinates;
     // an unparsed real exit below still records an unknown off-scene location.
     const knownLocations = [sceneLocation, ...list(memory.simulation?.actors).map(x=>clean(x.location).replace(/[·\s]/gu,''))];
-    if (location && !/街|巷|城|镇|村|山|谷|林|河|湖|桥|岸|岛|港|殿|堂|阁|楼|院|室|房|店|铺|馆|场|营|洞|窟|门|柜台|药柜|柜边|桌边|桌旁|走廊/u.test(location)
+    // “铺” is also the verb in “在匣底铺了丝绵”. Only treat it as a
+    // place noun when it ends a place label or is followed by a venue suffix.
+    if (location && !/街|巷|城|镇|村|山|谷|林|河|湖|桥|岸|岛|港|殿|堂|阁|楼|院|室|房|店|铺(?=$|子|面|内|里|门|外|中|前|后|侧|间)|馆|场|营|洞|窟|门|柜台|药柜|柜边|桌边|桌旁|走廊/u.test(location)
       && !knownLocations.includes(location.replace(/[·\s]/gu,''))) location='';
     if(location && location.length<=16) {
       // A venue name inside “药铺门外” does not put the person inside the

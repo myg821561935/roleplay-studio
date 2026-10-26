@@ -290,12 +290,12 @@ test('relative positions beside another person do not mark an actor as leaving t
 
 test('local posture and furniture cannot create departure, while explicit exits and named destinations still do',()=>{
  const m=memory();const actor=m.simulation.actors.find(x=>x.name==='苏月白');actor.location='药铺';actor.status='在场';
- for(const content of ['苏月白在长案前背对着门。','苏月白在桌边低头整理药材。','苏月白在药柜旁看着门外。','苏月白在柜台后抬手。']){
+ for(const content of ['苏月白在长案前背对着门。','苏月白在桌边低头整理药材。','苏月白在药柜旁看着门外。','苏月白在柜台后抬手。','苏月白在底上铺了两层丝绵。','苏月白在匣底铺一层软布。','苏月白在盒底铺开丝绵。']){
   const context={userMessage:{id:'posture-u',content:'继续。'},assistantMessage:{id:'posture-a',content}};
   const envelope=groundTurnLedgerEnvelope(m,null,context);
   const after=(envelope?adjudicateActionEnvelope({memory:m,envelope,evidenceContext:context}).memory:m).simulation.actors.find(x=>x.id==='su');assert.notEqual(after.status,'已离场',content);assert.equal(after.location,'药铺',content);
  }
- for(const content of ['苏月白在长案前，随后离开药铺。','苏月白走出药铺。','苏月白前往东巷。','苏月白在药铺门外。']){
+ for(const content of ['苏月白在长案前，随后离开药铺。','苏月白走出药铺。','苏月白前往东巷。','苏月白在药铺门外。','苏月白在底上铺了丝绵，随后离开药铺。','苏月白在糕点铺内。']){
   const context={userMessage:{id:'exit-u',content:'请去东巷。'},assistantMessage:{id:'exit-a',content}};
   const result=adjudicateActionEnvelope({memory:m,envelope:groundTurnLedgerEnvelope(m,null,context),evidenceContext:context});
   assert.equal(result.memory.simulation.actors.find(x=>x.id==='su').status,'已离场',content);
