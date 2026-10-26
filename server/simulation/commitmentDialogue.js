@@ -14,7 +14,12 @@ function attributedQuotes({content='',counterparty='',player='',actors=[]}={}) {
     const hits=[...prior.matchAll(subject)].filter(x=>x[2].trim() && !/^\s*(?:的(?!声音)|手里|身上|面前)/u.test(x[2])
       // A finished remark inside a temporal subordinate clause is an earlier
       // event, not an attribution of the following dialogue.
-      && !/^\s*(?:把|将)[^，,；;。！？]{0,24}(?:说完|讲完|问完|说毕)(?:的)?(?:时候|时|之后|以后|后)$/u.test(x[2].trim()));
+      && !/^\s*(?:把|将)[^，,；;。！？]{0,24}(?:说完|讲完|问完|说毕)(?:的)?(?:时候|时|之后|以后|后)$/u.test(x[2].trim())
+      // The listener can resume an already described manual task after the
+      // player's finished remark; do not promote that remark to next speaker.
+      && !(x[1]===player && /^\s*(?:把|将)[^，,；;。！？]{0,24}(?:说完|讲完|问完|说毕)$/u.test(x[2].trim())
+        && /^\s*[，,]\s*她手上没停/u.test(prior.slice(x.index+x[0].length))
+        && new RegExp(`${escape(counterparty)}(?:(?!(?:${names}))[^\\n]){0,180}(?:正拿|拿着|手里拿着)[^。！？\\n]{0,30}(?:秤|工具|笔)`,'u').test(prior.slice(0,x.index))));
     const last=hits.at(-1);
     // A short reply can be followed immediately by a named, italicized speaker
     // beat (“「可以。」*苏月白抬头…*「随时取。」”). An explicit speech
@@ -111,7 +116,8 @@ export function counterpartySelfStoreOffers(options={}) {
     const q=quotes[i], text=q.text;
     if(text.length>600 || /如果|假如|要是|假设|也许|可能|打算|准备/u.test(text))continue;
     if(!/(?:丹|药)(?:你)?自己(?:来)?放|你自己(?:把|将)?[^。！？；;，,]{0,12}(?:丹|药)[^。！？；;，,]{0,8}放/u.test(text))continue;
-    if(!/(?:我|本铺|本店)(?:不|不会|不能)(?:经手|收下|收丹|接手|代管|保管)/u.test(text))continue;
+    if(!/(?:我|本铺|本店)(?:不|不会|不能)(?:经手|收下|收丹|接手|代管|保管|碰(?=[，,。；;！!]|(?:丹|药|它|这枚|那枚|东西)))/u.test(text))continue;
+    if(/(?:我|本铺|本店)(?:不|不会|不能)(?:经手|收下|收丹|接手|代管|保管|碰)[^。！？；;]{0,12}[？?]/u.test(text))continue;
     if(/(?:不必|不用|无需|不要|不需要)[^。！？；;，,]{0,8}自己(?:来)?放/u.test(text))continue;
     const details=[];let time='';const next=quotes[i+1];
     if(next && next.index-(q.index+q.quote.length)<=240 && !/[「」“”『』]/u.test(source.slice(q.index+q.quote.length,next.index))

@@ -8,6 +8,18 @@ import {counterpartyCabinetOffers,counterpartyDisputeOffers,counterpartyDisclosu
 const base=()=>ensureSimulationMemory({worldState:{location:'药铺',protagonist:{name:'闻雪照',inventory:['养魂丹']}},simulation:{actors:[{id:'su',name:'苏月白',location:'药铺',status:'在场'},{id:'lin',name:'林青',location:'药铺',status:'在场'}]}});
 function turn(memory,n,user,assistant){const context={userMessage:{id:`u${n}`,content:user},assistantMessage:{id:`a${n}`,content:assistant}};const envelope=groundTurnLedgerEnvelope(memory,null,context);return envelope?adjudicateActionEnvelope({memory,envelope,evidenceContext:context}).memory:memory;}
 const first='苏月白说：「原短存我不接。」她指向柜子。「这格柜空着，地方我让给你，从现在起到午前。丹你自己放进去，钥匙你自己收着，不收费。」';
+test('self storage and refusal of custody are preserved across adjacent quotes',()=>{
+ const user='我想商量短存：短存条件是免费保管一枚养魂丹至今日酉时，我可随时取回。请苏月白回应。';
+ const reply='苏月白说：「丹你自己放进去，我不碰。不是我嫌它。」她顿了顿：「所以我不碰。你放进去，酉时之前你来，自己取走。我认的是这间铺子白日里不锁门，不是认这丸丹归我管。」';
+ const m=turn(base(),1,user,reply),original=m.worldState.commitments.find(x=>x.title==='短存'),offer=m.worldState.commitments.find(x=>x.title==='自行存取');
+ assert.equal(original.status,'proposed');assert.notEqual(original.counterpartyResponse?.decision,'accepted');assert.equal(offer.status,'proposed');assert.ok(reply.includes(offer.terms));assert.equal(offer.offerReference.time,'酉时之前');assert.ok(offer.offerReference.details.some(x=>x.includes('不是认这丸丹归我管')));
+ const next=turn(m,2,'我同意酉时之前的自行存取方案。','苏月白点头。');assert.equal(next.worldState.commitments.find(x=>x.title==='自行存取').status,'committed');assert.equal(next.worldState.commitments.find(x=>x.title==='短存').status,'proposed');
+ const opts={counterparty:'苏月白',player:'闻雪照',actors:['苏月白','林青']};
+ for(const content of ['苏月白说：「假如丹你自己放，我不碰。」','苏月白说：「丹你不用自己放，我不碰茶盏。」','苏月白问：「丹你自己放，我不碰吗？」','林青说：「丹你自己放，我不碰。」','苏月白说：「丹你自己放，我不碰茶盏。」'])assert.equal(counterpartySelfStoreOffers({...opts,content}).length,0,content);
+ const resumed='苏月白站在柜后。她面前摊着药纸，正拿小秤分药。闻雪照把来意说完，她手上没停，扫平药纸，才抬眼。「丹你自己放进去，我不碰。」她顿了顿：「酉时之前你来，自己取走。」';
+ assert.equal(counterpartySelfStoreOffers({...opts,content:resumed}).length,1);
+ for(const content of ['苏月白站在柜后。林青正拿小秤分药。闻雪照把来意说完，她手上没停，抬眼。「丹你自己放进去，我不碰。」','苏月白站在柜后，正拿小秤分药。闻雪照把来意说完，林青说：「丹你自己放进去，我不碰。」'])assert.equal(counterpartySelfStoreOffers({...opts,content}).length,0,content);
+});
 test('exclusions do not reject the current offer, and self-service terms remain a separate proposal',()=>{
  const user='我想商量短存：短存条件是免费保管一枚养魂丹至今日酉时，我可随时取回，不加手续或其他要求。请苏月白回应。';
  const reply='苏月白说：「那我照你说的办。整条街都晓得我苏月白坐堂有三条不收：来路不明的活人不收、催命的急单不收。你这条不在这三条里。」她接着说：「丹你自己放，匣盖你自己合。我不经手，不点数，不在药簿上写一个字。」她又说：「酉时之前我守着，你要取，自己走过去拿了就走，不必先问我。」';
