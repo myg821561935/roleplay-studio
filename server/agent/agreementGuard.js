@@ -134,11 +134,23 @@ function custodianDialogueSpeaker(content, at, people) {
   const prior=continuityProse(content.slice(0,at));
   const names=people.filter(Boolean).map(name=>String(name).replace(/[.*+?^${}()|[\]\\]/g,'\\$&'));
   if(!names.length)return '';
-  const subject=new RegExp(`(?:^|[。！？\\n，,；;*\\s])(${names.join('|')})(?:听|说|道|问|答|看|抬|低|转|站|坐|把|将|收|拿|取|放|走|点|伸|合|推|拉|望|接|回|开口)`, 'gu');
+  // A name at the beginning of a narrative clause is a candidate subject;
+  // a name after a verb (e.g. 看向沈砚) is an object, not a new speaker.
+  // Do not require an open-ended list of expressions such as 微笑 or 皱眉.
+  const subject=new RegExp(`(?:^|[。！？\\n，,；;*])\\s*(${names.join('|')})([^。！？\\n，,；;*]*)`, 'gu');
   const hits=[...prior.matchAll(subject)];
   const last=hits.at(-1);if(!last)return '';
+  // A possessive or a bare name does not establish who is acting or speaking.
+  if(!last[2].trim() || /^\s*(?:的(?!声音(?:响起|传来|说道|问道))|手里|身上|面前)/u.test(last[2]))return '';
   const tail=prior.slice(last.index+last[0].length);
-  if(/(?:客人|伙计|店员|少年|少女|陌生人|路人|另一人)[^。！？\n]{0,20}(?:说|道|问|开口)/u.test(tail))return '';
+  if(/(?:^|[。！？\n，,；;*])\s*(?:客人|伙计|店员|少年|少女|陌生人|路人|另一人)[^。！？\n，,；;*]*/u.test(tail))return '';
+  // Explicit speech attributed to an unknown subject invalidates the prior
+  // candidate; only a personal pronoun can continue that same candidate.
+  if(tail.split(/[。！？\n，,；;*]/u).some(clause=>{
+    const text=clause.trim();
+    return text && !/^(?:她|他|其)(?:[^。！？]*)$/u.test(text)
+      && /(?:说|道|问|答|开口|出声|说道|问道|[:：])\s*$/u.test(text);
+  }))return '';
   return last[1];
 }
 
@@ -148,21 +160,27 @@ function unavailableDuringCustody(narrative, record, user, people) {
   const custodian=String(record.counterparty||'');if(!custodian)return false;
   const escaped=custodian.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
   const absent=new RegExp(`(?:我|${escaped})(?:不在|外出|出门|离开|出去|出城)`,'u');
-  const wait=new RegExp(`等(?:我|${escaped})(?:回来|回铺|返回)`,'u');
+  const wait=new RegExp(`等(?:到|候)?(?:我|${escaped})(?:回来|回铺|返回)`,'gu');
   const unavailable=/(?:你|玩家)(?:就|便|也)?(?:取不到|拿不到|不能取|无法取|取不出|拿不出)/u;
-  const negativeWait=new RegExp(`(?:不用|不必|无需|不需要|不必再|不再)(?:[^。！？]{0,5})等(?:我|${escaped})(?:回来|回铺|返回)|(?:建议|考虑|愿意|可能|也许|或许)[^。！？]{0,12}等`,'u');
+  const negativeWait=new RegExp(`(?:不用|不必|无需|不需要|不必再|不再|从不|从来不|从未|绝不|不会|别|不要)(?:[^。！？]{0,5})等(?:到|候)?(?:我|${escaped})(?:回来|回铺|返回)|(?:建议|考虑|愿意|可以|可选择|可能|也许|或许)[^。！？]{0,12}等(?:到|候)?`,'u');
+  const positiveWait=value=>[...value.matchAll(wait)].some(match=>{
+    const before=value.slice(0,match.index).split(/[。！？\n，,；;]/u).at(-1);
+    const local=before+match[0];
+    return !negativeWait.test(local);
+  });
   for(const quote of narrative.matchAll(/「([^」]+)」|“([^”]+)”|『([^』]+)』/gu)) {
     const value=quote[1]||quote[2]||quote[3];
-    if(!absent.test(value)||!(wait.test(value)||unavailable.test(value))||!/(?:你|来|取|领)/u.test(value))continue;
-    if(negativeWait.test(value))continue;
+    const absence=value.match(absent);
+    if(!absence||!(positiveWait(value)||unavailable.test(value))||!/(?:你|您|取|领|(?:不在|离开|外出)(?:时|的时候)来)/u.test(value))continue;
+    if(/回忆|转述|讲述|听说|曾经|以前|过去|当时|昨天|昨日|(?:她|他)说(?:过)?/u.test(value.slice(0,absence.index)))continue;
     if(/(?:可能|也许|或许|不一定)[^。！？]{0,12}(?:取不到|拿不到|不能取|无法取|取不出|拿不出)/u.test(value))continue;
     if(custodianDialogueSpeaker(narrative,quote.index,people)===custodian)return true;
   }
   const prose=continuityProse(narrative);
   const namedAbsence=new RegExp(`${escaped}(?:不在|外出|出门|离开|出去|出城)`,'u');
-  const namedWait=new RegExp(`等${escaped}(?:回来|回铺|返回)`,'u');
+  const namedWait=new RegExp(`等(?:到|候)?${escaped}(?:回来|回铺|返回)`,'u');
   if(prose.split(/[。！？\n]/u).some(sentence=>namedAbsence.test(sentence) && namedWait.test(sentence)
-    && /(?:你|来|取|领)/u.test(sentence) && !negativeWait.test(sentence)))return true;
+    && /(?:你|来|取|领)/u.test(sentence) && positiveWait(sentence)))return true;
   return false;
 }
 function projectLedgerReply(memory,user,narrative,trace=[]) {
