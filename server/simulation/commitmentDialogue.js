@@ -75,7 +75,8 @@ export function counterpartyResponse({content='',counterparty='',player='',actor
       if(/转述|复述|你说过|你刚才说|(?:他|她|别人|旁人)(?:说|问|答应)|回忆|曾经|昨天|昨日/u.test(sentence))continue;
       const decline=/(?:我|这(?:短存|寄存|暂存|桩事)|这事|这方案|这个提议)[^，,；;。！？]{0,12}(?:不应|不答应|不同意|不接受|不接|不收(?!钱|费用|手续费|保管费|灵石|押金|条子)|不做保|不做|不成)|(?:不应|不答应|不同意|不接受|不接)(?:这桩|这事|这提议|这个方案|短存|寄存)/u.test(sentence);
       if(decline){events.push({decision:'declined',quote:q.quote.length<=1000?q.quote:sentence.trim(),index:q.index});continue;}
-      const accept=/(?:我(?:应了|答应|同意|接受)|(?:条件|方案|约定)(?:我)?(?:应了|答应|同意|接受)|(?:好|可以|行)[，,]?(?:就)?(?:按|依)(?:你|原|方才|先前|刚才|说定)|(?:我|我们|本铺|本店|药铺)(?:免费|替你|代你|替|代|为你|会|将|可以|就|便){0,4}(?:代管|保管|寄存|收存)(?:到|至|一枚|这枚|那枚|丹|，|,|。|$))/u.test(sentence);
+      const accept=/(?:我(?:应了|答应|同意|接受)|(?:条件|方案|约定)(?:我)?(?:应了|答应|同意|接受)|(?:好|可以|行)[，,]?(?:就)?(?:按|依)(?:你|原|方才|先前|刚才|说定)|(?:我|我们|本铺|本店|药铺)(?:免费|替你|代你|替|代|为你|会|将|可以|就|便){0,4}(?:代管|保管|寄存|收存)(?:到|至|一枚|这枚|那枚|丹|，|,|。|$))/u.test(sentence)
+        || (/^\s*(?:就)?依你\s*$/u.test(sentence) && !/(?:^|[。！？；;])\s*(?:就)?依你\s*[？?]/u.test(q.text));
       if(accept && !changedTerms && !/(?:不|没|未|不能|尚未|并非|没有|不会|如果|假如|若)[^，,；;。！？]{0,12}(?:应|答应|同意|接受|代管|保管|寄存|收存)/u.test(sentence))events.push({decision:'accepted',quote:q.quote.length<=1000?q.quote:sentence.trim(),index:q.index});
     }
   }

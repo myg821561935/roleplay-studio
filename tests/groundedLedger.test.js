@@ -9,6 +9,7 @@ import { ensureSimulationMemory } from '../server/simulation/npcSimulation.js';
 import { WorldSimulationService } from '../server/services/worldSimulationService.js';
 import { SessionService } from '../server/services/sessionService.js';
 import { JsonStore } from '../server/lib/jsonStore.js';
+import { counterpartyResponse } from '../server/simulation/commitmentDialogue.js';
 
 function memory() { return ensureSimulationMemory({worldState:{protagonist:{name:'闻雪照',inventory:['三枚养魂丹','灰信','雷纹玉牌']},location:{current:'药铺'}},simulation:{actors:[{id:'su',name:'苏月白'}]}}); }
 const env = actions => ({spec:'lra.action/v1',actorId:'narrator',actions});
@@ -53,6 +54,18 @@ test('a player proposal remains pending through refusal and commits only when th
  assert.equal(m.worldState.commitments[0].status,'proposed');assert.equal(m.worldState.commitments[0].counterpartyResponse.decision,'declined');assert.equal(m.worldState.commitments[0].playerConfirmation.source,'user');
  turn(3,'请苏月白再考虑原方案。','苏月白说：「我同意原条件。」');
  assert.equal(m.worldState.commitments[0].status,'committed');assert.equal(m.worldState.commitments[0].counterpartyResponse.decision,'accepted');assert.equal(m.worldState.commitments[0].history.at(-1).source,'assistant');
+});
+test('an attributed standalone 依你 records consent to the player proposal and later confirmation commits it',()=>{
+ let m=memory();const terms='免费保管一枚养魂丹至今日酉时，我可随时取回，不加手续或其他要求';
+ const turn=(n,user,assistant)=>{const context={userMessage:{id:`yini-u${n}`,content:user},assistantMessage:{id:`yini-a${n}`,content:assistant}};const envelope=groundTurnLedgerEnvelope(m,null,context);if(envelope)m=adjudicateActionEnvelope({memory:m,envelope,evidenceContext:context}).memory;};
+ turn(1,`我想商量短存：短存条件是${terms}。请苏月白回应。`,'苏月白抬眼：「不加手续，不加条件。」她把药匣推回柜下。「依你。丹你拿出来，我给你一个空匣。」');
+ assert.equal(m.worldState.commitments[0].status,'proposed');assert.equal(m.worldState.commitments[0].counterpartyResponse.decision,'accepted');
+ turn(2,`我同意短存，${terms}。`,'苏月白说：「我方才说的那条，还是那条。」');
+ assert.equal(m.worldState.commitments[0].status,'committed');assert.equal(m.worldState.commitments[0].history.at(-1).source,'user');
+});
+test('依你 in questions, speculation, refusals or another speaker is not consent',()=>{
+ const opts={counterparty:'苏月白',player:'闻雪照',actors:['苏月白','林青'],terms:'免费保管至今日酉时'};
+ for(const content of ['苏月白说：「依你？」','苏月白说：「如果依你，我还要考虑。」','苏月白说：「我不能依你。」','林青说：「依你。」','闻雪照说：「依你。」','苏月白说：「依你的说法，这事不成。」'])assert.notEqual(counterpartyResponse({...opts,content})?.decision,'accepted',content);
 });
 test('unattributed, speculative, unrelated or another NPC assent cannot complete a player proposal',()=>{
  const m=memory();const terms='三日内取回';const userMessage={id:'u',content:`我同意暂存，${terms}。`};
