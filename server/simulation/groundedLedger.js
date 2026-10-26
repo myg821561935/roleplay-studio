@@ -5,7 +5,7 @@ import { resolveItemReferences, referenceQuantity, isItemReceipt, woodenContaine
 import { createHash } from 'node:crypto';
 import { actorDepartureEvents, hasPersonMovementSubject } from './actorMovementEvidence.js';
 import { continuityProse } from '../agent/sceneContinuity.js';
-import { counterpartyResponse, counterpartyCabinetOffers, counterpartyStorageOffers, counterpartyDisputeOffers, offerDeadline } from './commitmentDialogue.js';
+import { counterpartyResponse, counterpartyCabinetOffers, counterpartyStorageOffers, counterpartyDisputeOffers, counterpartyDisclosureOffers, offerDeadline } from './commitmentDialogue.js';
 
 const clean = value => String(value || '').trim();
 const hash = value => createHash('sha256').update(value).digest('hex').slice(0, 16);
@@ -163,8 +163,14 @@ function syncViews(state, player) {
     state.obligations = [...list(state.obligations).filter(x => x?.source !== 'grounded-commitment-ledger'), ...state.commitments.map(x => ({ ...x, source: 'grounded-commitment-ledger', title: x.title, details: `${labels[x.status]}：${x.terms}`, responsible: x.actor }))];
   }
 }
-function mentionsNamedOffer(record, value) {
+function mentionsNamedOffer(record, value, {forRejection=false}={}) {
   const ref=record.offerReference, text=clean(value);
+  if(ref?.kind==='disclosure') {
+    const aliases={maker:/(?:炼制人|炼制者|制作者|谁炼|谁做)/u,purpose:/(?:用途|给谁用|炼给谁|用来做什么|用来干什么)/u,reason:/(?:原因|缘由|为什么)/u};
+    return /说明|告知|披露|说清|告诉/u.test(text) && Array.isArray(ref.facts) && ref.facts.length>0
+      && ref.facts.every(f=>aliases[f]?.test(text))
+      && (forRejection || !/(?:不|无需|不用|拒绝|不愿|不会)[^，,；;。！？]{0,30}(?:说明|告知|披露|说清|告诉|炼制|用途|原因|缘由|谁炼|给谁用)/u.test(text));
+  }
   if(ref?.kind==='dispute')return !!ref.marker && text.includes(ref.marker) && (!ref.time || text.includes(ref.time)) && /争议|纠纷|岔子|认定/u.test(text);
   return !!ref?.time && text.includes(ref.time) && (!ref.marker || text.includes(ref.marker)) && (ref.kind==='cabinet'
     ? /借柜|借用[^，,；;。！？]{0,5}柜|柜格/u.test(text)
@@ -211,13 +217,13 @@ export function applyGroundedLedgerAction(memory, action, context) {
         if (!action.title || !action.terms) fail('LEDGER_TERMS_REQUIRED');
         const offeredBy=actorName(memory,action.counterparty);
         const options={content:clean(context?.assistantMessage?.content),counterparty:offeredBy,player,actors:list(memory.simulation?.actors).map(x=>x.name)};
-        const offer=proof.source==='assistant' && [...counterpartyCabinetOffers(options),...counterpartyStorageOffers(options),...counterpartyDisputeOffers(options)]
+        const offer=proof.source==='assistant' && [...counterpartyCabinetOffers(options),...counterpartyStorageOffers(options),...counterpartyDisputeOffers(options),...counterpartyDisclosureOffers(options)]
           .find(x=>x.title===action.title && x.quote===proof.quote && x.terms===action.terms);
         if ((!proof.quote.includes(action.title) && !offer) || !proof.quote.includes(action.terms)) fail('LEDGER_TERMS_NOT_GROUNDED');
         if(offer?.kind==='storage' && !offer.extra && records.some(x=>x.status==='proposed' && x.counterparty===offeredBy && offerDeadline(x.terms)===offerDeadline(offer.terms)))fail('LEDGER_DUPLICATE_OFFER');
         const record={ id: action.commitmentId, title: action.title, terms: action.terms, actor: player, counterparty: actorName(memory, action.counterparty), status: 'proposed', history: [{ status: 'proposed', ...proof }] };
         const response=currentCounterpartyResponse(memory,record,context);
-        if(offer){const time=offer.time||offerDeadline(offer.terms);const sameTime=records.some(x=>x.counterparty===record.counterparty && x.status==='proposed' && offerDeadline(x.terms)===time);record.offerReference={kind:offer.kind,time,...(offer.marker?{marker:offer.marker}:offer.extra && sameTime?{marker:offer.extra}:{})};record.counterpartyResponse={decision:'accepted',quote:proof.quote,messageId:proof.messageId};}
+        if(offer){const time=offer.time||offerDeadline(offer.terms);const sameTime=records.some(x=>x.counterparty===record.counterparty && x.status==='proposed' && offerDeadline(x.terms)===time);record.offerReference={kind:offer.kind,time,...(offer.marker?{marker:offer.marker}:offer.extra && sameTime?{marker:offer.extra}:{}),...(offer.facts?{facts:offer.facts}:{})};record.counterpartyResponse={decision:'accepted',quote:proof.quote,messageId:proof.messageId};}
         else if(response)record.counterpartyResponse={...response,messageId:context?.assistantMessage?.id||''};
         else if(proof.source==='assistant' && record.counterparty && proof.quote.includes(record.counterparty)
           && !/不(?:应|答应|同意|接受|确定)|不能|未必|如果|假如|要是|也许|可能|是否|会不会|[？?]/u.test(proof.quote))record.counterpartyResponse={decision:'accepted',quote:proof.quote,messageId:proof.messageId};
@@ -237,7 +243,7 @@ export function applyGroundedLedgerAction(memory, action, context) {
         const attributedNpc = list(memory.simulation?.actors).filter(x => x.name !== player).some(x => new RegExp(`^[*\\s]*${escape(x.name)}.{0,12}(?:说|问|声称|告诉)`, 'u').test(proof.sentence));
         if (action.status==='rejected' && (attributedNpc || /转述|复述|声称|谎称|假装|照读|念出|听说|你刚才说|你说过|是否|会不会|吗|么[？?]/u.test(proof.sentence))) fail('LEDGER_PLAYER_CONFIRMATION_REQUIRED');
         // Naming the proposal avoids promoting every pending promise on a bare yes.
-        if (action.status==='rejected' && !proof.quote.includes(old.title) && !mentionsNamedOffer(old,proof.quote)) fail('LEDGER_AMBIGUOUS_CONFIRMATION');
+        if (action.status==='rejected' && !proof.quote.includes(old.title) && !mentionsNamedOffer(old,proof.quote,{forRejection:true})) fail('LEDGER_AMBIGUOUS_CONFIRMATION');
         if (action.status === 'rejected' && !/拒绝|不同意|不答应|不接受|不承诺/u.test(proof.quote)) fail('LEDGER_REJECTION_REQUIRED');
       } else {
         if (old.status !== 'committed') fail('LEDGER_COMMITMENT_REQUIRED');
@@ -384,7 +390,7 @@ export function groundTurnLedgerEnvelope(memory, envelope, context = {}) {
     add({type:'commitment.update',commitmentId:`promise-${hash(title+'|'+terms)}`,title,terms,counterparty:counterparties.length===1?counterparties[0]:(modelActions.find(a=>a.type==='commitment.update' && a.status==='proposed' && list(memory.simulation?.actors).some(n=>(n.id===a.counterparty||n.name===a.counterparty) && clean(context.assistantMessage?.content).includes(n.name)))?.counterparty || ''),status:'proposed',evidence:{source:'user',quote:row}});
   }
   const offerActors=new Set([...counterparties,...list(memory.worldState?.commitments).filter(x=>x.status==='proposed').map(x=>x.counterparty),...generated.filter(x=>x.type==='commitment.update' && x.status==='proposed').map(x=>x.counterparty)].filter(Boolean));
-  for(const name of actorNames.filter(x=>offerActors.has(x)))for(const offer of [...counterpartyCabinetOffers({content:clean(context.assistantMessage?.content),counterparty:name,player,actors:actorNames}),...counterpartyStorageOffers({content:clean(context.assistantMessage?.content),counterparty:name,player,actors:actorNames}),...counterpartyDisputeOffers({content:clean(context.assistantMessage?.content),counterparty:name,player,actors:actorNames})]) {
+  for(const name of actorNames.filter(x=>offerActors.has(x)))for(const offer of [...counterpartyCabinetOffers({content:clean(context.assistantMessage?.content),counterparty:name,player,actors:actorNames}),...counterpartyStorageOffers({content:clean(context.assistantMessage?.content),counterparty:name,player,actors:actorNames}),...counterpartyDisputeOffers({content:clean(context.assistantMessage?.content),counterparty:name,player,actors:actorNames}),...counterpartyDisclosureOffers({content:clean(context.assistantMessage?.content),counterparty:name,player,actors:actorNames})]) {
     if(offer.kind==='storage') {
       const time=offerDeadline(offer.terms);
       const baseline=[...list(memory.worldState?.commitments),...generated].filter(x=>x.status==='proposed' && (x.counterparty===name || !x.counterparty)).map(x=>x.terms||'');
@@ -395,7 +401,7 @@ export function groundTurnLedgerEnvelope(memory, envelope, context = {}) {
     add({type:'commitment.update',commitmentId:`promise-${hash(name+'|'+offer.title+'|'+offer.terms)}`,title:offer.title,terms:offer.terms,counterparty:name,status:'proposed',evidence:{source:'assistant',quote:offer.quote}});
   }
   const pending=list(memory.worldState?.commitments).filter(x => x.status === 'proposed');
-  const namedCabinets=pending.filter(x=>mentionsNamedOffer(x,user));
+  const namedCabinets=pending.filter(x=>mentionsNamedOffer(x,user,{forRejection:/我(?:拒绝|不同意|不答应)/u.test(user)}));
   for (const record of pending) {
     const selected=namedCabinets.length ? namedCabinets.length===1 && namedCabinets[0].id===record.id : user.includes(record.title);
     const row = rows.find(x => selected && /我(?:同意|答应|接受|承诺|拒绝|不同意|不答应)/u.test(x));

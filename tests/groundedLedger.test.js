@@ -67,6 +67,10 @@ test('依你 in questions, speculation, refusals or another speaker is not conse
  const opts={counterparty:'苏月白',player:'闻雪照',actors:['苏月白','林青'],terms:'免费保管至今日酉时'};
  for(const content of ['苏月白说：「依你？」','苏月白说：「如果依你，我还要考虑。」','苏月白说：「我不能依你。」','林青说：「依你。」','闻雪照说：「依你。」','苏月白说：「依你的说法，这事不成。」'])assert.notEqual(counterpartyResponse({...opts,content})?.decision,'accepted',content);
 });
+test('a question, hypothetical or negated inability does not become refusal of the original offer',()=>{
+ const opts={counterparty:'苏月白',player:'闻雪照',actors:['苏月白'],terms:'免费保管至今日酉时'};
+ for(const content of ['苏月白说：「原话我接不住吗？」','苏月白说：「如果原话我接不住，我会告诉你。」','苏月白说：「原话我不是接不住。」'])assert.notEqual(counterpartyResponse({...opts,content})?.decision,'declined',content);
+});
 test('unattributed, speculative, unrelated or another NPC assent cannot complete a player proposal',()=>{
  const m=memory();const terms='三日内取回';const userMessage={id:'u',content:`我同意暂存，${terms}。`};
  m.worldState.commitments=[{id:'p',title:'暂存',terms,actor:'闻雪照',counterparty:'苏月白',status:'proposed',history:[{source:'user'}]}];m.simulation.actors.push({id:'lin',name:'林青',location:'药铺'});

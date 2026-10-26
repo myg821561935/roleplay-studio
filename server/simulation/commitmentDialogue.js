@@ -73,6 +73,31 @@ export function counterpartyDisputeOffers(options={}) {
   return offers;
 }
 
+// Preserve explicit information prerequisites as an offer, rather than
+// inventing either the requested information or the player's agreement.
+function disclosureCondition(text) {
+  const ask=/(?:你(?:先)?(?:告诉我|告知我|说明|说清)|(?:先|必须|需要)(?:告诉我|告知我|说明|说清))/u.exec(text);
+  if(!ask)return null;
+  const before=text.slice(Math.max(0,ask.index-12),ask.index);
+  if(/(?:不必|不用|无需|不需要|不要求|不强求|不必先|不用先|无需先|假如|如果|也许|可能)[^。！？；;]{0,8}$/u.test(before))return null;
+  const after=text.slice(ask.index);
+  if(!/(?:说清了|说清楚(?:了|后)|说明(?:了|后)|告诉我后|告知(?:了|后)|(?:才|才能|方可|方能)[^。！？；;]{0,20}(?:保管|寄存|收存|收下)|(?:我|本铺|本店)[^。！？；;]{0,16}(?:腾|留|给)[^。！？；;]{0,10}(?:柜|抽屉))/u.test(after))return null;
+  const facts=[];
+  if(/谁炼|炼制人|炼制者|制作者|谁做/u.test(after))facts.push('maker');
+  if(/炼给谁用|给谁用|用途|用来做什么|用来干什么/u.test(after))facts.push('purpose');
+  if(/为什么|缘由|原因/u.test(after))facts.push('reason');
+  return facts.length?facts:null;
+}
+export function counterpartyDisclosureOffers(options={}) {
+  const offers=[];
+  for(const q of attributedQuotes(options)) {
+    if(q.text.length>600)continue;
+    const facts=disclosureCondition(q.text);if(!facts)continue;
+    offers.push({title:'信息披露',kind:'disclosure',terms:q.text,quote:q.quote,facts});
+  }
+  return offers;
+}
+
 // Only explicit, attributable agreement/refusal is evidence. A bare mention,
 // speculation, quotation of another person's words, or an unknown speaker is
 // deliberately left unresolved. Results are derived from saved prose, so they
@@ -87,12 +112,14 @@ export function counterpartyResponse({content='',counterparty='',player='',actor
     const extraAt=extra?String(terms).indexOf(extra):-1;
     const explicitlyAgreed=extraAt>=0 && !/(?:不|不要|无需|不用|不收|免)[^，,；;。！？]{0,8}$/u.test(String(terms).slice(Math.max(0,extraAt-12),extraAt));
     const disputeRule=!!disputeCondition(q.text);
-    const changedTerms=!!(originalTime && replyTime && originalTime!==replyTime) || !!(extra && !explicitlyAgreed) || disputeRule;
+    const changedTerms=!!(originalTime && replyTime && originalTime!==replyTime) || !!(extra && !explicitlyAgreed) || disputeRule || !!disclosureCondition(q.text);
     hasChangedTerms ||= changedTerms;
     for(const sentence of q.text.split(/[。！？\n；;]/u)) {
       if(/转述|复述|你说过|你刚才说|(?:他|她|别人|旁人)(?:说|问|答应)|回忆|曾经|昨天|昨日/u.test(sentence))continue;
-      const decline=/(?:我|这(?:短存|寄存|暂存|桩事)|这事|这方案|这个提议)[^，,；;。！？]{0,12}(?:不应|不答应|不同意|不接受|不接|不收(?!钱|费用|手续费|保管费|灵石|押金|条子)|不做保|不做|不成)|(?:不应|不答应|不同意|不接受|不接)(?:这桩|这事|这提议|这个方案|短存|寄存)/u.test(sentence);
-      if(decline){events.push({decision:'declined',quote:q.quote.length<=1000?q.quote:sentence.trim(),index:q.index});continue;}
+      const decline=/(?:我|这(?:短存|寄存|暂存|桩事)|这事|这方案|这个提议)[^，,；;。！？]{0,12}(?:不应|不答应|不同意|不接受|不接|不收(?!钱|费用|手续费|保管费|灵石|押金|条子)|不做保|不做|不成)|(?:不应|不答应|不同意|不接受|不接)(?:这桩|这事|这提议|这个方案|短存|寄存)|原(?:话|条件|方案|提议)[^，,；;。！？]{0,8}(?:接不住|接不了|不能接)/u.test(sentence);
+      const question=q.text.slice(q.text.indexOf(sentence)+sentence.length).trimStart().startsWith('？') || q.text.slice(q.text.indexOf(sentence)+sentence.length).trimStart().startsWith('?');
+      const uncertain=/(?:如果|假如|要是|也许|可能|是否|会不会)/u.test(sentence) || /(?:不是|并非|没有|并不是|不算)[^，,；;。！？]{0,8}(?:接不住|接不了|不能接)/u.test(sentence);
+      if(decline && !question && !uncertain){events.push({decision:'declined',quote:q.quote.length<=1000?q.quote:sentence.trim(),index:q.index});continue;}
       const accept=/(?:我(?:应了|答应|同意|接受)|(?:条件|方案|约定)(?:我)?(?:应了|答应|同意|接受)|(?:好|可以|行)[，,]?(?:就)?(?:按|依)(?:你|原|方才|先前|刚才|说定)|(?:我|我们|本铺|本店|药铺)(?:免费|替你|代你|替|代|为你|会|将|可以|就|便){0,4}(?:代管|保管|寄存|收存)(?:到|至|一枚|这枚|那枚|丹|，|,|。|$))/u.test(sentence)
         || (/^\s*(?:就)?依你\s*$/u.test(sentence) && !/(?:^|[。！？；;])\s*(?:就)?依你\s*[？?]/u.test(q.text));
       if(accept && !changedTerms && !/(?:不|没|未|不能|尚未|并非|没有|不会|如果|假如|若)[^，,；;。！？]{0,12}(?:应|答应|同意|接受|代管|保管|寄存|收存)/u.test(sentence))events.push({decision:'accepted',quote:q.quote.length<=1000?q.quote:sentence.trim(),index:q.index});
