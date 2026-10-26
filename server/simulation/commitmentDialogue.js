@@ -304,6 +304,15 @@ export function counterpartyResponse({content='',counterparty='',player='',actor
       && /(?:你(?:要|想|若)(?:取|拿|领)|随时(?:来)?取)[^！？\n]{0,100}我(?:就|便|会)?(?:出来)?(?:给你|还你|交还)/u.test(q.text)
       && !/(?:不(?:代管|保管|寄存|收存)|不出来给你|(?:必须|需要|得先|押金|手续费|才能|才可))/u.test(q.text);
     if(receiptOffer && !hasChangedTerms)events.push({decision:'accepted',quote:q.quote.length<=1000?q.quote:q.text.trim(),index:q.index});
+    // A direct affirmative followed by an offer to receive the named item
+    // and return it on demand before the same deadline is an explicit response.
+    const itemKinds=['丹','信','剑','玉牌','灯'].filter(k=>String(terms).includes(k));
+    const transfer=itemKinds.some(k=>new RegExp(`${escape(k)}(?:交|给)(?:给)?我`,'u').test(q.text));
+    const sameDeadline=originalTime && new RegExp(`${escape(originalTime)}(?:前|之前|以前)`,'u').test(q.text);
+    const directReceipt=allowShort && /^(?:可以|好|行|成)[。！!]\s*/u.test(q.text.trim()) && transfer && sameDeadline
+      && /(?:你)?几时来[，,]?几时(?:取|拿|领)|随时(?:来)?(?:取|拿|领)/u.test(q.text)
+      && !/(?:不|别|不要|不能|不会)[^，,；;。！？]{0,12}(?:交给我|给我|保管|代管|收存|寄存)|(?:如果|假如|要是|除非|必须|需要|得先|才可|才能)|[？?]/u.test(q.text);
+    if(directReceipt && !hasChangedTerms)events.push({decision:'accepted',quote:q.quote.length<=1000?q.quote:q.text.trim(),index:q.index});
     for(const sentence of q.text.split(/[。！？\n；;]/u)) {
       if(/转述|复述|你说过|你刚才说|(?:他|她|别人|旁人)(?:说|问|答应)|回忆|曾经|昨天|昨日/u.test(sentence))continue;
       const refusals=[...sentence.matchAll(/(?:我|这(?:短存|寄存|暂存|桩事)|这事|这方案|这个提议)[^，,；;。！？]{0,12}(?:不应|不答应|不同意|不接受|不接|不收(?!钱|费用|手续费|保管费|灵石|押金|条子)|不做保|不做|不成)|(?:不应|不答应|不同意|不接受|不接)(?:这桩|这事|这提议|这个方案|短存|寄存)|原(?:话|条件|方案|提议)[^，,；;。！？]{0,8}(?:接不住|接不了|不能接)/gu)];

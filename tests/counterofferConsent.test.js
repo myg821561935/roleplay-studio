@@ -8,6 +8,15 @@ import {counterpartyCabinetOffers,counterpartyDisputeOffers,counterpartyDisclosu
 const base=()=>ensureSimulationMemory({worldState:{location:'药铺',protagonist:{name:'闻雪照',inventory:['养魂丹']}},simulation:{actors:[{id:'su',name:'苏月白',location:'药铺',status:'在场'},{id:'lin',name:'林青',location:'药铺',status:'在场'}]}});
 function turn(memory,n,user,assistant){const context={userMessage:{id:`u${n}`,content:user},assistantMessage:{id:`a${n}`,content:assistant}};const envelope=groundTurnLedgerEnvelope(memory,null,context);return envelope?adjudicateActionEnvelope({memory,envelope,evidenceContext:context}).memory:memory;}
 const first='苏月白说：「原短存我不接。」她指向柜子。「这格柜空着，地方我让给你，从现在起到午前。丹你自己放进去，钥匙你自己收着，不收费。」';
+test('explicit receipt and unrestricted return within the stated deadline records the response',()=>{
+ const opts={counterparty:'苏月白',player:'闻雪照',actors:['苏月白','林青'],terms:'免费保管一枚养魂丹至今日酉时，我可随时取回，不加手续或其他要求',allowShort:true};
+ const reply='苏月白说：「可以。丹交给我，酉时前你几时来，几时取。我不写条子，不收押钱。」';
+ assert.equal(counterpartyResponse({...opts,content:reply})?.decision,'accepted');
+ for(const content of ['苏月白说：「可以。丹交给我，午前你几时来，几时取。」','苏月白说：「可以。丹交给我，酉时前你几时来，几时取，但你需要先交押金。」','苏月白问：「可以。丹交给我，酉时前你几时来，几时取吗？」','苏月白说：「可以。丹别交给我，酉时前你几时来，几时取。」','苏月白说：「可以。丹交给我，酉时前你几时来，几时取，但我不会保管。」','林青说：「可以。丹交给我，酉时前你几时来，几时取。」'])assert.notEqual(counterpartyResponse({...opts,content})?.decision,'accepted',content);
+ assert.notEqual(counterpartyResponse({...opts,allowShort:false,content:reply})?.decision,'accepted');
+ const m=turn(base(),1,'我想商量短存：短存条件是免费保管一枚养魂丹至今日酉时，我可随时取回，不加手续或其他要求。请苏月白回应。',reply);assert.equal(m.worldState.commitments[0].status,'proposed');assert.equal(m.worldState.commitments[0].counterpartyResponse.decision,'accepted');
+ const next=turn(m,2,'我同意短存，免费保管一枚养魂丹至今日酉时，我可随时取回，不加手续或其他要求。','苏月白点头。');assert.equal(next.worldState.commitments[0].status,'committed');
+});
 test('self storage and refusal of custody are preserved across adjacent quotes',()=>{
  const user='我想商量短存：短存条件是免费保管一枚养魂丹至今日酉时，我可随时取回。请苏月白回应。';
  const reply='苏月白说：「丹你自己放进去，我不碰。不是我嫌它。」她顿了顿：「所以我不碰。你放进去，酉时之前你来，自己取走。我认的是这间铺子白日里不锁门，不是认这丸丹归我管。」';
