@@ -269,7 +269,18 @@ function playerPossessionContradictions(content, memory, user) {
   for(const name of names){
     const kind=name.endsWith('丹')?'丹(?:药)?':name.endsWith('信')?'信(?:件)?':escaped(name);
     const still=new RegExp(`(?:${escaped(name)}|${kind})(?:还|仍|仍然|依然)(?:在|由)(?:我|本人|${escaped(player)})(?:这里|身上|手里|持有|带着)?`,'u');
-    if(!still.test(user))continue;
+    const heldClaim=still.exec(user);
+    if(!heldClaim)continue;
+    // The player's later explicit action takes precedence over an earlier
+    // possession statement in the same input. Plans and denials do not.
+    const following=user.slice(heldClaim.index+heldClaim[0].length);
+    const playerSubject=new RegExp(`^(?:(?:接着|然后|随后|于是|最后)[，,]?)?(?:我|${escaped(player)})(?:把|将)`,'u');
+    const authorised=following.split(/[。！？\n；;]/u).map(x=>x.trim()).some(clause=>{
+      if(!playerSubject.test(clause) || !new RegExp(`${escaped(name)}|${kind}`,'u').test(clause))return false;
+      const action=clause.match(/(?:放进|放入|交给|递给|交出|送给|放在|放到|放回)/u);
+      return action && !/(?:没|不|尚未|还没|并未|准备|打算|想|若|如果|假如|要是)[^，,；;]{0,30}$/u.test(clause.slice(0,action.index));
+    });
+    if(authorised)continue;
     const clauses=prose.split(/[。！？\n]/u).map(x=>x.replace(/^[*\s]+|[*\s]+$/gu,'').trim()).filter(Boolean);
     const named=clauses.findIndex(x=>x.includes(name) || new RegExp(kind,'u').test(x));
     if(named<0)continue;

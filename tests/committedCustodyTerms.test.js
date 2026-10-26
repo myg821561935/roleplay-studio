@@ -20,6 +20,8 @@ test('quoted, negated, planned and explicitly authorised player actions do not b
   ,'陈舟看着沈砚，把自己的丹放进匣子。'
  ])assert.ok(!kinds(reply).includes('player-possession-contradiction'),reply);
  assert.ok(!kinds('<plot>【沈砚】*她把凝露丹放进青瓷匣。*</plot>',memory(),'我把凝露丹放进青瓷匣。').includes('player-possession-contradiction'));
+ assert.ok(!kinds('<plot>【沈砚】*她把凝露丹放进青瓷匣。*</plot>',memory(),'凝露丹还在我这里。接着我把凝露丹放进青瓷匣。').includes('player-possession-contradiction'));
+ assert.ok(kinds('<plot>【沈砚】*她把凝露丹放进青瓷匣。*</plot>',memory(),'凝露丹还在我这里。我打算把凝露丹放进青瓷匣。').includes('player-possession-contradiction'));
 });
 test('a fabricated player handover is corrected before a real service save and reload',async t=>{
  const {mkdtemp,rm}=await import('node:fs/promises'),{tmpdir}=await import('node:os'),{join}=await import('node:path');
