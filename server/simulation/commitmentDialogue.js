@@ -350,7 +350,7 @@ export function counterpartyResponse({content='',counterparty='',player='',actor
       const explicitAccept=/(?:我(?:应了|应下(?:了)?|应承(?:了)?|答应|同意|接受)|(?:条件|方案|约定)(?:我)?(?:应了|应下(?:了)?|应承(?:了)?|答应|同意|接受)|(?:好|可以|行)[，,]?(?:就)?(?:按|依)(?:你|原|方才|先前|刚才|说定)|(?:我|我们|本铺|本店|药铺)(?:免费|替你|代你|替|代|为你|会|将|可以|就|便){0,4}(?:代管|保管|寄存|收存)(?:到|至|一枚|这枚|那枚|丹|，|,|。|$))/u.exec(sentence);
       const namedSelf=allowShort && new RegExp(`^\\s*${escape(counterparty)}(?:就|便)?(?:应下(?:了)?|应承(?:了)?|答应了|同意了|接受了)\\s*$`,'u').test(sentence);
       const acknowledgement=allowShort && /(?:这话|原话|原条件|这桩)(?:我)?认(?:了)?(?:[，,]|$)/u.test(sentence);
-      const numberedAssent=allowShort && /(?:你(?:说的)?|你这|这)[一二两三四五六七八九十\d]+(?:条|项)[，,]?(?:我)?(?:应下(?:了)?|应承(?:了)?|答应(?:了)?|同意(?:了)?)/u.test(sentence);
+      const numberedAssent=allowShort && /(?:你(?:说的)?|你这|这)[一二两三四五六七八九十\d]+(?:条|项)[，,]?(?:我)?(?:应下(?:了)?|应承(?:了)?|答应(?:了)?|同意(?:了)?|应(?=$|[，,]))/u.test(sentence);
       const accept=!!explicitAccept
         || namedSelf
         || acknowledgement

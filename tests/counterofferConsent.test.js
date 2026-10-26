@@ -8,6 +8,16 @@ import {counterpartyCabinetOffers,counterpartyDisputeOffers,counterpartyDisclosu
 const base=()=>ensureSimulationMemory({worldState:{location:'药铺',protagonist:{name:'闻雪照',inventory:['养魂丹']}},simulation:{actors:[{id:'su',name:'苏月白',location:'药铺',status:'在场'},{id:'lin',name:'林青',location:'药铺',status:'在场'}]}});
 function turn(memory,n,user,assistant){const context={userMessage:{id:`u${n}`,content:user},assistantMessage:{id:`a${n}`,content:assistant}};const envelope=groundTurnLedgerEnvelope(memory,null,context);return envelope?adjudicateActionEnvelope({memory,envelope,evidenceContext:context}).memory:memory;}
 const first='苏月白说：「原短存我不接。」她指向柜子。「这格柜空着，地方我让给你，从现在起到午前。丹你自己放进去，钥匙你自己收着，不收费。」';
+test('a short numbered assent and later inspection both retain exact evidence',()=>{
+ const opts={counterparty:'苏月白',player:'闻雪照',actors:['苏月白','林青'],terms:'免费保管一枚养魂丹至今日酉时，我可随时取回，不加手续或其他要求',allowShort:true};
+ for(const content of ['苏月白说：「你这三条我应。」','苏月白说：「你说的三项，我应。」'])assert.equal(counterpartyResponse({...opts,content})?.decision,'accepted',content);
+ for(const content of ['苏月白说：「你这三条我不应。」','苏月白说：「你这三条我应先考虑。」','苏月白问：「你这三条我应？」','苏月白说：「假如你这三条我应。」','林青说：「你这三条我应。」'])assert.notEqual(counterpartyResponse({...opts,content})?.decision,'accepted',content);
+ assert.notEqual(counterpartyResponse({...opts,allowShort:false,content:'苏月白说：「你这三条我应。」'})?.decision,'accepted');
+ const user='我想商量短存：短存条件是免费保管一枚养魂丹至今日酉时，我可随时取回，不加手续或其他要求。请苏月白回应。';
+ const reply='苏月白说：「你这三条我应。」她说：「放进去前我得先看一眼丹。」';let m=turn(base(),1,user,reply),c=m.worldState.commitments[0];assert.equal(c.status,'proposed');assert.equal(c.counterpartyResponse.decision,'uncertain');assert.ok(c.counterpartyResponse.quote.includes('你这三条我应'));assert.ok(c.counterpartyResponse.observations.some(o=>o.kind==='inspection'&&o.quote.includes('看一眼丹')));
+ m=turn(m,2,'我同意短存，免费保管一枚养魂丹至今日酉时，我可随时取回，不加手续或其他要求。','苏月白沉默。');assert.equal(m.worldState.commitments[0].status,'proposed');
+ m=turn(m,3,'请确认原条件。','苏月白说：「我同意原条件，不必验看。」');assert.equal(m.worldState.commitments[0].status,'committed');
+});
 test('a later self-service alternative cannot inherit earlier acceptance of custody',()=>{
  const user='我想商量短存：短存条件是免费保管一枚养魂丹至今日酉时，我可随时取回，不加手续或其他要求。请苏月白回应。';
  const second='苏月白说：「好。」她指着木匣说：「就这一格，酉时之前你随时来取，我不收灵石。丹我不碰。你自己放，自己取。」';
