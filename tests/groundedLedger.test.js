@@ -84,6 +84,18 @@ test('brief replies cannot be attributed to another speaker, another question, o
  m.worldState.commitments.push({id:'q',title:'借柜',terms:'到午前',counterparty:'苏月白',status:'proposed',history:[]});
  const context={userMessage:{id:'u2',content:'请苏月白回应原方案。'},assistantMessage:{id:'a2',content:'苏月白说：「可以。」'}};const env=groundTurnLedgerEnvelope(m,null,context);const next=env?adjudicateActionEnvelope({memory:m,envelope:env,evidenceContext:context}).memory:m;assert.ok(next.worldState.commitments.every(x=>x.counterpartyResponse?.decision!=='accepted'));
 });
+test('an attributed affirmative followed by a restatement is consent only when it retains the original terms',()=>{
+ const opts={counterparty:'苏月白',player:'闻雪照',actors:['苏月白','林青'],terms:'免费保管至今日酉时，不加手续',allowShort:true};
+ const good='苏月白听完闻雪照的提议，答复：「可以。免费替你保管到今日酉时，随时取回，不加手续。」';
+ assert.equal(counterpartyResponse({...opts,content:good})?.decision,'accepted');
+ for(const content of ['苏月白说：「可以。免费替你保管到今日午时。」','苏月白说：「可以。免费保管到今日酉时，但是你必须先交押金。」','苏月白说：「我同意吗？」','苏月白说：「我没说我同意。」'])assert.notEqual(counterpartyResponse({...opts,content})?.decision,'accepted',content);
+});
+test('a temporal clause about a completed player remark does not steal the next NPC reply',()=>{
+ const opts={counterparty:'苏月白',player:'闻雪照',actors:['苏月白','林青'],terms:'免费保管至今日酉时',allowShort:true};
+ const good='苏月白在柜台后捣药。闻雪照把那句话说完的时候，她的杵停住了。她放下药杵，看向闻雪照。「不收钱。这是我答应的，不是我要你答应的。」';
+ assert.equal(counterpartyResponse({...opts,content:good})?.decision,'accepted');
+ for(const content of ['苏月白捣药。闻雪照把话说完的时候，林青开口：「我同意。」','苏月白捣药。闻雪照把话说完的时候，药僮走来，说：「我同意。」','苏月白捣药。闻雪照说：「我同意。」'])assert.notEqual(counterpartyResponse({...opts,content})?.decision,'accepted',content);
+});
 test('a question, hypothetical or negated inability does not become refusal of the original offer',()=>{
  const opts={counterparty:'苏月白',player:'闻雪照',actors:['苏月白'],terms:'免费保管至今日酉时'};
  for(const content of ['苏月白说：「原话我接不住吗？」','苏月白说：「如果原话我接不住，我会告诉你。」','苏月白说：「原话我不是接不住。」'])assert.notEqual(counterpartyResponse({...opts,content})?.decision,'declined',content);

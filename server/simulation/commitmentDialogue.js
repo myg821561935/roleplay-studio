@@ -11,7 +11,10 @@ function attributedQuotes({content='',counterparty='',player='',actors=[]}={}) {
   const result=[];
   for(const q of source.matchAll(/「([^」]+)」|“([^”]+)”|『([^』]+)』/gu)) {
     const prior=continuityProse(source.slice(0,q.index));
-    const hits=[...prior.matchAll(subject)].filter(x=>x[2].trim() && !/^\s*(?:的(?!声音)|手里|身上|面前)/u.test(x[2]));
+    const hits=[...prior.matchAll(subject)].filter(x=>x[2].trim() && !/^\s*(?:的(?!声音)|手里|身上|面前)/u.test(x[2])
+      // A finished remark inside a temporal subordinate clause is an earlier
+      // event, not an attribution of the following dialogue.
+      && !/^\s*(?:把|将)[^，,；;。！？]{0,24}(?:说完|讲完|问完|说毕)(?:的)?(?:时候|时|之后|以后|后)$/u.test(x[2].trim()));
     const last=hits.at(-1);
     // A short reply can be followed immediately by a named, italicized speaker
     // beat (“「可以。」*苏月白抬头…*「随时取。」”). An explicit speech
@@ -25,7 +28,7 @@ function attributedQuotes({content='',counterparty='',player='',actors=[]}={}) {
     if(after && !explicitBefore){result.push({text:q[1]||q[2]||q[3],quote:q[0],index:q.index});continue;}
     if(!last)continue;
     const tail=prior.slice(last.index+last[0].length);
-    if(/(?:客人|伙计|店员|少年|少女|陌生人|路人|另一人)[^。！？\n，,；;*]{0,20}(?:说|道|问|开口|出声)/u.test(tail))continue;
+    if(/(?:客人|顾客|伙计|店员|药僮|学徒|徒弟|少年|少女|陌生人|路人|另一人)[^。！？\n*]{0,30}(?:说|道|问|开口|出声)/u.test(tail))continue;
     result.push({text:q[1]||q[2]||q[3],quote:q[0],index:q.index});
   }
   return result;
@@ -131,10 +134,16 @@ export function counterpartyResponse({content='',counterparty='',player='',actor
       const question=q.text.slice(q.text.indexOf(sentence)+sentence.length).trimStart().startsWith('？') || q.text.slice(q.text.indexOf(sentence)+sentence.length).trimStart().startsWith('?');
       const uncertain=/(?:如果|假如|要是|也许|可能|是否|会不会)/u.test(sentence) || /(?:不是|并非|没有|并不是|不算)[^，,；;。！？]{0,8}(?:接不住|接不了|不能接)/u.test(sentence);
       if(decline && !question && !uncertain){events.push({decision:'declined',quote:q.quote.length<=1000?q.quote:sentence.trim(),index:q.index});continue;}
-      const accept=/(?:我(?:应了|答应|同意|接受)|(?:条件|方案|约定)(?:我)?(?:应了|答应|同意|接受)|(?:好|可以|行)[，,]?(?:就)?(?:按|依)(?:你|原|方才|先前|刚才|说定)|(?:我|我们|本铺|本店|药铺)(?:免费|替你|代你|替|代|为你|会|将|可以|就|便){0,4}(?:代管|保管|寄存|收存)(?:到|至|一枚|这枚|那枚|丹|，|,|。|$))/u.test(sentence)
+      const restatement=originalTime && replyTime===originalTime && /(?:代管|保管|寄存|收存)/u.test(q.text)
+        && !/(?:但是|不过|可是|但)[^。！？；;]{0,16}(?:必须|需要|得|要先|押金|手续|才能|才可|只限)|(?:如果|假如|要是|除非|前提是)[^。！？；;]{0,20}(?:才能|才可|必须|先)/u.test(q.text);
+      const briefWithRestatement=allowShort && /^(?:可以|好|行)[。！!]\s*/u.test(q.text.trim()) && !!restatement;
+      const explicitAccept=/(?:我(?:应了|答应|同意|接受)|(?:条件|方案|约定)(?:我)?(?:应了|答应|同意|接受)|(?:好|可以|行)[，,]?(?:就)?(?:按|依)(?:你|原|方才|先前|刚才|说定)|(?:我|我们|本铺|本店|药铺)(?:免费|替你|代你|替|代|为你|会|将|可以|就|便){0,4}(?:代管|保管|寄存|收存)(?:到|至|一枚|这枚|那枚|丹|，|,|。|$))/u.exec(sentence);
+      const accept=!!explicitAccept
         || (/^\s*(?:就)?依你\s*$/u.test(sentence) && !/(?:^|[。！？；;])\s*(?:就)?依你\s*[？?]/u.test(q.text))
-        || (allowShort && /^\s*(?:可以|好|行)\s*$/u.test(sentence) && /^(?:可以|好|行)[。！!]?$/u.test(q.text.trim()));
-      if(accept && !changedTerms && !/(?:不|没|未|不能|尚未|并非|没有|不会|如果|假如|若)[^，,；;。！？]{0,12}(?:应|答应|同意|接受|代管|保管|寄存|收存)/u.test(sentence))events.push({decision:'accepted',quote:q.quote.length<=1000?q.quote:sentence.trim(),index:q.index});
+        || (allowShort && /^\s*(?:可以|好|行)\s*$/u.test(sentence) && (/^(?:可以|好|行)[。！!]?$/u.test(q.text.trim()) || briefWithRestatement));
+      const acceptAt=explicitAccept?.index??sentence.search(/依你|可以|好|行/u);
+      const preceding=sentence.slice(0,Math.max(0,acceptAt)).split(/[，,]/u).at(-1)||'';
+      if(accept && !changedTerms && !question && !uncertain && !/(?:不|没|未|不能|尚未|并非|没有|不会|如果|假如|若)[^，,；;。！？]{0,12}$/u.test(preceding))events.push({decision:'accepted',quote:q.quote.length<=1000?q.quote:sentence.trim(),index:q.index});
     }
   }
   // A clearly attributed nod is an ordinary response to the current offer,
