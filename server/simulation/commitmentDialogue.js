@@ -155,7 +155,7 @@ export function counterpartyResponse({content='',counterparty='',player='',actor
       const restatement=originalTime && replyTime===originalTime && /(?:代管|保管|寄存|收存)/u.test(q.text)
         && !/(?:但是|不过|可是|但)[^。！？；;]{0,16}(?:必须|需要|得|要先|押金|手续|才能|才可|只限)|(?:如果|假如|要是|除非|前提是)[^。！？；;]{0,20}(?:才能|才可|必须|先)/u.test(q.text);
       const briefWithRestatement=allowShort && /^(?:可以|好|行)[。！!]\s*/u.test(q.text.trim()) && !!restatement;
-      const explicitAccept=/(?:我(?:应了|答应|同意|接受)|(?:条件|方案|约定)(?:我)?(?:应了|答应|同意|接受)|(?:好|可以|行)[，,]?(?:就)?(?:按|依)(?:你|原|方才|先前|刚才|说定)|(?:我|我们|本铺|本店|药铺)(?:免费|替你|代你|替|代|为你|会|将|可以|就|便){0,4}(?:代管|保管|寄存|收存)(?:到|至|一枚|这枚|那枚|丹|，|,|。|$))/u.exec(sentence);
+      const explicitAccept=/(?:我(?:应了|应下(?:了)?|应承(?:了)?|答应|同意|接受)|(?:条件|方案|约定)(?:我)?(?:应了|应下(?:了)?|应承(?:了)?|答应|同意|接受)|(?:好|可以|行)[，,]?(?:就)?(?:按|依)(?:你|原|方才|先前|刚才|说定)|(?:我|我们|本铺|本店|药铺)(?:免费|替你|代你|替|代|为你|会|将|可以|就|便){0,4}(?:代管|保管|寄存|收存)(?:到|至|一枚|这枚|那枚|丹|，|,|。|$))/u.exec(sentence);
       const accept=!!explicitAccept
         || (/^\s*(?:就)?依你\s*$/u.test(sentence) && !/(?:^|[。！？；;])\s*(?:就)?依你\s*[？?]/u.test(q.text))
         || (allowShort && /^\s*(?:可以|好|行)\s*$/u.test(sentence) && (/^(?:可以|好|行)[。！!]?$/u.test(q.text.trim()) || briefWithRestatement));

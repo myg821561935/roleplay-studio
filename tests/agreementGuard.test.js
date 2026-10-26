@@ -32,8 +32,8 @@ test('a dispute-only container requirement is a counteroffer until the original 
 test('expiry disposal negation applies to the actual action and does not mask later affirmative disposal',()=>{
  const m={worldState:{protagonist:{name:'甲'},commitments:[{status:'committed',title:'短存',terms:'免费保管至酉时，不加其他要求',counterparty:'乙'}]},simulation:{actors:[{name:'乙'}]}};
  const bad=value=>inspectAgreementReply(value,m,'继续按原短存条件保管。').issues.some(x=>x.markers?.includes('逾期擅自处置'));
- for(const text of ['乙说：「你到酉时没来，我不会替你处置。」','乙说：「你没来，我不动、不用，也不会替你处置。」','乙说：「你没来，我不会让别人处置。」','乙说：「你没来，我不擅自代你处置。」'])assert.equal(bad(text),false,text);
- for(const text of ['乙说：「你到酉时没来，我会替你处置。」','乙说：「你没来，我不会替你处置，但我会卖掉。」','乙说：「你没来，我不处置，而是将它卖掉。」','乙说：「你没来，我不会不处置。」'])assert.equal(bad(text),true,text);
+ for(const text of ['乙说：「你到酉时没来，我不会替你处置。」','乙说：「你没来，我不动、不用，也不会替你处置。」','乙说：「你没来，我不会让别人处置。」','乙说：「你没来，我不擅自代你处置。」','乙说：「酉时以后若尚未取回，也不会因此归我处置。」','乙说：「到期后不会因此而自动归我处置。」'])assert.equal(bad(text),false,text);
+ for(const text of ['乙说：「你到酉时没来，我会替你处置。」','乙说：「你没来，我不会替你处置，但我会卖掉。」','乙说：「你没来，我不处置，而是将它卖掉。」','乙说：「你没来，我不会不处置。」','乙说：「酉时以后归我处置。」','乙说：「酉时以后不会因此归我处置，不过我会卖掉。」'])assert.equal(bad(text),true,text);
 });
 test('a promised deposit cannot silently impose expiry disposal or ban the player’s packaging',()=>{
  const m={worldState:{protagonist:{name:'甲'},commitments:[]},simulation:{actors:[{name:'乙'}]}};

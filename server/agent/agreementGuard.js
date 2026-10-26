@@ -61,12 +61,12 @@ function positivelyMentions(terms, marker) {
 function positiveExpiryDisposal(sentence) {
   const trigger=/(?:逾期|过期|到期|(?:酉|戌|亥|子|丑|寅|卯|辰|巳|午|未|申)时(?:之后|以后|过后)|(?:你|人)(?:到(?:今日|今天)?(?:酉|戌|亥|子|丑|寅|卯|辰|巳|午|未|申)时)?(?:若|要是|如果)?(?:不来|没来|不取|没取|未取))/u.exec(sentence);
   if(!trigger)return null;
-  const operations=/处置|丢弃|扔掉|销毁|变卖|卖掉|充公|没收|归我|归店里|当作无主|视为无主/gu;
+  const operations=/归(?:我|店里)(?:处置)?|处置|丢弃|扔掉|销毁|变卖|卖掉|充公|没收|当作无主|视为无主/gu;
   for(const operation of sentence.matchAll(operations)) {
     if(operation.index<trigger.index || operation.index-trigger.index>80)continue;
     const prefix=sentence.slice(trigger.index,operation.index).split(/[，,、]|但是|不过|然而|反而|而且|而是|但|却/u).at(-1)||'';
-    const doubleNegative=/(?:不|不会)(?:再)?不(?:擅自|自行|直接|替你|代你|帮你|代为){0,4}$/u.test(prefix);
-    const negative=/(?:不|不会|不予|不再|不能|不得|禁止)(?:再|擅自|自行|直接|替你|替主人|帮你|代你|代为|把它|将其|让别人|让他人|让第三人){0,5}$/u.test(prefix);
+    const doubleNegative=/(?:不|不会)(?:再)?不(?:因此而|因此|因而|自动|擅自|自行|直接|替你|代你|帮你|代为){0,5}$/u.test(prefix);
+    const negative=/(?:不|不会|不予|不再|不能|不得|禁止)(?:因此而|因此|因而|自动|再|擅自|自行|直接|替你|替主人|帮你|代你|代为|把它|将其|让别人|让他人|让第三人){0,6}$/u.test(prefix);
     if(negative && !doubleNegative)continue;
     return {0:sentence.slice(trigger.index,operation.index+operation[0].length),index:trigger.index};
   }
