@@ -5,9 +5,9 @@ const text = value => String(value || '').trim();
 const normalize = value => text(value).replace(/\s+/gu, '').toLocaleLowerCase();
 const traveling = value => /^(?:traveling|travelling|in[- ]transit|en[- ]route)$/iu.test(text(value)) || /途中|赶路中/u.test(text(value));
 const knownPlace = value => value && !/^(?:未知|未定|待确认|unknown|unspecified)$/iu.test(value);
-const localSpot = /^(?:的)?(?:柜台|药柜|桌|桌子|门|窗)(?:前|后|旁|边|内侧)?$/u;
+const localSpot = /^(?:的)?(?:柜台|药柜|桌|桌子|门|窗)(?:前|后|旁|边|内侧)?(?:[一二三四五六七八九十数几\d]+步(?:远)?)?$/u;
 const venue = /^(药铺|客栈|茶馆|书房|院子|大厅)$/u;
-const localSuffix = /(?:的)?(?:柜台|药柜|桌子|桌|门|窗)(?:前|后|旁|边|内侧)?$/u;
+const localSuffix = /(?:的)?(?:柜台|药柜|桌子|桌|门|窗)(?:前|后|旁|边|内侧)?(?:[一二三四五六七八九十数几\d]+步(?:远)?)?$/u;
 
 function compatibleLocalScene(left, right) {
   const parts = value => normalize(value).split(/[·/]/u);

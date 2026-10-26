@@ -60,6 +60,16 @@ test('world-state arbiter rejects stale revisions and failed conditions', () => 
   assert.equal(conditional.memory.worldState.flags.enteredVault, undefined);
 });
 
+test('a partial adjudication does not publish the model summary of rejected actions as fact',()=>{
+ const memory=seededMemory();memory.worldState.flags.doorOpen=false;
+ const {result}=adjudicateActionEnvelope({memory,envelope:{summary:'已经打开暗门并进入内室',actions:[
+  {type:'state.set',path:'flags.lampLit',value:true},
+  {type:'state.set',path:'flags.enteredVault',value:true,conditions:[{path:'flags.doorOpen',operator:'eq',value:true}]}
+ ]}});
+ assert.equal(result.status,'partial');assert.equal(result.accepted.length,1);assert.equal(result.rejected.length,1);
+ assert.doesNotMatch(result.summary,/进入内室/);assert.match(result.summary,/1项动作已接受，1项未通过/);
+});
+
 test('action history replays from baseline after a regenerated reply', () => {
   const initial = seededMemory();
   const first = adjudicateActionEnvelope({

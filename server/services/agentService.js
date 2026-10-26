@@ -1178,8 +1178,9 @@ export class AgentService {
       const latestAssistant = [...(Array.isArray(session.messages) ? session.messages : [])]
         .reverse()
         .find((message) => message?.role === 'assistant' && message?.excluded !== true && message?.contextExcluded !== true);
-      const allowWorldStatePatch = turnFrameAllowsFactAdmission(latestAssistant?.turnFrame)
-        || ['accepted', 'partial'].includes(String(latestAssistant?.adjudication?.status || ''));
+      const allowWorldStatePatch = latestAssistant?.adjudication?.unresolvedItemRejection !== true
+        && (turnFrameAllowsFactAdmission(latestAssistant?.turnFrame)
+          || ['accepted', 'partial'].includes(String(latestAssistant?.adjudication?.status || '')));
       session.memory = applyFactExtractionResult(session.memory, result.content, {
         narrativeContext,
         allowWorldStatePatch,

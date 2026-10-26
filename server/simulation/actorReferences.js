@@ -44,7 +44,7 @@ function unknownSubjectAfterAnchor(prior, names, { ignoreInanimate = false } = {
   const tail=prior.slice(last.at+last.name.length);
   return tail.split(/[。！？\n，,；;]/u).slice(1).some(raw=>{
     const clause=raw.trim().replace(/^[*\s]+/u,'');
-    const subject=clause.match(/^([\u4e00-\u9fff]{1,16}?)(?=接了|接过|接住|道声|掏|推门|迈步|跨出|出门|走出|走向|走远|离开|转身)/u)?.[1];
+    const subject=clause.match(/^([\u4e00-\u9fff]{1,16}?)(?=接了|接过|接住|道声|掏|推门|迈步|跨出|出门|走出|走向|走远|离开|转身|站起来|起身)/u)?.[1];
     const moving=clause.match(/^([\u4e00-\u9fff]{1,16}?)(?=路过|经过|走过|穿过|进来|过来|从[^，,；;。]{1,16}?(?:过了|走过|经过|路过|滚过|滑过|走来|进来|穿过))/u)?.[1];
     // Passing people and moving conveyances interrupt the discourse subject.
     // Background light, wind or sounds do not automatically replace a person.

@@ -248,10 +248,49 @@ function observedBoxPlacements(narrative, box, actorNames, player) {
   }
   return placements;
 }
+
+// A current explicit statement that a named tracked item remains with the
+// player contradicts a completed handover invented in a player-labelled plot.
+// Keep this narrow: quotes, plans and an NPC's own actions are not player acts.
+function playerPossessionContradictions(content, memory, user) {
+  const player=memory?.worldState?.protagonist?.name || '';
+  if(!player)return [];
+  const items=initialItemLedger(memory).filter(item=>item.holder===player);
+  const names=mentionedItemNames({items,content:user});
+  const escaped=value=>String(value).replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+  const marked=String(content).match(/<plot>([\s\S]*?)<\/plot>/iu)?.[1] || String(content);
+  const marker=new RegExp(`【${escaped(player)}】|\\[${escaped(player)}\\]`,'u').exec(marked);
+  let portion=marker ? marked.slice(marker.index+marker[0].length).split(/【[^】]+】|\[[^\]]+\]|<\/plot>/u)[0] : marked;
+  const otherNames=rows(memory?.simulation?.actors).map(x=>x.name).filter(x=>x && x!==player);
+  const firstOther=otherNames.map(name=>portion.indexOf(name)).filter(x=>x>=0).sort((a,b)=>a-b)[0];
+  if(marker && firstOther!==undefined)portion=portion.slice(0,firstOther);
+  const prose=continuityProse(portion.replace(/“[^”]*”|「[^」]*」|『[^』]*』|"[^"\n]*"/gu,''));
+  const issues=[];
+  for(const name of names){
+    const kind=name.endsWith('丹')?'丹(?:药)?':name.endsWith('信')?'信(?:件)?':escaped(name);
+    const still=new RegExp(`(?:${escaped(name)}|${kind})(?:还|仍|仍然|依然)(?:在|由)(?:我|本人|${escaped(player)})(?:这里|身上|手里|持有|带着)?`,'u');
+    if(!still.test(user))continue;
+    const clauses=prose.split(/[。！？\n]/u).map(x=>x.replace(/^[*\s]+|[*\s]+$/gu,'').trim()).filter(Boolean);
+    const named=clauses.findIndex(x=>x.includes(name) || new RegExp(kind,'u').test(x));
+    if(named<0)continue;
+    const claim=clauses.slice(named,named+3).find(clause=>{
+      if(!marker && !clause.startsWith(player))return false;
+      if(!/^(?:她|他|我|你)?(?:把|将)/u.test(clause) && !clause.startsWith(player))return false;
+      const action=clause.match(/(?:放进|放入|交给|递给|交出|送给|放在|放到|放回)/u);
+      if(!action)return false;
+      const prefix=clause.slice(0,action.index);
+      if(/(?:没|不|尚未|还没|并未|准备|打算|想|若|如果|假如|要是)[^，,；;]{0,30}$/u.test(prefix))return false;
+      return prefix.includes(name) || new RegExp(kind,'u').test(prefix) || /(?:那|这)(?:一)?(?:枚|颗|封|个)|(?:它|此物)/u.test(prefix);
+    });
+    if(claim)issues.push({kind:'player-possession-contradiction',evidence:`玩家明确表示${name}仍由自己持有，但正文代玩家完成了交出或放置：${claim.slice(0,160)}。不要补写玩家动作。`});
+  }
+  return issues;
+}
 export function inspectAgreementReply(content, memory, userMessage) {
   const scope = agreementScope(memory, userMessage);
   const narrative = parseRoleplayResponse(extractActionEnvelope(text(content)).content).content;
   const grounding = inspectTurnGrounding(narrative, memory, userMessage);
+  grounding.issues.push(...playerPossessionContradictions(extractActionEnvelope(text(content)).content,memory,text(userMessage)));
   if (!scope.active || /(?:我要求|我要|请你|重新)(?:重新)?(?:协商|议价|谈条件)|我(?:同意|接受).{0,24}(?:新条件|新方案)/u.test(scope.user)) return grounding;
   const issues = [...grounding.issues];
   const trace=[];

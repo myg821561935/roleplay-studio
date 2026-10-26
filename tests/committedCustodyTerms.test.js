@@ -6,6 +6,36 @@ const terms='免费保管一枚凝露丹至今日酉时，我可随时取回，�
 const user=`我同意短存，${terms}。丹还在我这里。`;
 const memory=(status='proposed')=>ensureSimulationMemory({worldState:{location:'药铺',protagonist:{name:'沈砚',inventory:['凝露丹']},commitments:[{id:'p',title:'短存',terms,actor:'沈砚',counterparty:'陈舟',status,history:[]}]},simulation:{actors:[{id:'chen',name:'陈舟',location:'药铺',status:'在场'},{id:'lin',name:'林青',location:'药铺',status:'在场'}]}});
 const kinds=(reply,m=memory(),u=user)=>inspectAgreementReply(reply,m,u).issues.map(x=>x.kind);
+test('a player-labelled invented handover contradicts the explicit current possession statement',()=>{
+ const reply='<plot>【沈砚】*她从三枚凝露丹里拈出一枚。*\n\n*她把那一枚放进青瓷匣。*\n\n*陈舟合上匣盖。*</plot>';
+ assert.ok(kinds(reply).includes('player-possession-contradiction'));
+ assert.ok(kinds('沈砚把凝露丹放进青瓷匣。').includes('player-possession-contradiction'));
+});
+test('quoted, negated, planned and explicitly authorised player actions do not become an invented handover',()=>{
+ for(const reply of [
+  '<plot>【沈砚】*她没有把凝露丹放进青瓷匣。*</plot>',
+  '<plot>【沈砚】*她想把凝露丹放进青瓷匣，但还没有动手。*</plot>',
+  '<plot>【沈砚】「我把凝露丹放进青瓷匣了吗？」</plot>',
+  '<plot>【陈舟】*她把自己的药丸放进青瓷匣。*</plot>'
+  ,'陈舟看着沈砚，把自己的丹放进匣子。'
+ ])assert.ok(!kinds(reply).includes('player-possession-contradiction'),reply);
+ assert.ok(!kinds('<plot>【沈砚】*她把凝露丹放进青瓷匣。*</plot>',memory(),'我把凝露丹放进青瓷匣。').includes('player-possession-contradiction'));
+});
+test('a fabricated player handover is corrected before a real service save and reload',async t=>{
+ const {mkdtemp,rm}=await import('node:fs/promises'),{tmpdir}=await import('node:os'),{join}=await import('node:path');
+ const {JsonStore}=await import('../server/lib/jsonStore.js'),{ConfigService}=await import('../server/config/configService.js');
+ const {SessionService}=await import('../server/services/sessionService.js'),{AgentService}=await import('../server/services/agentService.js');
+ const root=await mkdtemp(join(tmpdir(),'player-possession-'));t.after(()=>rm(root,{recursive:true,force:true}));
+ const config=new ConfigService(new JsonStore(root));await config.saveProviders({activeProviderId:'fake',providers:[{id:'fake',kind:'openai-compatible',baseUrl:'https://example.invalid',apiKey:'fake',model:'fake'}]});
+ let sessions=new SessionService(new JsonStore(root)),s=await sessions.getSession('main');s.memory=memory();await sessions.saveSession(s);
+ const draft='<plot>【沈砚】*她从凝露丹里拈出一枚。*\n\n*她把那一枚放进青瓷匣。*</plot>';
+ const answer='<plot>【陈舟】*陈舟点头。*「好，丹还在你那里，等你决定交付。」</plot>';
+ let calls=0;const providerClient={complete:async({messages})=>{if(/事实提取器|记忆整理器/u.test(messages[0]?.content))return {content:'{}'};return {content:++calls===1?draft:answer};}};
+ const agent=new AgentService({configService:config,sessionService:sessions,providerClient});const result=await agent.sendMessage({sessionId:'main',content:user});await agent.backgroundMaintenance.flush();
+ sessions=new SessionService(new JsonStore(root));s=await sessions.getSession('main');
+ assert.equal(calls,2);assert.equal(result.reply.agreementIntegrity.repaired,true);assert.ok(result.reply.agreementIntegrity.issues.some(x=>x.kind==='player-possession-contradiction'));
+ assert.ok(!s.messages.some(x=>x.content.includes('放进青瓷匣')));assert.equal(s.memory.worldState.commitments[0].status,'committed');
+});
 const cases=[
  ['新增代取限制','陈舟把账册推过来，在条件后补了一句：不可代取。','unconfirmed-condition'],
  ['限定玩家本人亲自取','陈舟说：「只能你本人亲自取，别人来了我不给。」','unconfirmed-condition'],

@@ -69,7 +69,7 @@ export function resolveItemReferences({items=[],quote='',content='',actors=[],pl
   let containerSourceConflict=false;
   if(source==='assistant') for(const c of knownContainers){
     const label=compatibleContainers.includes(c)?woodenLabel:c;
-    const direct=new RegExp(`(?:把|将)(?:那只|这只|整只|那|这)?${escape(label)}(?:放|移|搬|端|取|挪|推)|^${escape(label)}被(?:放|移|搬|挪|推)`, 'u').test(quote);
+    const direct=new RegExp(`(?:把|将)(?:那只|这只|整只|那|这)?${escape(label)}(?:放|移|搬|端|取|挪|推|留在)|^${escape(label)}被(?:放|移|搬|挪|推)`, 'u').test(quote);
     const long=new RegExp(`(?:把|将)([^，,；;。！？]{0,64}?)${escape(label)}(?:搬到|搬至|挪到|挪至|移到|移至|推到|推至|放到|放在|放回|端到|端至)`, 'u').exec(quote);
     if(!direct && (!long || /从|取出|拿出/u.test(long[1])))continue;
     const sourcePlace=long?placeOf(long[1]):'';

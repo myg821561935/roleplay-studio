@@ -80,7 +80,11 @@ export function adjudicateActionEnvelope({ memory, envelope, evidenceContext, no
       envelopeId: normalized.id,
       protocol: normalized.spec,
       actorId: normalized.actorId,
-      summary: normalized.summary,
+      // A model-authored envelope summary can describe actions that were
+      // rejected. Do not publish it as the result of a partial adjudication.
+      summary: rejected.length
+        ? `本轮${accepted.length}项动作已接受，${rejected.length}项未通过；以具体裁决与已保存状态为准。`
+        : normalized.summary,
       revisionBefore,
       revisionAfter: Number(next.simulation.revision || revisionBefore),
       accepted,

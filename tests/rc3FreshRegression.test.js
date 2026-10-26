@@ -57,3 +57,7 @@ test('a qualified shop room does not erase a present actor with the shorter shop
  m.simulation.actors[0].location='北街';
  assert.equal(actorScenePresence(m,'陈舟'),'absent');
 });
+test('a position measured in steps from the counter remains inside the shop',()=>{
+ const m=base();m.simulation.actors[0].location='柜台前三步';
+ assert.notEqual(actorScenePresence(m,'陈舟'),'absent');
+});

@@ -8,6 +8,14 @@ const make=()=>ensureSimulationMemory({worldState:{protagonist:{name:'闻雪照'
 const user='闻雪照把一枚养魂丹放在柜台。短存现在可以实际收存，请苏月白把这枚丹放进木匣，仍归我所有。';
 function apply(content){const m=make(),ctx={userMessage:{id:'u',content:user},assistantMessage:{id:'a',content}},e=groundTurnLedgerEnvelope(m,null,ctx);return adjudicateActionEnvelope({memory:m,envelope:e,evidenceContext:ctx}).memory;}
 const deposited=m=>initialItemLedger(m).find(x=>x.name==='养魂丹'&&x.holder!=='闻雪照');
+test('plain wooden box remains the item container and a later release moves the whole box',()=>{
+ const m=apply('苏月白把一枚养魂丹放进木匣，合上匣盖，将木匣留在柜台后。她的手离开匣盖。');
+ const item=deposited(m);assert.ok(item);assert.equal(item.container,'木匣');assert.equal(item.holder,'');assert.equal(item.custodian,'苏月白');assert.equal(item.location,'柜台后');
+});
+for(const later of ['没有将木匣留在柜台后','打算将木匣留在柜台后','尚未将木匣留在柜台后'])test(`a denied or planned release does not move the box: ${later}`,()=>{
+ const m=apply(`苏月白把一枚养魂丹放进木匣，合上匣盖，${later}。`),item=deposited(m);
+ assert.ok(item);assert.equal(item.container,'木匣');assert.notEqual(item.location,'柜台后');
+});
 test('wooden boxes match by explicit material but do not equate incompatible materials',()=>{
  for(const label of ['杉木小匣','杉木盒','木盒','木匣','樟木木匣'])assert.equal(containersEquivalent('木匣',label),true,label);
  for(const label of ['匣','小匣','方匣','瓷匣','铁匣','竹匣','杉木桌','杉木盒旁'])assert.equal(containersEquivalent('木匣',label),false,label);

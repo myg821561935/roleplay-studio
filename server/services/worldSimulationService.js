@@ -15,6 +15,7 @@ import {
 } from '../agent/cardRuntime.js';
 import { syncCharacterRegistry } from '../agent/characterRegistry.js';
 import { reconcileMessagePresence } from '../simulation/actorPresence.js';
+import { reconcileRejectedItemClaims } from '../agent/rejectedItemClaims.js';
 
 export class WorldSimulationService {
   constructor({ sessionService, resolveCharacterPresets }) {
@@ -122,6 +123,9 @@ export class WorldSimulationService {
     }
     if (adjudication) {
       assistantMessage.adjudication = summarizeAdjudication(adjudication);
+      if (reconcileRejectedItemClaims(assistantMessage, adjudication, session.memory)) {
+        assistantMessage.adjudication.unresolvedItemRejection = true;
+      }
     }
     if (actionError) {
       assistantMessage.actionError = {
