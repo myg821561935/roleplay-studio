@@ -400,3 +400,26 @@ test('a route along an alley records departure without inferring arrival at the 
  const actor=r.memory.simulation.actors.find(x=>x.name==='苏月白');
  assert.equal(actor.status,'已离场');assert.match(actor.location,/巷子的东头.*途中/u);
 });
+
+test('a trip to a doorway fixture followed by the same actor returning keeps final scene',()=>{
+ const m=memory();m.worldState.location='药铺';const actor=m.simulation.actors.find(x=>x.name==='苏月白');actor.location='药铺';actor.status='在场';
+ const content='苏月白走到内间门口那排药柜前，拉开抽屉，回来时手里多了一块干净的粗布。';
+ const context={userMessage:{id:'return-local-u',content:'继续。'},assistantMessage:{id:'return-local-a',content}};const envelope=groundTurnLedgerEnvelope(m,null,context);const after=envelope?adjudicateActionEnvelope({memory:m,envelope,evidenceContext:context}).memory:m;
+ assert.equal(after.simulation.actors.find(x=>x.name==='苏月白').location,'药铺');assert.equal(actorScenePresence(after,'苏月白'),'present');
+ const msg={turnFrame:{validation:{status:'accepted'},scene:{location:'药铺',presentActors:['闻雪照']}}};reconcileMessagePresence(msg,after);assert.ok(msg.turnFrame.scene.presentActors.includes('苏月白'));
+});
+test('a local doorway visit without return or another actor returning does not imply the original person returned',()=>{
+ for(const content of ['苏月白走到内间门口那排药柜前，拉开抽屉。','苏月白走到内间门口那排药柜前，药童回来时手里拿着布。']){
+  const m=memory();m.worldState.location='药铺';const actor=m.simulation.actors.find(x=>x.name==='苏月白');actor.location='药铺';actor.status='在场';const context={userMessage:{id:'return-negative-u',content:'继续。'},assistantMessage:{id:'return-negative-a',content}};const envelope=groundTurnLedgerEnvelope(m,null,context);const after=envelope?adjudicateActionEnvelope({memory:m,envelope,evidenceContext:context}).memory:m;assert.notEqual(after.simulation.actors.find(x=>x.name==='苏月白').location,'药铺',content);
+ }
+});
+
+test('a local fixture visit with an explicitly resumed return in the next sentence keeps the actor in scene',()=>{
+ const m=memory();m.worldState.location='药铺';const actor=m.simulation.actors.find(x=>x.name==='苏月白');actor.location='药铺';actor.status='在场';
+ const content='苏月白走到内间门口那排药柜前，拉开抽屉。抽屉里压着药包，她把它们挪到下面一层，回来时手里多了一块布。';const context={userMessage:{id:'return-next-u',content:'继续。'},assistantMessage:{id:'return-next-a',content}};const envelope=groundTurnLedgerEnvelope(m,null,context);const after=envelope?adjudicateActionEnvelope({memory:m,envelope,evidenceContext:context}).memory:m;
+ assert.equal(after.simulation.actors.find(x=>x.name==='苏月白').location,'药铺');assert.equal(actorScenePresence(after,'苏月白'),'present');
+});
+
+test('an observed local return makes an initially background actor present in the frame',()=>{
+ const m=memory();m.worldState.location='药铺';const actor=m.simulation.actors.find(x=>x.name==='苏月白');actor.location='药铺';actor.status='background-active';const content='苏月白走到药柜前，回来时手里多了一块布。';const context={userMessage:{id:'background-return-u',content:'继续。'},assistantMessage:{id:'background-return-a',content}};const envelope=groundTurnLedgerEnvelope(m,null,context);const after=envelope?adjudicateActionEnvelope({memory:m,envelope,evidenceContext:context}).memory:m;assert.equal(actorScenePresence(after,'苏月白'),'present');
+});

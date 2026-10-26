@@ -653,6 +653,21 @@ export function groundTurnLedgerEnvelope(memory, envelope, context = {}) {
     if(!quote || speculative.test(quote.replace(/(?:没有|并未|没)(?:回头|停步)/gu, '')) || !assistant.includes(quote))continue;
     const name=observedActor(projected,assistant,quote), actor=list(projected.simulation?.actors).find(x=>x.name===name);
     if(!actor || name===player || !hasPersonMovementSubject(quote,name))continue;
+    // A same-sentence trip to a local fixture followed by the same actor's
+    // return ends at the already grounded scene. Preserve that scene rather
+    // than committing the intermediate doorway as the final location.
+    const startPlace=clean(actor.location).replace(/[·\s]/gu,'');
+    const back=quote.match(/回来(?:时|后|了)(?=[，,；;\s]|手|身|脸|$)/u);
+    const toFixture=quote.match(/(?:走到|走向|移到)(?:[^，,；;。！？]{0,18})(?:门口|柜台|药柜|药架|货架|桌边|桌旁)/u);
+    const beforeBack=back?quote.slice(Math.max(0,back.index-8),back.index):'';
+    const otherPerson=[player,...actorNames].filter(x=>x && x!==name).some(x=>quote.includes(x));
+    if(back && toFixture && toFixture.index<back.index && startPlace && sceneLocation.endsWith(startPlace)
+      && /^(?:在场|present|background-active)$/iu.test(clean(actor.status)) && !travelByActor.has(actor.id) && !otherPerson
+      && !/(?:药童|伙计|客人|少年|少女|陌生人|另一个人|其他人|他)(?:随后|然后)?$/u.test(beforeBack)
+      && !/(?:没有|并未|尚未|还没|不曾|没|不会)[^，,；;。！？]{0,8}$/u.test(beforeBack)
+      && !/(?:离开|走出|进入|走进|迈进|去了)(?:药铺|店门|后堂|里间|内间|后院|街|巷)/u.test(quote)) {
+      travelByActor.set(actor.id,{actor,quote,location:actor.location,outside:false,index:assistant.indexOf(quote)});continue;
+    }
     const direction=quote.match(/(?:往|沿着?)([^，,；：*]{1,16}?)(?:去了|走去|走远)/u);
     const located=quote.match(new RegExp(`^(?:${escape(name)}|她|他)(?:此刻|现在|目前|此时)?(?:正在|已经在|位于|在)([^，,；：*]{2,24})`,'u'));
     const stopped=quote.match(new RegExp(`^(?:${escape(name)}|她|他)(?:走|行|跑|退)出[^，,；：*]{1,12}步[，,](?:忽然|随后|然后)?在([^，,；：*]{2,16}?)(?:停住|停下|站定)`,'u'));
@@ -694,6 +709,21 @@ export function groundTurnLedgerEnvelope(memory, envelope, context = {}) {
     } else if(departure && (!travelByActor.get(actor.id)?.outside || !/走后/u.test(quote))) {
       travelByActor.set(actor.id,{actor,quote,location:'场外（具体位置待确认）',outside:true,index:assistant.indexOf(quote)});
     }
+  }
+  // If the immediately following physical sentence resumes the same actor
+  // and says she returned, a doorway/fixture was only an intermediate stop.
+  // No return is inferred for a new named person or a hypothetical statement.
+  for(const [id,event] of travelByActor) {
+    const start=clean(event.actor.location).replace(/[·\s]/gu,'');
+    if(event.outside || !start || !sceneLocation.endsWith(start) || !/^(?:在场|present|background-active)$/iu.test(clean(event.actor.status))
+      || !/(?:门口|柜台|药柜|药架|货架|桌边|桌旁)/u.test(event.location))continue;
+    const tail=assistant.slice(event.index+event.quote.length).replace(/^[*\s。！？]+/u,'');
+    const next=continuityProse(tail).split(/[。！？\n]/u)[0]||'';
+    if(!/她(?:把|将|拿|取|放|收|挪)[^。！？]{0,80}[，,](?:随后|然后|接着)?回来(?:时|后|了)/u.test(next)
+      || /如果|假如|要是|准备|打算|尚未|没有|并未|还没/u.test(next)
+      || [player,...actorNames].filter(x=>x && x!==event.actor.name).some(x=>next.includes(x))
+      || /(?:药童|伙计|客人|少年|少女|陌生人|另一个人|他)(?:随后|然后)?回来/u.test(next))continue;
+    travelByActor.set(id,{...event,location:event.actor.location,outside:false});
   }
   const roomEvents=actorRoomEvents({content:assistant,actors:[player,...actorNames]});
   const sceneOriginal=clean(typeof memory.worldState?.location==='string'?memory.worldState.location:memory.worldState?.location?.current).replace(/\s/gu,'');

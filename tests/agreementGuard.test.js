@@ -205,3 +205,8 @@ test('third-party evidence risk is not a player pickup requirement',()=>{
  for(const text of ['「第三人只认册子，你留下的东西会成为他的凭据。」','「那人只认自己的规矩，这封信可能成为他的凭据。」'])assert.equal(noCondition(text),true,text);
  for(const text of ['「你必须出示凭据才能取回。」','「凭据我只认完整封条。」','「你先交押金，才能取回。」','「那人只认册子，但你必须提供凭据才能取回。」','「你答应过，要签字。」'])assert.equal(noCondition(text),false,text);
 });
+
+test('a non-condition aside is not renegotiation but later real conditions remain gated',()=>{
+ for(const value of ['「我只加一句不是条件的话——丹是你的。」','「我补充一句并非条件：我不会打开封泥。」'])assert.ok(!inspectAgreementReply(value,memory,userMessage).issues.some(x=>x.kind==='renegotiation-during-execution'),value);
+ for(const value of ['「我加一条条件，你必须签字。」','「我加一句不是条件的话，但你必须交押金才能取回。」'])assert.ok(inspectAgreementReply(value,memory,userMessage).issues.length,value);
+});
