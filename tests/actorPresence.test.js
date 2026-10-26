@@ -41,6 +41,23 @@ test('presence respects travel, qualified locations and co-travel without guessi
   assert.equal(sameSceneLocation('东巷', '东巷口'), false);
 });
 
+test('a shop-floor counter refines the same venue without proving an unconfirmed actor is present',()=>{
+ const m=memory();m.simulation.actors[0].location='药铺';m.simulation.actors[0].status='background-active';
+ for(const scene of ['药铺铺面柜台','药铺铺面柜台后','药铺铺面内侧柜台','药铺铺面里侧的柜台','药铺店面柜台']) {
+  m.worldState.location.current=scene;assert.equal(actorScenePresence(m,'陈舟'),'unknown',scene);
+  const msg=frameMessage(m);msg.turnFrame.scene.location=scene;reconcileMessagePresence(msg,m);
+  assert.ok(msg.turnFrame.scene.presentActors.includes('陈舟'),'an unknown venue-level location must not erase a model-present actor');
+ }
+ m.simulation.actors[0].status='在场';assert.equal(actorScenePresence(m,'陈舟'),'present');
+ m.simulation.actors[0].status='已离场';assert.equal(actorScenePresence(m,'陈舟'),'absent');
+});
+for(const [scene,actor]of [
+ ['药铺铺面柜台','药铺后堂'],['陈舟药铺铺面柜台','林青药铺'],
+ ['北城·药铺铺面柜台','南城·药铺'],['药铺铺面柜台','药铺门外']
+])test(`shop-floor alias does not merge different or departed places: ${scene} / ${actor}`,()=>{
+ const m=memory();m.worldState.location.current=scene;m.simulation.actors[0].location=actor;m.simulation.actors[0].status='在场';assert.equal(actorScenePresence(m,'陈舟'),'absent');
+});
+
 test('settled presence filters stale frame, speaker, panel and current-act affordances without changing facts', () => {
   const m = memory(), before = structuredClone(m), message = frameMessage(m);
   reconcileMessagePresence(message, m);

@@ -15,9 +15,9 @@ function compatibleLocalScene(left, right) {
   const aRoom = a.pop(), bRoom = b.pop();
   // Never erase two explicit geographical qualifiers or two shop owners.
   if (a.length && b.length && a.join('·') !== b.join('·')) return false;
-  const aSubroom=aRoom.match(/前堂|后堂|里间|外间/u)?.[0], bSubroom=bRoom.match(/前堂|后堂|里间|外间/u)?.[0];
+  const aSubroom=aRoom.match(/前堂|后堂|里间|外间|铺面|店面/u)?.[0], bSubroom=bRoom.match(/前堂|后堂|里间|外间|铺面|店面/u)?.[0];
   if(aSubroom && bSubroom && aSubroom!==bSubroom)return false;
-  const room = value => value.replace(localSuffix, '').replace(/(?:前堂|后堂|里间|外间|内|中|里)$/u, '');
+  const room = value => value.replace(localSuffix, '').replace(/(?:(?:铺面|店面)(?:内侧|里侧|内|中|里)?|前堂|后堂|里间|外间|内|中|里)$/u, '');
   const x = room(aRoom), y = room(bRoom);
   if (!x || !y) return !a.length && !b.length;
   return x === y || (venue.test(x) && y.endsWith(x)) || (venue.test(y) && x.endsWith(y));
@@ -59,7 +59,7 @@ export function actorScenePresence(memory, name, sceneLocation = currentSceneLoc
     // A short unqualified venue can be refined by its proprietor/room in the
     // frame. Treat that alias as uncertain, not evidence of physical absence.
     const venueAlias = !/[·/]/u.test(spot) && /药铺|客栈|茶馆|书房|院子|大厅/u.test(spot)
-      && sceneLeaf.includes(spot) && /^(?:前堂|后堂|里间|外间|内|中|里)?$/u.test(sceneLeaf.slice(sceneLeaf.indexOf(spot) + spot.length));
+      && sceneLeaf.includes(spot) && /^(?:前堂|后堂|里间|外间|铺面|店面|内|中|里)?$/u.test(sceneLeaf.slice(sceneLeaf.indexOf(spot) + spot.length));
     const local = localAlias || venueAlias || localSpot.test(spot) || bases.some(place => spot.startsWith(place) && localSpot.test(spot.slice(place.length)));
     if (!local) return 'absent';
   }
