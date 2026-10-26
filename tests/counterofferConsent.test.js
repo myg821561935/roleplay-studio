@@ -8,6 +8,14 @@ import {counterpartyCabinetOffers,counterpartyDisputeOffers,counterpartyDisclosu
 const base=()=>ensureSimulationMemory({worldState:{location:'药铺',protagonist:{name:'闻雪照',inventory:['养魂丹']}},simulation:{actors:[{id:'su',name:'苏月白',location:'药铺',status:'在场'},{id:'lin',name:'林青',location:'药铺',status:'在场'}]}});
 function turn(memory,n,user,assistant){const context={userMessage:{id:`u${n}`,content:user},assistantMessage:{id:`a${n}`,content:assistant}};const envelope=groundTurnLedgerEnvelope(memory,null,context);return envelope?adjudicateActionEnvelope({memory,envelope,evidenceContext:context}).memory:memory;}
 const first='苏月白说：「原短存我不接。」她指向柜子。「这格柜空着，地方我让给你，从现在起到午前。丹你自己放进去，钥匙你自己收着，不收费。」';
+test('a reported yes-or-no question is not an NPC refusal of the present proposal',()=>{
+ const opts={counterparty:'苏月白',player:'闻雪照',actors:['苏月白','林青'],terms:'免费保管一枚养魂丹至今日酉时，我可随时取回，不加手续或其他要求',allowShort:true};
+ for(const content of ['苏月白说：「有人问我收不收养魂丹。」','苏月白说：「客人问我接不接这枚丹。」','苏月白说：「我不问别人收不收丹。」'])assert.notEqual(counterpartyResponse({...opts,content})?.decision,'declined',content);
+ for(const content of ['苏月白说：「有人问我收不收丹，但我不收这枚丹。」','苏月白说：「我不收这枚丹，问我收不收都一样。」'])assert.equal(counterpartyResponse({...opts,content})?.decision,'declined',content);
+ for(const content of ['苏月白说：「你要存，我照你说的存。」','苏月白说：「你要寄，我按原条件保管。」'])assert.equal(counterpartyResponse({...opts,content})?.decision,'accepted',content);
+ for(const content of ['苏月白问：「你要存，我照你说的存？」','苏月白说：「你要存，我不能照你说的存。」','苏月白说：「你要存，我照你说的存，但你必须先交押金。」','林青说：「你要存，我照你说的存。」'])assert.notEqual(counterpartyResponse({...opts,content})?.decision,'accepted',content);
+ assert.notEqual(counterpartyResponse({...opts,allowShort:false,content:'苏月白说：「你要存，我照你说的存。」'})?.decision,'accepted');
+});
 test('a same-speaker restatement followed by an unqualified conclusion is preserved',()=>{
  const opts={counterparty:'苏月白',player:'闻雪照',actors:['苏月白','林青'],terms:'免费保管一枚养魂丹至今日酉时，我可随时取回，不加手续或其他要求',allowShort:true};
  const prefix='苏月白说：「免费，保管到今日酉时，你随时来取，不收手续，不留押。」她把条件复述回来。';

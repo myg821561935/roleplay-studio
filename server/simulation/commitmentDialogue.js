@@ -328,6 +328,9 @@ export function counterpartyResponse({content='',counterparty='',player='',actor
       && /(?:你(?:要|想|若)(?:取|拿|领)|随时(?:来)?取)[^！？\n]{0,100}我(?:就|便|会)?(?:出来)?(?:给你|还你|交还)/u.test(q.text)
       && !/(?:不(?:代管|保管|寄存|收存)|不出来给你|(?:必须|需要|得先|押金|手续费|才能|才可))/u.test(q.text);
     if(receiptOffer && !hasChangedTerms)events.push({decision:'accepted',quote:q.quote.length<=1000?q.quote:q.text.trim(),index:q.index});
+    const directOriginalStorage=allowShort && /你(?:要|想|若)(?:存|寄)[，,]?(?:我|本铺|本店)(?:就|便)?(?:照|按|依)(?:你说的|你方才说的|原条件|原方案)(?:存|寄|保管|收存)/u.test(q.text)
+      && !/(?:不|不能|不会|无法)[^，,；;。！？]{0,10}(?:照|按|依)|如果|假如|要是|也许|可能|[？?]/u.test(q.text);
+    if(directOriginalStorage && !hasChangedTerms)events.push({decision:'accepted',quote:q.quote.length<=1000?q.quote:q.text.trim(),index:q.index});
     // A direct affirmative followed by an offer to receive the named item
     // and return it on demand before the same deadline is an explicit response.
     const itemKinds=['丹','信','剑','玉牌','灯'].filter(k=>String(terms).includes(k));
@@ -340,7 +343,7 @@ export function counterpartyResponse({content='',counterparty='',player='',actor
     for(const sentence of q.text.split(/[。！？\n；;]/u)) {
       if(/转述|复述|你说过|你刚才说|(?:他|她|别人|旁人)(?:说|问|答应)|回忆|曾经|昨天|昨日/u.test(sentence))continue;
       const refusals=[...sentence.matchAll(/(?:我|这(?:短存|寄存|暂存|桩事)|这事|这方案|这个提议)[^，,；;。！？]{0,12}(?:不应|不答应|不同意|不接受|不接|不收(?!(?:(?:你|您|他|她|我|客人)(?:的)?)?(?:任何|一文|一分|一枚|一块|半块)?(?:钱|费用|手续费|保管费|灵石|押金|条子))|不做保|不做|不成)|(?:不应|不答应|不同意|不接受|不接)(?:这桩|这事|这提议|这个方案|短存|寄存)|原(?:话|条件|方案|提议)[^，,；;。！？]{0,8}(?:接不住|接不了|不能接)/gu)];
-      const decline=refusals.some(refusal=>!/[一二两三四五六七八九十\d]+(?:条|类|种|样)(?:[^，,；;。！？]{0,6})不收/u.test(refusal[0]));
+      const decline=refusals.some(refusal=>!/[一二两三四五六七八九十\d]+(?:条|类|种|样)(?:[^，,；;。！？]{0,6})不收|收不收|接不接/u.test(refusal[0]));
       const question=q.text.slice(q.text.indexOf(sentence)+sentence.length).trimStart().startsWith('？') || q.text.slice(q.text.indexOf(sentence)+sentence.length).trimStart().startsWith('?');
       const uncertain=/(?:如果|假如|要是|也许|可能|是否|会不会)/u.test(sentence) || /(?:不是|并非|没有|并不是|不算)[^，,；;。！？]{0,8}(?:接不住|接不了|不能接)/u.test(sentence);
       if(decline && !question && !uncertain){events.push({decision:'declined',quote:q.quote.length<=1000?q.quote:sentence.trim(),index:q.index});continue;}
