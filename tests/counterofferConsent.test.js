@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {ensureSimulationMemory} from '../server/simulation/npcSimulation.js';
 import {groundTurnLedgerEnvelope} from '../server/simulation/groundedLedger.js';
 import {adjudicateActionEnvelope} from '../server/simulation/worldStateArbiter.js';
-import {counterpartyCabinetOffers,counterpartyDisputeOffers,counterpartyDisclosureOffers,counterpartyEnumeratedOffers,counterpartySelfStoreOffers,counterpartySelfPlacementOffers,counterpartyInspectionOffers,counterpartyResponse} from '../server/simulation/commitmentDialogue.js';
+import {counterpartyCabinetOffers,counterpartyDisputeOffers,counterpartyDisclosureOffers,counterpartyEnumeratedOffers,counterpartySelfStoreOffers,counterpartySelfPlacementOffers,counterpartyInspectionOffers,counterpartyRetrievalOffers,counterpartyResponse} from '../server/simulation/commitmentDialogue.js';
 
 const base=()=>ensureSimulationMemory({worldState:{location:'药铺',protagonist:{name:'闻雪照',inventory:['养魂丹']}},simulation:{actors:[{id:'su',name:'苏月白',location:'药铺',status:'在场'},{id:'lin',name:'林青',location:'药铺',status:'在场'}]}});
 function turn(memory,n,user,assistant){const context={userMessage:{id:`u${n}`,content:user},assistantMessage:{id:`a${n}`,content:assistant}};const envelope=groundTurnLedgerEnvelope(memory,null,context);return envelope?adjudicateActionEnvelope({memory,envelope,evidenceContext:context}).memory:memory;}
@@ -52,6 +52,25 @@ test('a model-proposed commit cannot bypass a new uncertain inspection even afte
  const result=adjudicateActionEnvelope({memory:m,envelope:{spec:'lra.action/v1',actorId:'narrator',actions:[action]},evidenceContext:context});
  assert.equal(result.result.rejected[0].code,'LEDGER_COUNTERPARTY_CONFIRMATION_REQUIRED');assert.equal(result.memory.worldState.commitments[0].status,'proposed');
  const next=turn(m,2,statement,context.assistantMessage.content);assert.equal(next.worldState.commitments[0].status,'proposed');assert.equal(next.worldState.commitments[0].counterpartyResponse.decision,'uncertain');
+});
+test('an acknowledgement and later retrieval instruction remain separately evidenced and unresolved',()=>{
+ const user='我想商量短存：短存条件是免费保管一枚养魂丹至今日酉时，不加手续或其他要求。请苏月白回应。';
+ const reply='苏月白说：「免费，存到今日酉时，随时可来取，我不加手续。这话我认，说出口就算数。」她补充：「另有一句，不是条件。你来取的时候报丹名，别只说那个东西。」';
+ let m=turn(base(),1,user,reply),original=m.worldState.commitments.find(x=>x.title==='短存');
+ assert.equal(original.status,'proposed');assert.equal(original.counterpartyResponse.decision,'uncertain');assert.ok(original.counterpartyResponse.quote.includes('这话我认'));assert.ok(original.counterpartyResponse.observations.some(x=>x.kind==='retrieval-instruction'&&x.quote.includes('报丹名')));
+ m=turn(m,2,'我同意短存，免费保管一枚养魂丹至今日酉时，不加手续或其他要求。','苏月白沉默。');assert.equal(m.worldState.commitments.find(x=>x.title==='短存').status,'proposed');
+ m=turn(m,3,'请苏月白确认原条件。','苏月白说：「我同意原条件，你不必报丹名。」');assert.equal(m.worldState.commitments.find(x=>x.title==='短存').status,'committed');
+});
+test('a specific mandatory retrieval condition is distinct from optional or unrelated speech',()=>{
+ const opts={counterparty:'苏月白',player:'闻雪照',actors:['苏月白','林青'],terms:'免费保管养魂丹至今日酉时',allowShort:true};
+ const mandatory='苏月白说：「我同意原条件。」她补充：「你必须先报丹名才能取回。」';const found=counterpartyRetrievalOffers({...opts,content:mandatory});assert.equal(found.length,1);assert.ok(mandatory.includes(found[0].terms));assert.notEqual(counterpartyResponse({...opts,content:mandatory})?.decision,'accepted');
+ const user='我想商量短存：短存条件是免费保管养魂丹至今日酉时。请苏月白回应。';let m=turn(base(),1,user,mandatory);assert.equal(m.worldState.commitments.find(x=>x.title==='取回条件').status,'proposed');
+ const deny=turn(m,2,'我同意取回时报丹名，但我不会报名字。','苏月白等她答复。');assert.equal(deny.worldState.commitments.find(x=>x.title==='取回条件').status,'proposed');
+ m=turn(m,2,'我同意取回时报丹名。','苏月白点头。');assert.equal(m.worldState.commitments.find(x=>x.title==='取回条件').status,'committed');assert.equal(m.worldState.commitments.find(x=>x.title==='短存').status,'proposed');
+ for(const content of ['苏月白说：「你取时不必报丹名。」','苏月白问：「你必须先报丹名才能取回吗？」','林青说：「你必须先报丹名才能取回。」','苏月白说：「你可以报丹名，也可以不报，我照样还你。」','苏月白说：「你来取的时候，我给你倒杯茶。」'])assert.equal(counterpartyRetrievalOffers({...opts,content}).length,0,content);
+ assert.equal(counterpartyResponse({...opts,content:'苏月白说：「这话我认，说出口算数。」'})?.decision,'accepted');
+ assert.equal(counterpartyResponse({...opts,content:'苏月白说：「这话我认。」她说：「你来取的时候可以报丹名。」'})?.decision,'accepted');
+ assert.notEqual(counterpartyResponse({...opts,content:'苏月白说：「这话我不认。」'})?.decision,'accepted');
 });
 test('explicit mandatory inspection is a separate offer while voluntary or unrelated observations are not',()=>{
  const opts={counterparty:'苏月白',player:'闻雪照',actors:['苏月白','林青'],terms:'免费保管养魂丹至今日酉时',allowShort:true};

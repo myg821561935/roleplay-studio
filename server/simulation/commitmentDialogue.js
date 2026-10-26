@@ -218,6 +218,28 @@ export function counterpartyInspectionOffers(options={}) {
     .map(q=>({title:'验看条件',kind:'inspection-condition',terms:q.text,quote:q.quote}));
 }
 
+function retrievalCondition(value) {
+  const text=String(value||'');
+  if(/如果|假如|要是|也许|可能|不必|不用|无需|不需要|[？?]/u.test(text))return false;
+  return /你(?:必须|需要|得)(?:先)?(?:报|说|告知|出示|提供|登记)[^。！？；;]{0,18}(?:才能|才可|方可)[^。！？；;]{0,12}(?:取回|取走|拿回|领回)/u.test(text);
+}
+export function counterpartyRetrievalOffers(options={}) {
+  return attributedQuotes(options).filter(q=>q.text.length<=600 && retrievalCondition(q.text))
+    .map(q=>({title:'取回条件',kind:'retrieval-condition',terms:q.text,quote:q.quote}));
+}
+
+// A concrete instruction for the player at retrieval may or may not be a
+// condition. Preserve its exact source without deciding what the player agreed.
+function retrievalObservations({content='',counterparty='',player='',actors=[]}={}) {
+  const notes=[];
+  for(const q of attributedQuotes({content,counterparty,player,actors})) {
+    const text=q.text;if(text.length>600 || /如果|假如|要是|也许|可能|[？?]/u.test(text))continue;
+    if(/(?:你(?:来|要|想|前来)(?:取|拿|领)|你取回|取回时|取的时候)[^。！？；;]{0,24}(?:报|说|告知|出示|提供|登记)(?:丹名|药名|名字|姓名|身份|凭证|口令|字据)/u.test(text)
+      && !/(?:不必|不用|无需|不需要|可以不|可以|可选择)[^。！？；;]{0,15}(?:报|说|告知|出示|提供|登记)/u.test(text))notes.push({kind:'retrieval-instruction',quote:q.quote});
+  }
+  return notes.slice(0,3);
+}
+
 // Preserve an ambiguous inspection as spoken evidence, not as a fabricated
 // condition or a completed inspection. An adjacent attributed quote can bind
 // an otherwise omitted object and is stored verbatim as context.
@@ -253,7 +275,7 @@ export function counterpartyResponse({content='',counterparty='',player='',actor
     const extraAt=extra?String(terms).indexOf(extra):-1;
     const explicitlyAgreed=extraAt>=0 && !/(?:不|不要|无需|不用|不收|免)[^，,；;。！？]{0,8}$/u.test(String(terms).slice(Math.max(0,extraAt-12),extraAt));
     const disputeRule=!!disputeCondition(q.text);
-    const changedTerms=!!(originalTime && replyTime && originalTime!==replyTime) || !!(extra && !explicitlyAgreed) || disputeRule || !!disclosureCondition(q.text) || inspectionCondition(q.text);
+    const changedTerms=!!(originalTime && replyTime && originalTime!==replyTime) || !!(extra && !explicitlyAgreed) || disputeRule || !!disclosureCondition(q.text) || inspectionCondition(q.text) || retrievalCondition(q.text);
     hasChangedTerms ||= changedTerms;
     // A later explicit change cannot leave an earlier acceptance of the old
     // terms as the final response. A prior explicit refusal remains a refusal.
@@ -288,8 +310,10 @@ export function counterpartyResponse({content='',counterparty='',player='',actor
       const briefWithRestatement=allowShort && /^(?:可以|好|行|成)[。！!]\s*/u.test(q.text.trim()) && !!restatement;
       const explicitAccept=/(?:我(?:应了|应下(?:了)?|应承(?:了)?|答应|同意|接受)|(?:条件|方案|约定)(?:我)?(?:应了|应下(?:了)?|应承(?:了)?|答应|同意|接受)|(?:好|可以|行)[，,]?(?:就)?(?:按|依)(?:你|原|方才|先前|刚才|说定)|(?:我|我们|本铺|本店|药铺)(?:免费|替你|代你|替|代|为你|会|将|可以|就|便){0,4}(?:代管|保管|寄存|收存)(?:到|至|一枚|这枚|那枚|丹|，|,|。|$))/u.exec(sentence);
       const namedSelf=allowShort && new RegExp(`^\\s*${escape(counterparty)}(?:就|便)?(?:应下(?:了)?|应承(?:了)?|答应了|同意了|接受了)\\s*$`,'u').test(sentence);
+      const acknowledgement=allowShort && /(?:这话|原话|原条件|这桩)(?:我)?认(?:了)?(?:[，,]|$)/u.test(sentence);
       const accept=!!explicitAccept
         || namedSelf
+        || acknowledgement
         || (allowShort && /^(?:那)?我(?:就)?(?:照|按|依)(?:你说的|你方才说的|你刚才说的)(?:办|做|来)/u.test(sentence.trim()))
         || (/^\s*(?:就)?依你\s*$/u.test(sentence) && !/(?:^|[。！？；;])\s*(?:就)?依你\s*[？?]/u.test(q.text))
         || (allowShort && /^\s*(?:可以|好|行|成)\s*$/u.test(sentence) && (/^(?:可以|好|行|成)[。！!]?$/u.test(q.text.trim()) || briefWithRestatement));
@@ -307,7 +331,7 @@ export function counterpartyResponse({content='',counterparty='',player='',actor
   const result=events.at(-1);
   const alternative=[...counterpartySelfStoreOffers({content,counterparty,player,actors}),...counterpartySelfPlacementOffers({content,counterparty,player,actors})];
   if(result?.decision==='accepted' && alternative.length && /保管|代管/u.test(terms) && !/自己(?:放|存|取)|自行存取/u.test(terms))return null;
-  const observations=inspectionObservations({content,counterparty,player,actors,terms});
+  const observations=[...inspectionObservations({content,counterparty,player,actors,terms}),...retrievalObservations({content,counterparty,player,actors})];
   if(observations.length && (!result || result.decision==='accepted' || result.decision==='unresolved')){
     const assent=events.findLast(e=>e.decision==='accepted');
     return {decision:'uncertain',quote:assent?.quote || observations[0].quote,observations};
