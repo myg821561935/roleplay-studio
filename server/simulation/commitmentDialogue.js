@@ -322,6 +322,15 @@ function pickupAccessObservations({content='',counterparty='',player='',actors=[
   const quotes=attributedQuotes({content,counterparty,player,actors}),notes=[];
   for(let i=0;i<quotes.length;i++) {
     const q=quotes[i],text=q.text;
+    // Hearing a call from a back room does not itself prove immediate access.
+    // Preserve the stated arrangement for clarification without inventing an exit.
+    const backRoom=/(?:我)?(?:若|如果|要是)不在(?:柜前|柜台前)[，,][^。！？；;]{0,24}(?:后间|后堂)[^。！？；;]{0,24}(?:喊|唤|叫)(?:我)?一声[^。！？；;]{0,12}(?:听得见|听见)/u.exec(text);
+    if(text.length<=600 && backRoom && !/[？?]|曾经|昨天|昨日/u.test(text)
+      && !/(?:不必|不用|无需|不需要)[^，,；;。！？]{0,8}(?:喊|唤|叫)/u.test(backRoom[0])
+      && !/(?:不影响|不妨碍)[^。！？；;]{0,12}(?:取|拿|领)/u.test(text)) {
+      notes.push({kind:'pickup-access-uncertain',quote:q.quote});
+      continue;
+    }
     // A plan to cross the street and return when called is not a completed
     // departure; its effect on unrestricted retrieval needs clarification.
     const nearbyTrip=/(?:过街|出门|离铺|离开铺子)[^！？；;]{0,30}(?:你(?:喊|唤|叫)(?:我)?一声|你通知我)[^。！？；;]{0,12}我(?:就|便)?回来/u.exec(text);
@@ -498,6 +507,9 @@ export function counterpartyResponse({content='',counterparty='',player='',actor
         // explicit refusal later in the same sentence.
         const tail=sentence.slice(refusal.index+refusal[0].length);
         if(/不做$/u.test(refusal[0]) && /^(?:收费|有偿)?(?:寄存|保管|短存|暂存)(?:的)?(?:买卖|生意|交易)/u.test(tail))return false;
+        // “我不收……，就不能……” explains a hypothetical consequence,
+        // not a present refusal. Other independent refusals remain visible.
+        if(/我不收$/u.test(refusal[0]) && /^(?:你|您|客人)?(?:的)?(?:东西|丹|药|物品)[，,]就(?:不|没|无法|不能)/u.test(tail))return false;
         return true;
       });
       const question=q.text.slice(q.text.indexOf(sentence)+sentence.length).trimStart().startsWith('？') || q.text.slice(q.text.indexOf(sentence)+sentence.length).trimStart().startsWith('?');
@@ -509,7 +521,7 @@ export function counterpartyResponse({content='',counterparty='',player='',actor
       const explicitAccept=/(?:我(?:应了|应下(?:了)?|应承(?:了)?|答应|同意|接受)|(?:条件|方案|约定)(?:我)?(?:应了|应下(?:了)?|应承(?:了)?|答应|同意|接受)|(?:好|可以|行)[，,]?(?:就)?(?:按|依)(?:你|原|方才|先前|刚才|说定)|(?:我|我们|本铺|本店|药铺)(?:免费|替你|代你|替|代|为你|会|将|可以|就|便){0,4}(?:代管|保管|寄存|收存)(?:到|至|一枚|这枚|那枚|丹|，|,|。|$))/u.exec(sentence);
       const namedSelf=allowShort && new RegExp(`^\\s*${escape(counterparty)}(?:就|便)?(?:应下(?:了)?|应承(?:了)?|答应了|同意了|接受了)\\s*$`,'u').test(sentence);
       const acknowledgement=allowShort && /(?:这话|原话|原条件|这桩)(?:我)?认(?:了)?(?:[，,]|$)/u.test(sentence);
-      const numberedAssent=allowShort && (/(?:你(?:说的)?|你这|这)[一二两三四五六七八九十\d]+(?:条|项)[，,]?(?:我)?(?:应下(?:了)?|应承(?:了)?|答应(?:了)?|同意(?:了)?|应(?=$|[，,]))/u.test(sentence)
+      const numberedAssent=allowShort && (/(?:你(?:说的)?|你这|这)[一二两三四五六七八九十\d]+(?:条|项|样)[，,]?(?:我)?(?:都|全)?(?:应了|应下(?:了)?|应承(?:了)?|答应(?:了)?|同意(?:了)?|应(?=$|[，,]))/u.test(sentence)
         || /^\s*(?:(?:这|那|你说的))?[一二两三四五六七八九十\d]+(?:条|项)[，,]?(?:我)?(?:都|全)?应得下(?:了)?(?=$|[，,])/u.test(sentence));
       const accept=!!explicitAccept
         || namedSelf
