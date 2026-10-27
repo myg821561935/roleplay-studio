@@ -388,6 +388,14 @@ export function counterpartyResponse({content='',counterparty='',player='',actor
     const directOriginalStorage=allowShort && /你(?:要|想|若)(?:存|寄)[，,]?(?:我|本铺|本店)(?:就|便)?(?:照|按|依)(?:你说的|你方才说的|原条件|原方案)(?:存|寄|保管|收存)/u.test(q.text)
       && !/(?:不|不能|不会|无法)[^，,；;。！？]{0,10}(?:照|按|依)|如果|假如|要是|也许|可能|[？?]/u.test(q.text);
     if(directOriginalStorage && !hasChangedTerms)events.push({decision:'accepted',quote:q.quote.length<=1000?q.quote:q.text.trim(),index:q.index});
+    // A character can explicitly assent to each part of the same offer
+    // instead of saying a single “我同意”. Require a unique proposal and
+    // the fee, paperwork and on-demand return to be spoken together.
+    const componentAssent=allowShort && /(?:免费|不收费|不要钱)[，,]?(?:我)?应(?:了|下)?(?:[，,。；;]|$)/u.test(q.text)
+      && /(?:不办手续|不加手续|不收手续)[，,]?(?:我)?(?:也)?应(?:了|下)?(?:[，,。；;—]|$)/u.test(q.text)
+      && /(?:你)?什么时候(?:来)?取[^。！？；;]{0,12}(?:我)?什么时候(?:递还|归还|交还|还给你)/u.test(q.text)
+      && !/(?:不是|并非|不愿|不答应|不同意|不能|无法|如果|假如|要是|也许|可能|[？?])/u.test(q.text);
+    if(componentAssent && !hasChangedTerms)events.push({decision:'accepted',quote:q.quote.length<=1000?q.quote:q.text.trim(),index:q.index});
     // A direct affirmative followed by an offer to receive the named item
     // and return it on demand before the same deadline is an explicit response.
     const itemKinds=['丹','信','剑','玉牌','灯'].filter(k=>String(terms).includes(k));
@@ -402,6 +410,10 @@ export function counterpartyResponse({content='',counterparty='',player='',actor
       const refusals=[...sentence.matchAll(/(?:我|这(?:短存|寄存|暂存|桩事)|这事|这方案|这个提议)[^，,；;。！？]{0,12}(?:拒绝(?=(?:这个|这一|原|此次|这项|这桩|寄存|短存|暂存|提议|条件|方案))|不应|不答应|不同意|不接受|不接|不收(?!(?:(?:你|您|他|她|我|客人)(?:的)?)?(?:任何|一文|一分|一枚|一块|半块)?(?:钱|费用|手续费|保管费|灵石|押金|条子))|不做保|不做|不成)|(?:不应|不答应|不同意|不接受|不接)(?:这桩|这事|这提议|这个方案|短存|寄存)|原(?:话|条件|方案|提议)[^，,；;。！？]{0,8}(?:接不住|接不了|不能接)/gu)];
       const decline=refusals.some(refusal=>{
         if(/[一二两三四五六七八九十\d]+(?:条|类|种|样)(?:[^，,；;。！？]{0,6})不收|收不收|接不接|(?:不|没有|并不|不会|未曾)拒绝/u.test(refusal[0]))return false;
+        // Failure of a specific action is not a refusal of the proposal.
+        // E.g. “不能因为我不在就取不成” promises access, it does not
+        // mean that the custodian rejected the deposit.
+        if(/(?:取|拿|领|开|办)不成$/u.test(refusal[0]))return false;
         // Not running a paid storage business is not the same as refusing
         // the player's present unpaid request. Do not suppress a separate
         // explicit refusal later in the same sentence.

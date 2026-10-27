@@ -329,3 +329,16 @@ test('an observing player does not take over the custodian short reply beside he
  const reply='苏月白放下笔。她抽出账册，写了两个字。闻雪照隔着柜台看不清，只看见她落笔。\n「定了。」她把账册合上，「我这边记的，到酉时，你来取。」';const r=counterpartyResponse({...opts,content:reply});assert.equal(r?.decision,'accepted');assert.equal(r.quote,'「定了。」');
  const other='苏月白放下笔。她抽出账册。林青走来，闻雪照看不清。\n「定了。」她把账册合上，「我这边记的，到酉时，你来取。」';assert.notEqual(counterpartyResponse({...opts,content:other})?.quote,'「定了。」');
 });
+
+test('an assurance that access will not fail is not a refusal of custody',()=>{
+ const opts={counterparty:'苏月白',player:'闻雪照',actors:['苏月白','林青'],terms:'免费保管一枚养魂丹至今日酉时，我可随时取回，不加手续或其他要求',allowShort:true};
+ for(const content of ['苏月白说：「你要取的是自己的东西，不能因为我不在铺里就取不成。」','苏月白说：「我不在铺里，你要的东西也不该拿不成。」'])assert.notEqual(counterpartyResponse({...opts,content})?.decision,'declined',content);
+ for(const content of ['苏月白说：「我不接这桩短存。」','苏月白说：「我看这方案不成。」','苏月白说：「不能因为我不在铺里就取不成，但我不收这枚丹。」'])assert.equal(counterpartyResponse({...opts,content})?.decision,'declined',content);
+});
+
+test('explicit component-wise assent is retained without inferring acceptance from partial statements',()=>{
+ const opts={counterparty:'苏月白',player:'闻雪照',actors:['苏月白','林青'],terms:'免费保管一枚养魂丹至今日酉时，我可随时取回，不加手续或其他要求',allowShort:true};
+ const reply='苏月白说：「不要钱，我应。不办手续，我也应——我不写牌、不画押。你什么时候来取，我什么时候递还，不问原因。」';assert.equal(counterpartyResponse({...opts,content:reply})?.decision,'accepted');
+ for(const content of ['苏月白说：「不要钱，我应。不办手续，我也应。」','苏月白说：「不要钱，我应。不办手续，我不答应。你什么时候来取，我什么时候递还。」','林青说：「不要钱，我应。不办手续，我也应。你什么时候来取，我什么时候递还。」'])assert.notEqual(counterpartyResponse({...opts,content})?.decision,'accepted',content);
+ assert.notEqual(counterpartyResponse({...opts,allowShort:false,content:reply})?.decision,'accepted');
+});

@@ -11,6 +11,21 @@ export function inspectInventedPlayerReply(content, memory={}, userMessage='') {
   const player=memory?.worldState?.protagonist?.name||'';
   const actors=[...new Set((memory?.simulation?.actors||[]).map(x=>x.name).filter(Boolean))];
   if(!player || !actors.length)return [];
+  // A generated player quotation may restate the user's message, but cannot
+  // add a new conditional promise to act immediately after an NPC's decision.
+  // Only attribute text to the player when the dialogue resolver has evidence.
+  if(!/(?:替我|代我|帮我)(?:说|表达|决定|承诺|写)|(?:由你|请你)(?:替我|代我)(?:说|表达|决定|承诺)/u.test(user)) {
+    const playerQuotes=attributedQuotes({content:source,counterparty:player,player,actors});
+    for(const q of playerQuotes) {
+      const promise=q.text.match(/(?:你若|你要是|如果你|若你)(?:应|答应|同意|接受)[^。！？；;]{0,18}[，,]?(?:我|本人)(?:此刻|现在|当即|马上|立刻|这就|就|便){1,3}(?:把|将)?[^。！？；;]{0,15}(?:取出来|取出|拿出来|拿出|交给|交出|递给|放进|放下)/u);
+      if(!promise || /(?:我|本人)(?:不|不会|暂不|不打算)/u.test(promise[0]))continue;
+      const userPromise=user.match(/(?:你若|你要是|如果你|若你)(?:应|答应|同意|接受)[^。！？；;]{0,18}[，,]?(?:我|本人)(?:此刻|现在|当即|马上|立刻|这就|就|便){1,3}(?:把|将)?[^。！？；;]{0,15}(?:取出来|取出|拿出来|拿出|交给|交出|递给|放进|放下)[^。！？；;]{0,12}/u);
+      const kind=value=>/(?:取出来|取出|拿出来|拿出)/u.test(value)?'take':/(?:交给|交出|递给)/u.test(value)?'handover':/(?:放进|放下)/u.test(value)?'place':'';
+      const object=promise[0].match(/丹|信|剑|灯|玉牌|药|钱|钥匙/u)?.[0]||'';
+      if(user.includes(promise[0]) || (userPromise && object && userPromise[0].includes(object) && kind(userPromise[0])===kind(promise[0])))continue;
+      return [{kind:'invented-player-intent',evidence:'正文替玩家补写了条件成立后立即行动的承诺，但玩家本轮没有表达或授权该意愿；保留玩家自己的决定，不代为承诺。'}];
+    }
+  }
   const quotes=[...source.matchAll(/「([^」]+)」|“([^”]+)”|『([^』]+)』/gu)];
   const attributed=new Set(actors.filter(x=>x!==player).flatMap(counterparty=>attributedQuotes({content:source,counterparty,player,actors}).map(x=>x.index)));
   for(let i=0;i<quotes.length;i++) {

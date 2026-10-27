@@ -27,3 +27,13 @@ test('adjacent quoted player answers to new NPC questions are not invented',()=>
  assert.equal(inspectInventedPlayerReply('苏月白问：「你身上几枚？」\n「三枚。」',memory,'我回答：三枚。').length,0);
  assert.equal(inspectInventedPlayerReply('苏月白问：「你身上几枚？」\n「三枚。」',memory,'请替我回答她的问题。').length,0);
 });
+
+test('the narrator cannot add an unexpressed conditional player promise',()=>{
+ const content='闻雪照说：「你若应，我此刻就把丹取出来；你若不应，我另寻别处。」';assert.equal(inspectInventedPlayerReply(content,memory,user)[0]?.kind,'invented-player-intent');
+ for(const value of ['苏月白说：「你若应，我此刻就把丹取出来。」','闻雪照说：「我现在还没有交出丹。」','闻雪照说：「你若应，我不会立刻交出丹。」','闻雪照说：「我想商量短存，丹还在我这里。」'])assert.equal(inspectInventedPlayerReply(value,memory,user).length,0,value);
+ assert.equal(inspectInventedPlayerReply(content,memory,'你若应，我此刻就把丹取出来。').length,0);
+ assert.equal(inspectInventedPlayerReply(content,memory,'如果你同意，我马上取出丹药。').length,0);
+ assert.equal(inspectInventedPlayerReply(content,memory,'请替我决定并表达我的行动。').length,0);
+ assert.equal(inspectInventedPlayerReply(content,memory,'如果你同意，我马上拿出信。')[0]?.kind,'invented-player-intent');
+ assert.equal(inspectInventedPlayerReply(content,memory,'如果你同意，我马上交出丹。')[0]?.kind,'invented-player-intent');
+});
