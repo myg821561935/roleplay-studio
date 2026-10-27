@@ -12,6 +12,23 @@ test('plain wooden box remains the item container and a later release moves the 
  const m=apply('苏月白把一枚养魂丹放进木匣，合上匣盖，将木匣留在柜台后。她的手离开匣盖。');
  const item=deposited(m);assert.ok(item);assert.equal(item.container,'木匣');assert.equal(item.holder,'');assert.equal(item.custodian,'苏月白');assert.equal(item.location,'柜台后');
 });
+test('a box pushed onto a medicine-table corner after an unrelated negation releases its contents there',()=>{
+ const m=apply('苏月白拿起养魂丹，放进素木小匣里。她合上盖，没有系绳，只把匣子推到案角靠墙的一侧，和那只木时辰牌并排放着。');
+ const item=deposited(m);assert.ok(item);assert.equal(item.container,'木小匣');assert.equal(item.holder,'');assert.equal(item.custodian,'苏月白');assert.equal(item.owner,'闻雪照');assert.equal(item.location,'案角靠墙的一侧');
+});
+test('a planned, negated or ambiguous box movement does not invent an on-table release',()=>{
+ for(const tail of ['没有把匣子推到案角靠墙的一侧','打算把匣子推到案角靠墙的一侧','只看着匣子，并未把匣子推到案角靠墙的一侧']){
+  const m=apply(`苏月白拿起养魂丹，放进素木小匣里。她合上盖，${tail}。`),item=deposited(m);assert.ok(item,tail);assert.notEqual(item.location,'案角靠墙的一侧',tail);
+ }
+});
+test('a box on the table is still held if the same actor explicitly keeps holding it',()=>{
+ const m=apply('苏月白拿起养魂丹，放进素木小匣里。她合上盖，没有系绳，只把匣子推到案角靠墙的一侧，仍用手扶着匣子，没有松手。');
+ const item=deposited(m);assert.ok(item);assert.equal(item.holder,'苏月白');assert.equal(item.location,'案角靠墙的一侧');assert.equal(item.container,'木小匣');assert.equal(item.owner,'闻雪照');
+});
+test('a later explicit release supersedes holding the box at the table corner',()=>{
+ const m=apply('苏月白拿起养魂丹，放进素木小匣里。她合上盖，没有系绳，只把匣子推到案角靠墙的一侧，仍用手扶着匣子，随后松手。');
+ const item=deposited(m);assert.ok(item);assert.equal(item.holder,'');assert.equal(item.location,'案角靠墙的一侧');assert.equal(item.container,'木小匣');
+});
 test('a box left on the abbreviated counter keeps its already established physical location',()=>{
  const m=apply('苏月白把一枚养魂丹放进药铺柜台上的木匣。她合上匣盖，将木匣留在柜上，没有上锁。她收回手。');
  const item=deposited(m);assert.ok(item);assert.equal(item.holder,'');assert.equal(item.container,'木匣');assert.equal(item.location,'柜台');assert.equal(item.custodian,'苏月白');

@@ -304,9 +304,10 @@ function unavailableDuringCustody(narrative, record, user, people) {
   const custodian=String(record.counterparty||'');if(!custodian)return false;
   const escaped=custodian.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
   const absent=new RegExp(`(?:我|${escaped})(?:不在|外出|出门|离开|出去|出城)`,'u');
-  const wait=new RegExp(`等(?:到|候)?(?:我|${escaped})(?:回来|回铺|返回)`,'gu');
+  const returnOrPresent='(?:回来|回铺|返回|在(?:铺里|店里|场)?(?:了)?(?=[，,。；;！]|$))';
+  const wait=new RegExp(`等(?:到|候)?(?:我|${escaped})${returnOrPresent}`,'gu');
   const unavailable=/(?:你|玩家)(?:就|便|也)?(?:取不到|拿不到|不能取|无法取|取不出|拿不出)/u;
-  const negativeWait=new RegExp(`(?:不用|不必|无需|不需要|不必再|不再|从不|从来不|从未|绝不|不会|别|不要)(?:[^。！？]{0,5})等(?:到|候)?(?:我|${escaped})(?:回来|回铺|返回)|(?:建议|考虑|愿意|可以|可选择|可能|也许|或许)[^。！？]{0,12}等(?:到|候)?`,'u');
+  const negativeWait=new RegExp(`(?:不用|不必|无需|不需要|不必再|不再|从不|从来不|从未|绝不|不会|别|不要)(?:[^。！？]{0,5})等(?:到|候)?(?:我|${escaped})${returnOrPresent}|(?:建议|考虑|愿意|可以|可选择|可能|也许|或许)[^。！？]{0,12}等(?:到|候)?`,'u');
   const positiveWait=value=>[...value.matchAll(wait)].some(match=>{
     const before=value.slice(0,match.index).split(/[。！？\n，,；;]/u).at(-1);
     const local=before+match[0];

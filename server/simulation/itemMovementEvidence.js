@@ -76,7 +76,7 @@ export function itemMovementClauses(prose, content, actors = [], items = []) {
     // The first span retains the subject; a later 把/将 clause may refer to a
     // different object. Its prefix remains available to the discourse resolver.
     const segments = (subject ? sentence.split(subject) : [sentence])
-      .flatMap(row => row.split(/[，,；;](?=(?:这时|随后|然后|接着|又|再)?(?:她|他)?(?:才|又|再)?(?:把|将))/u))
+      .flatMap(row => row.split(/[，,；;](?=(?:这时|随后|然后|接着|又|再)?(?:她|他)?(?:才|又|再|只)?(?:把|将))/u))
       // A later plan or denial is not evidence for another physical movement.
       // Keep the affirmed preceding source span without inventing punctuation.
       .flatMap(row => row.split(/[，,；;](?=(?:但|却|随后|然后|她|他){0,2}(?:打算|准备|计划|想|希望|欲|试图|尝试|将要|未能|尚未|还没|并未|没有|不会|暂不))/u))

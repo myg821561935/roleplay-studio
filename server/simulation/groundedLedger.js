@@ -623,7 +623,10 @@ export function groundTurnLedgerEnvelope(memory, envelope, context = {}) {
     // A container can itself be below/on a counter. Moving the item into that
     // container is custody; placing the whole container on a bare surface is
     // represented separately by `container` and a surface-only destination.
-    const holder=recipient.matches[0] || (receipt||takenIntoHand?actor:null) || (containerInDrawer || fixedBoxPlace || fixedStoragePlacement(quote,location)?'':/屉|匣|盒|柜(?!台|面)|袋|囊|格(?:子)?$/u.test(location)?actor:/柜台|柜面|台面|青石|桌面|桌|地上|地面|地板/u.test(location)?'':null);
+    const heldBoxOnSurface=/(?:匣子|木匣|木小匣)/u.test(directText)
+      && /(?:仍|还|一直|始终)(?:用(?:一只|双)?手|以手|手)?(?:托|拿|握|抓|扶|提)着(?:匣子|木匣|木小匣|它)/u.test(directText)
+      && !/(?:随后|然后|接着|才)(?:松手|松开|放手|收回手)/u.test(directText);
+    const holder=recipient.matches[0] || (receipt||takenIntoHand||heldBoxOnSurface?actor:null) || (containerInDrawer || fixedBoxPlace || fixedStoragePlacement(quote,location)?'':/屉|匣|盒|柜(?!台|面)|袋|囊|格(?:子)?$/u.test(location)?actor:/柜台|柜面|台面|青石|桌面|桌|药案|案面|案角|案上|地上|地面|地板/u.test(location)?'':null);
     if (holder===null) continue;
     const wholeContainer = resolveItemReferences({items:initialItemLedger(projected),quote,content:assistant,actors:actorNames,player,actor,source:'assistant',messageId:context.assistantMessage?.id}).wholeContainer;
     // “把匣子停在柜台…” locates a uniquely grounded box; a held or
