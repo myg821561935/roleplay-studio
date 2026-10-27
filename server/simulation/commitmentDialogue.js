@@ -34,13 +34,22 @@ export function attributedQuotes({content='',counterparty='',player='',actors=[]
     // A short reply can be followed immediately by a named, italicized speaker
     // beat (“「可以。」*苏月白抬头…*「随时取。」”). An explicit speech
     // attribution before the quote always wins over the following action.
-    const short=/^(?:可以|好|行|成|依你|就依你)[。！!]?$/u.test((q[1]||q[2]||q[3]).trim());
+    const short=/^(?:可以|好|行|成|定了|依你|就依你)[。！!]?$/u.test((q[1]||q[2]||q[3]).trim());
     const explicitBefore=prior.match(new RegExp(`(${names})(?:说|问|答|答道|说道|开口|回答|应道|笑道)[：:\\s]*$`,'u'))?.[1];
     const following=source.slice(q.index+q[0].length);
     const after=short ? following.match(new RegExp(`^\\s*\\*+\\s*(${names})(?=[^*\\n]{1,200}\\*+\\s*[「“『])`,'u'))?.[1] : '';
-    const speaker=explicitBefore||after||last?.[1];
+    // An observer may be the last named person without becoming the next
+    // speaker. A short reply followed by the prior actor closing their ledger
+    // and continuing “我这边…” can be attributed to that actor only when
+    // the player is explicitly observing rather than speaking.
+    const recent=prior.slice(-260);
+    const observer=short && last?.[1]===player && new RegExp(`${escape(player)}[^。！？\\n]{0,35}(?:看不清|看见|看到|望见|只看见)`,'u').test(recent)
+      && new RegExp(`${escape(counterparty)}[^\\n]{0,180}(?:账|册|簿)`,'u').test(recent)
+      && !people.filter(name=>name!==player && name!==counterparty).some(name=>recent.includes(name))
+      && /^\s*(?:她|他)把(?:账册|簿册|账本|册子)(?:合上|收起|放下)[，,]\s*[「“『]我(?:这边|这里)/u.test(following);
+    const speaker=explicitBefore||after||(observer?counterparty:'')||last?.[1];
     if(speaker!==counterparty)continue;
-    if(after && !explicitBefore){result.push({text:q[1]||q[2]||q[3],quote:q[0],index:q.index});continue;}
+    if((after || observer) && !explicitBefore){result.push({text:q[1]||q[2]||q[3],quote:q[0],index:q.index});continue;}
     if(!last)continue;
     const tail=prior.slice(last.index+last[0].length);
     if(/(?:客人|顾客|伙计|店员|药僮|学徒|徒弟|少年|少女|陌生人|路人|旅人|旁人|另一人)[^。！？\n*]{0,30}(?:说|道|问|开口|出声)/u.test(tail))continue;
@@ -276,6 +285,29 @@ function availabilityAlternatives({content='',counterparty='',player='',actors=[
   }).slice(0,3).map(q=>({kind:'availability-alternative',quote:q.quote}));
 }
 
+// A planned closure can affect a promise of unrestricted retrieval, but
+// does not itself prove the player cannot enter or that the NPC has left.
+// Preserve the attributed statement as uncertain until access is clarified.
+function pickupAccessObservations({content='',counterparty='',player='',actors=[]}={}) {
+  const quotes=attributedQuotes({content,counterparty,player,actors}),notes=[];
+  for(let i=0;i<quotes.length;i++) {
+    const q=quotes[i],text=q.text;
+    if(text.length>600 || /如果|假如|要是|也许|可能|曾经|昨天|昨日|[？?]/u.test(text))continue;
+    // A definite denial of access remains a guard violation, not merely an
+    // uncertain observation that could suppress the existing contract check.
+    if(/(?:你|玩家)(?:就|便|也)?(?:取不到|拿不到|不能取|无法取|取不出|拿不出)|(?:必须|只能|须)(?:先)?等(?:我|她|他)[^。！？]{0,12}回来/u.test(text))continue;
+    const close=/(?:铺子|药铺|店铺|店面|门店)(?:前后|门口|前门|后门|大门)?(?:都|也|就|便)?(?:会|将|要|得|准备|打算)?(?:上门板|关门|锁门|落锁)/u.exec(text);
+    if(!close)continue;
+    if(/(?:隔壁|旁边|对面|别家|别人的)(?:的)?$/u.test(text.slice(Math.max(0,close.index-8),close.index)))continue;
+    if(/(?:不|不会|不用|不必|无需|没有|并未|尚未)[^，,；;。！？]{0,8}$/u.test(text.slice(0,close.index)))continue;
+    const clearAccess=value=>/(?:随时|任何时候|上门板期间|关门期间)[^。！？；;]{0,20}(?:可以|能|可|照样)[^。！？；;]{0,8}(?:取|拿|领)/u.test(value)
+      || /(?:不影响|不妨碍)[^。！？；;]{0,12}(?:取|拿|领)/u.test(value);
+    if(clearAccess(text) || quotes.slice(i+1,i+3).some(next=>next.index-q.index<=240 && clearAccess(next.text)))continue;
+    notes.push({kind:'pickup-access-uncertain',quote:q.quote});
+  }
+  return notes.slice(0,3);
+}
+
 // A concrete instruction for the player at retrieval may or may not be a
 // condition. Preserve its exact source without deciding what the player agreed.
 function retrievalObservations({content='',counterparty='',player='',actors=[]}={}) {
@@ -391,6 +423,7 @@ export function counterpartyResponse({content='',counterparty='',player='',actor
       const accept=!!explicitAccept
         || namedSelf
         || acknowledgement
+        || (allowShort && /^\s*(?:那就)?定了\s*$/u.test(sentence))
         || numberedAssent
         || (allowShort && /^(?:那)?我(?:就)?(?:照|按|依)(?:你说的|你方才说的|你刚才说的)(?:办|做|来)/u.test(sentence.trim()))
         || (/^\s*(?:就)?依你\s*$/u.test(sentence) && !/(?:^|[。！？；;])\s*(?:就)?依你\s*[？?]/u.test(q.text))
@@ -416,7 +449,7 @@ export function counterpartyResponse({content='',counterparty='',player='',actor
     const assent=events.findLast(e=>e.decision==='accepted');
     return {decision:'uncertain',quote:assent?.quote || alternative[0].quote,observations:alternative.slice(0,3).map(offer=>({kind:offer.kind==='self-storage'?'self-storage-alternative':'self-placement-alternative',quote:offer.quote}))};
   }
-  const observations=[...inspectionObservations({content,counterparty,player,actors,terms}),...retrievalObservations({content,counterparty,player,actors}),...(/随时.{0,6}(?:取|领|拿)/u.test(terms)?availabilityAlternatives({content,counterparty,player,actors}):[])];
+  const observations=[...inspectionObservations({content,counterparty,player,actors,terms}),...retrievalObservations({content,counterparty,player,actors}),...(/随时.{0,6}(?:取|领|拿)/u.test(terms)?[...availabilityAlternatives({content,counterparty,player,actors}),...pickupAccessObservations({content,counterparty,player,actors})]:[])];
   if(observations.length && (!result || result.decision==='accepted' || result.decision==='unresolved')){
     const assent=events.findLast(e=>e.decision==='accepted');
     return {decision:'uncertain',quote:assent?.quote || observations[0].quote,observations};

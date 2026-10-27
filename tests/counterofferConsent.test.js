@@ -312,3 +312,20 @@ test('declining a paid-storage business is not a refusal of a free proposal',()=
  for(const sentence of ['苏月白说：「我不做寄存的买卖，但我不收这枚丹。」','苏月白说：「我不做寄存的买卖，我拒绝这个提议。」','苏月白说：「我不做寄存。」','苏月白说：「我不做这桩短存。」'])assert.equal(counterpartyResponse({...opts,content:sentence})?.decision,'declined',sentence);
  assert.notEqual(counterpartyResponse({...opts,content:'林青说：「我不做寄存的买卖，但我不收这枚丹。」'})?.decision,'declined');
 });
+
+test('a short final confirmation and a possible closure retain independent evidence',()=>{
+ const opts={counterparty:'苏月白',player:'闻雪照',actors:['苏月白','林青'],terms:'免费保管一枚养魂丹至今日酉时，我可随时取回，不加手续或其他要求',allowShort:true};
+ for(const line of ['定了。','那就定了。'])assert.equal(counterpartyResponse({...opts,content:`苏月白说：「${line}」`})?.decision,'accepted',line);
+ for(const line of ['定了？','还没定了。','没定。','假如定了。'])assert.notEqual(counterpartyResponse({...opts,content:`苏月白说：「${line}」`})?.decision,'accepted',line);
+ assert.notEqual(counterpartyResponse({...opts,allowShort:false,content:'苏月白说：「定了。」'})?.decision,'accepted');assert.notEqual(counterpartyResponse({...opts,content:'林青说：「定了。」'})?.decision,'accepted');
+ const reply='苏月白说：「定了。」她接着说：「午后替人换药，铺子前后都会上门板。」';const result=counterpartyResponse({...opts,content:reply});assert.equal(result.decision,'uncertain');assert.equal(result.quote,'「定了。」');assert.ok(result.observations.some(x=>x.kind==='pickup-access-uncertain'&&x.quote.includes('铺子前后都会上门板')));
+ for(const suffix of ['铺子午后不上门板。','铺子会关门，但随时可以取丹。','隔壁铺子会关门。'])assert.notEqual(counterpartyResponse({...opts,content:`苏月白说：「定了。」她说：「${suffix}」`})?.decision,'uncertain',suffix);
+ const user='我想商量短存：短存条件是免费保管一枚养魂丹至今日酉时，我可随时取回，不加手续或其他要求。请苏月白回应。';let m=turn(base(),1,user,'苏月白说：「我还要想想。」');m=turn(m,2,'我同意短存，免费保管一枚养魂丹至今日酉时，我可随时取回，不加手续或其他要求。',reply);assert.equal(m.worldState.commitments[0].status,'proposed');assert.equal(m.worldState.commitments[0].counterpartyResponse.decision,'uncertain');
+ m=turn(m,3,'请确认原条件。','苏月白说：「我同意原条件，午后随时可以取丹。」');assert.equal(m.worldState.commitments[0].status,'committed');
+});
+
+test('an observing player does not take over the custodian short reply beside her ledger',()=>{
+ const opts={counterparty:'苏月白',player:'闻雪照',actors:['苏月白','林青'],terms:'免费保管一枚养魂丹至今日酉时，我可随时取回，不加手续或其他要求',allowShort:true};
+ const reply='苏月白放下笔。她抽出账册，写了两个字。闻雪照隔着柜台看不清，只看见她落笔。\n「定了。」她把账册合上，「我这边记的，到酉时，你来取。」';const r=counterpartyResponse({...opts,content:reply});assert.equal(r?.decision,'accepted');assert.equal(r.quote,'「定了。」');
+ const other='苏月白放下笔。她抽出账册。林青走来，闻雪照看不清。\n「定了。」她把账册合上，「我这边记的，到酉时，你来取。」';assert.notEqual(counterpartyResponse({...opts,content:other})?.quote,'「定了。」');
+});
