@@ -336,12 +336,13 @@ function inspectionObservations({content='',counterparty='',player='',actors=[],
   for(let i=0;i<quotes.length;i++) {
     const q=quotes[i],text=q.text;
     if(text.length>600 || /如果|假如|要是|也许|可能|打算|准备|[？?]/u.test(text)
-      || /(?:不用|无需|不必|不需要|不会|不再)[^。！？；;]{0,8}(?:看|验|检查)/u.test(text))continue;
-    if(!/(?:我(?:还|总|先)?(?:得|需要|必须)|还得|总得|先让我)[^。！？；;]{0,12}(?:看一眼|看一下|看看|验看|验一下|查验|检查)/u.test(text))continue;
+      || /(?:不用|无需|不必|不需要|不会|不再)[^。！？；;]{0,8}(?:看|瞧|验|检查)/u.test(text))continue;
+    if(!/(?:我(?:还|总|先)?(?:得|需要|必须)|还得|总得|先让我)[^。！？；;]{0,12}(?:看一眼|看一下|看看|瞧一眼|瞧一下|瞧瞧|验看|验一下|查验|检查)/u.test(text))continue;
     if(/窗外|天气|炉火|药炉|锅里|账簿/u.test(text) && !kinds.some(k=>text.includes(k)))continue;
     const next=quotes[i+1], adjacent=next && next.index-(q.index+q.quote.length)<=240
       && !/[「」“”『』]/u.test(source.slice(q.index+q.quote.length,next.index));
     const context=adjacent && kinds.some(k=>next.text.includes(k)) ? next.quote : '';
+    if(adjacent && /(?:不用|无需|不必|不需要|不再|不(?:用)?|取消)[^。！？；;]{0,8}(?:看|瞧|验|检查)(?:了|也行|也可以|也成|就好|便是)/u.test(next.text))continue;
     if(!kinds.some(k=>text.includes(k)) && !context)continue;
     notes.push({kind:'inspection',quote:q.quote,...(context?{contextQuote:context}:{})});
   }

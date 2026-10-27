@@ -37,6 +37,16 @@ test('a short numbered assent and later inspection both retain exact evidence',(
  m=turn(m,2,'我同意短存，免费保管一枚养魂丹至今日酉时，我可随时取回，不加手续或其他要求。','苏月白沉默。');assert.equal(m.worldState.commitments[0].status,'proposed');
  m=turn(m,3,'请确认原条件。','苏月白说：「我同意原条件，不必验看。」');assert.equal(m.worldState.commitments[0].status,'committed');
 });
+test('a mandatory glance at the item is retained as an uncertain inspection, not agreement',()=>{
+ const opts={counterparty:'苏月白',player:'闻雪照',actors:['苏月白','林青'],terms:'免费保管一枚养魂丹至今日酉时，我可随时取回，不加手续或其他要求',allowShort:true};
+ const reply='苏月白说：「不过我得瞧一眼成色。」她摆了摆手：「养魂丹过了我的手，瞧完了，该怎么存还怎么存。」';
+ const r=counterpartyResponse({...opts,content:reply});assert.equal(r.decision,'uncertain');assert.equal(r.observations[0].kind,'inspection');assert.equal(r.observations[0].quote,'「不过我得瞧一眼成色。」');assert.ok(r.observations[0].contextQuote.includes('养魂丹'));
+ const user='我想商量短存：短存条件是免费保管一枚养魂丹至今日酉时，我可随时取回，不加手续或其他要求。请苏月白回应。';
+ let m=turn(base(),1,user,reply);assert.equal(m.worldState.commitments[0].status,'proposed');assert.deepEqual(m.worldState.commitments[0].counterpartyResponse.observations,r.observations);
+ m=turn(m,2,'我同意短存，免费保管一枚养魂丹至今日酉时，我可随时取回，不加手续或其他要求。','苏月白沉默。');assert.equal(m.worldState.commitments[0].status,'proposed');
+ m=turn(m,3,'请确认原条件。','苏月白说：「我同意原条件，不必验看。」');assert.equal(m.worldState.commitments[0].status,'committed');
+ for(const content of ['苏月白说：「我不必瞧一眼丹。」','苏月白说：「若你愿意，我想瞧一眼丹。」','苏月白说：「我得瞧一眼天气。」','林青说：「我得瞧一眼丹。」','苏月白说：「我得瞧一眼丹？」','苏月白说：「我得瞧一眼丹。」她又说：「不用瞧了。」'])assert.notEqual(counterpartyResponse({...opts,content})?.observations?.some(x=>x.kind==='inspection'),true,content);
+});
 test('a later self-service alternative cannot inherit earlier acceptance of custody',()=>{
  const user='我想商量短存：短存条件是免费保管一枚养魂丹至今日酉时，我可随时取回，不加手续或其他要求。请苏月白回应。';
  const second='苏月白说：「好。」她指着木匣说：「就这一格，酉时之前你随时来取，我不收灵石。丹我不碰。你自己放，自己取。」';
