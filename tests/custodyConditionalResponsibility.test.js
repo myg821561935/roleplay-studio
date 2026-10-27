@@ -118,3 +118,29 @@ test('a player confirmation and a separate optional request do not negate custod
   assert.equal(memory.worldState.commitments[0].status,'committed');
   assert.ok(memory.worldState.protagonist.inventory.includes('三枚养魂丹'));
 });
+
+test('a concrete disclosure demand and its refusal consequence remain attributable even when the proposal is declined',()=>{
+  const content='苏月白说：「我不答应原短存。你得答我一句实话，这枚丹是给谁备的。」她说：「你不肯答，那也容易。」她继续说：「丹你收回去，就当我没说过。」';
+  const result=counterpartyResponse({...options,content});
+  assert.equal(result.decision,'declined');
+  const observation=result.observations.find(x=>x.kind==='disclosure-question-gate');
+  assert.ok(observation && content.includes(observation.quote) && content.includes(observation.contextQuote) && content.includes(observation.outcomeQuote));
+  for(const other of [
+    '苏月白说：「你得答我一句实话，这丹是给谁备的。」林青说：「你不肯答，丹你拿回去。」',
+    '苏月白说：「你不必回答，这丹是给谁备的都行。」她说：「你不肯答也可以收存。」',
+    '苏月白说：「这丹是给谁备的？」她说：「你不肯答，也没有关系。」',
+    '苏月白说：「你得答我一句实话，这丹是给谁备的。」她说：「你不肯答，丹你收回去。」她说：「不用回答也可以收存。」'
+  ])assert.ok(!counterpartyResponse({...options,content:other})?.observations?.some(x=>x.kind==='disclosure-question-gate'),other);
+});
+
+test('a declined conditional offer does not become committed without a fresh agreement',()=>{
+  let memory=ensureSimulationMemory({worldState:{protagonist:{name:'闻雪照',inventory:['三枚养魂丹']},location:{current:'药铺'}},simulation:{actors:[{id:'su',name:'苏月白'}]}});
+  const turn=(n,user,assistant)=>{const context={userMessage:{id:`purpose-u${n}`,content:user},assistantMessage:{id:`purpose-a${n}`,content:assistant}};const e=groundTurnLedgerEnvelope(memory,null,context);if(e)memory=adjudicateActionEnvelope({memory,envelope:e,evidenceContext:context}).memory;};
+  turn(1,`我想商量短存：短存条件是${terms}。请苏月白回应。`,'苏月白说：「我不接受原短存。你得答我一句实话，这丹是给谁备的。」她说：「你不肯答，那也容易。」她接着说：「丹你收回去。」');
+  assert.equal(memory.worldState.commitments[0].status,'proposed');
+  assert.equal(memory.worldState.commitments[0].counterpartyResponse.decision,'declined');
+  assert.ok(memory.worldState.commitments[0].counterpartyResponse.observations.some(x=>x.kind==='disclosure-question-gate'));
+  turn(2,`我同意短存，${terms}。丹还在我这里。`,'苏月白说：「我还是不答应。」');
+  assert.equal(memory.worldState.commitments[0].status,'proposed');
+  assert.ok(memory.worldState.protagonist.inventory.includes('三枚养魂丹'));
+});

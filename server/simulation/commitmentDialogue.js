@@ -270,6 +270,34 @@ function disclosureQuestionObservations({content='',counterparty='',player='',ac
   }
   return notes.slice(0,3);
 }
+
+// An explicit information question followed by “if you won't answer, take it
+// back” is a real condition, even when the refusal is spoken in a later quote.
+// Preserve both utterances without inventing an answer or accepting new terms.
+function disclosureRefusalObservations({content='',counterparty='',player='',actors=[],terms='',allowShort=false}={}) {
+  if(!allowShort || !/(?:保管|寄存|短存|收存|暂存|代管)/u.test(terms))return [];
+  const source=String(content||''),quotes=attributedQuotes({content,counterparty,player,actors}),notes=[];
+  for(let i=0;i<quotes.length;i++) {
+    const q=quotes[i],text=q.text;
+    if(text.length>600 || /(?:不必|不用|无需|不需要|不要求)[^。！？；;]{0,12}(?:答|回答|说|解释)/u.test(text))continue;
+    if(!/(?:你)?(?:得|必须|需要|要)(?:先)?(?:答|回答)(?:我)?[^。！？；;]{0,12}/u.test(text)
+      || !/(?:给谁|为谁|谁用|用途|用来干什么|用来做什么|为什么|为何|哪里来|谁炼)/u.test(text))continue;
+    const next=quotes[i+1];
+    if(!next || next.index-(q.index+q.quote.length)>300 || /[「」“”『』]/u.test(source.slice(q.index+q.quote.length,next.index)))continue;
+    const following=quotes[i+2];
+    const adjacent=following && following.index-(next.index+next.quote.length)<=160
+      && !/[「」“”『』]/u.test(source.slice(next.index+next.quote.length,following.index));
+    const outcome=next.text+(adjacent?following.text:'');
+    if(!/(?:你|您)(?:若|要是|如果)?(?:不肯|不愿|不想|不)(?:答|回答|说|解释)/u.test(outcome)
+      || !/(?:收回去|拿回去|不收|不接|不存|不保管|不代管|不守)/u.test(outcome)
+      || /(?:不必|不用|无需|不需要)(?:回答|答|说|解释)[^。！？；;]{0,16}(?:也|仍|照样)(?:可以|能|可)?(?:收|存|接|保管)/u.test(outcome))continue;
+    const withdrawn=quotes.slice(i+2,i+4).some(later=>later.index-q.index<=400
+      && /(?:不必|不用|无需|不需要)(?:回答|答|说|解释)[^。！？；;]{0,16}(?:也|仍|照样)(?:可以|能|可)?(?:收|存|接|保管)/u.test(later.text));
+    if(withdrawn)continue;
+    notes.push({kind:'disclosure-question-gate',quote:q.quote,contextQuote:next.quote,...(adjacent && !/(?:收回去|拿回去|不收|不接|不存|不保管|不代管|不守)/u.test(next.text)?{outcomeQuote:following.quote}:{})});
+  }
+  return notes.slice(0,3);
+}
 export function counterpartyDisclosureOffers(options={}) {
   const offers=[];
   for(const q of attributedQuotes(options)) {
@@ -593,10 +621,10 @@ export function counterpartyResponse({content='',counterparty='',player='',actor
   });
   const alternatives=/保管|代管/u.test(terms) && !/自己(?:放|存|取)|自行存取/u.test(terms)
     ? alternative.slice(0,3).map(offer=>({kind:offer.kind==='self-storage'?'self-storage-alternative':'self-placement-alternative',quote:offer.quote})) : [];
-  const observations=[...alternatives,...handlingObservations({content,counterparty,player,actors,terms}),...inspectionObservations({content,counterparty,player,actors,terms}),...disclosureQuestionObservations({content,counterparty,player,actors,terms,allowShort}),...retrievalObservations({content,counterparty,player,actors}),...retrievalDelegationObservations({content,counterparty,player,actors,terms}),...(/随时.{0,6}(?:取|领|拿)/u.test(terms)?[...availabilityAlternatives({content,counterparty,player,actors}),...pickupAccessObservations({content,counterparty,player,actors})]:[])];
+  const observations=[...alternatives,...handlingObservations({content,counterparty,player,actors,terms}),...inspectionObservations({content,counterparty,player,actors,terms}),...disclosureQuestionObservations({content,counterparty,player,actors,terms,allowShort}),...disclosureRefusalObservations({content,counterparty,player,actors,terms,allowShort}),...retrievalObservations({content,counterparty,player,actors}),...retrievalDelegationObservations({content,counterparty,player,actors,terms}),...(/随时.{0,6}(?:取|领|拿)/u.test(terms)?[...availabilityAlternatives({content,counterparty,player,actors}),...pickupAccessObservations({content,counterparty,player,actors})]:[])];
   if(observations.length && (!result || result.decision==='accepted' || result.decision==='unresolved')){
     const assent=events.findLast(e=>e.decision==='accepted');
     return {decision:'uncertain',quote:assent?.quote || observations[0].quote,observations};
   }
-  return result && result.decision!=='unresolved'?{decision:result.decision,quote:result.quote}:null;
+  return result && result.decision!=='unresolved'?{decision:result.decision,quote:result.quote,...(observations.length?{observations}: {})}:null;
 }
