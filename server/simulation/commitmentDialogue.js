@@ -146,13 +146,14 @@ export function counterpartySelfStoreOffers(options={}) {
     const selfPlacement=/(?:丹|药)(?:你)?自己(?:来)?放|你自己(?:把|将)?[^。！？；;，,]{0,12}(?:丹|药)[^。！？；;，,]{0,8}放/u.test(text)
       || namesItem && /你自己(?:来)?放(?=[，,。；;！!]|(?:它|丹|药|信|玉牌|物品|东西|进去|进|入))/u.test(text);
     if(!selfPlacement)continue;
-    if(!/(?:我|本铺|本店)(?:不|不会|不能)(?:经手|收下|收丹|接手|代管|保管|碰(?=[，,。；;！!]|(?:丹|药|它|这枚|那枚|东西)))/u.test(text))continue;
+    if(!/(?:我|本铺|本店)(?:不|不会|不能)(?:经手|收下|收丹|接手|代管|保管|碰(?=[，,。；;！!]|(?:(?:你|您)(?:的)?)?(?:丹|药|它|这枚|那枚|东西)))/u.test(text))continue;
     if(/(?:我|本铺|本店)(?:不|不会|不能)(?:经手|收下|收丹|接手|代管|保管|碰)[^。！？；;]{0,12}[？?]/u.test(text))continue;
     if(/(?:不必|不用|无需|不要|不需要)[^。！？；;，,]{0,8}自己(?:来)?放/u.test(text))continue;
     if(/(?:我|本铺|本店)(?:仍|依然|仍然|会|负责|替你|代你){1,4}(?:负责)?(?:代管|保管)/u.test(text))continue;
     const details=[],pendingQuestions=[];let time=text.match(/(?:子|丑|寅|卯|辰|巳|午|未|申|酉|戌|亥)时(?:之前|以前|前|初|末)?|午前|午后|明日|明天/u)?.[0]||'';const next=quotes[i+1],previous=quotes[i-1];
     if(!time && previous && q.index-(previous.index+previous.quote.length)<=200 && !/[「」“”『』]/u.test(source.slice(previous.index+previous.quote.length,q.index))
-      && /(?:这|那|此)(?:一)?(?:格|柜|匣|盒)[^。！？；;]{0,40}(?:取|拿)/u.test(previous.text)) {
+      && (/(?:这|那|此)(?:一)?(?:格|柜|匣|盒)[^。！？；;]{0,40}(?:取|拿)/u.test(previous.text)
+        || /(?:子|丑|寅|卯|辰|巳|午|未|申|酉|戌|亥)时(?:之前|以前|前)?[^。！？；;]{0,40}(?:取|拿)/u.test(previous.text))) {
       const precedingTime=previous.text.match(/(?:子|丑|寅|卯|辰|巳|午|未|申|酉|戌|亥)时(?:之前|以前|前|初|末)?|午前|午后|明日|明天/u)?.[0]||'';
       if(precedingTime){time=precedingTime;details.push(previous.quote);}
     }
@@ -350,6 +351,14 @@ function pickupAccessObservations({content='',counterparty='',player='',actors=[
   const quotes=attributedQuotes({content,counterparty,player,actors}),notes=[];
   for(let i=0;i<quotes.length;i++) {
     const q=quotes[i],text=q.text;
+    // A proposed nearby errand followed by a concrete wait affects when the
+    // player can retrieve the item, but does not mean the errand has occurred.
+    const waitForReturn=/(?:后院|后堂|后间|里间)[^！？；;]{0,100}(?:你|您)(?:若|要是|如果)(?:来|到)[^，,。！？；;]{0,12}[，,][^。！？；;]{0,8}(?:等|等待)(?:半盏茶|一盏茶|一会儿|一会|片刻|一阵|[一二两三四五六七八九十\d]+(?:分钟|刻钟|时辰))/u.exec(text);
+    if(text.length<=600 && waitForReturn && !/[？?]|曾经|昨天|昨日/u.test(text)
+      && !/(?:不用|不必|无需|不会|不需要)[^，,；;。！？]{0,8}(?:等|等待)/u.test(waitForReturn[0])) {
+      notes.push({kind:'pickup-access-uncertain',quote:q.quote});
+      continue;
+    }
     // A recommendation to choose a time because a call might not be heard is
     // not a proven denial; preserve it when immediate pickup is under discussion.
     const delayedCall=/(?:后堂|后间|里间)[^。！？；;]{0,70}(?:喊|叫|唤)[^。！？；;]{0,30}(?:未必|不一定)[^。！？；;]{0,18}听(?:得)?见[^！？；;]{0,65}(?:最好|建议|尽量)[^。！？；;]{0,35}(?:来取|取回|取走|拿回)/u.test(text);

@@ -161,3 +161,32 @@ test('an invitation to deposit is not revoked by declining unrelated actions inv
     '苏月白说：「我不替你把人挡在门外，也不把人领到你面前。这两件事我都不做，丹我也不收。」'
   ])assert.equal(counterpartyResponse({...options,content:reply})?.decision,'declined',reply);
 });
+
+test('self-placement and a possible wait retain separate evidence without inventing delivery',()=>{
+  const content='苏月白说：「这三条我应了。酉时之前，你什么时候来都行，来了就取。」她接着说：「放这儿。你自己放，我不碰你的丹。」她又说：「我要去后院看火，你若来得不巧，等半盏茶的工夫。」';
+  const result=counterpartyResponse({...options,content});assert.equal(result.decision,'uncertain');
+  for(const kind of ['self-storage-alternative','pickup-access-uncertain'])assert.ok(result.observations.some(x=>x.kind===kind && content.includes(x.quote)),kind);
+  for(const reply of [
+    '苏月白说：「丹你不用自己放，我会替你收下。」',
+    '林青说：「你自己放，我不碰你的丹。」',
+    '苏月白说：「假如你自己放，我不碰你的丹。」',
+    '苏月白说：「你自己放，我不碰你的信。」'
+  ])assert.ok(!counterpartyResponse({...options,content:reply})?.observations?.some(x=>x.kind==='self-storage-alternative'),reply);
+  for(const reply of [
+    '苏月白说：「我要去后院看火，你若来得不巧，不必等半盏茶。」',
+    '林青说：「我要去后院看火，你若来得不巧，等半盏茶。」',
+    '苏月白问：「我要去后院，你来时要等半盏茶吗？」'
+  ])assert.ok(!counterpartyResponse({...options,content:reply})?.observations?.some(x=>x.kind==='pickup-access-uncertain'),reply);
+});
+
+test('a different handling proposal cannot be committed by confirming only the original terms',()=>{
+  let memory=ensureSimulationMemory({worldState:{protagonist:{name:'闻雪照',inventory:['三枚养魂丹']},location:{current:'药铺'}},simulation:{actors:[{id:'su',name:'苏月白'}]}});
+  const turn=(n,user,assistant)=>{const context={userMessage:{id:`self-u${n}`,content:user},assistantMessage:{id:`self-a${n}`,content:assistant}};const e=groundTurnLedgerEnvelope(memory,null,context);if(e)memory=adjudicateActionEnvelope({memory,envelope:e,evidenceContext:context}).memory;};
+  turn(1,`我想商量短存：短存条件是${terms}。请苏月白回应。`,'苏月白说：「这三条我应了。酉时之前，你什么时候来都行，来了就取。」她说：「放这儿。你自己放，我不碰你的丹。」她说：「我要去后院看火，你若来得不巧，等半盏茶。」');
+  const original=memory.worldState.commitments.find(x=>x.title==='短存'),alternative=memory.worldState.commitments.find(x=>x.title==='自行存取');
+  assert.equal(original.counterpartyResponse.decision,'uncertain');assert.equal(alternative.status,'proposed');assert.equal(alternative.offerReference.time,'酉时之前');
+  assert.ok(original.counterpartyResponse.observations.some(x=>x.kind==='pickup-access-uncertain'));
+  turn(2,`我同意短存，${terms}。丹还在我这里。`,'苏月白说：「我听见了。」');
+  assert.equal(memory.worldState.commitments.find(x=>x.title==='短存').status,'proposed');
+  assert.ok(memory.worldState.protagonist.inventory.includes('三枚养魂丹'));
+});
