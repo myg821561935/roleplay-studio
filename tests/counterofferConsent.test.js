@@ -90,6 +90,16 @@ test('a question that must be clarified before storage remains pending with its 
  for(const text of ['苏月白说：「为什么要把丹留在这儿？」','苏月白说：「不用先问清再放。你为什么来？」','苏月白说：「如果你先说清，我才收；你为什么来？」','林青说：「我得问清了再放。你为什么来？」','苏月白说：「我得问清了再放。你为什么来？不用回答也可以收。」','苏月白说：「我得问清了再放。你为什么来？」她又说：「不用回答也可以收。」'])assert.notEqual(counterpartyResponse({...opts,content:text})?.observations?.some(o=>o.kind==='disclosure-question-gate'),true,text);
  assert.notEqual(counterpartyResponse({...opts,allowShort:false,content:reply})?.observations?.some(o=>o.kind==='disclosure-question-gate'),true);
 });
+test('a uniquely attributable short assent followed by present custody terms is retained',()=>{
+ const opts={counterparty:'苏月白',player:'闻雪照',actors:['苏月白','林青'],terms:'免费保管一枚养魂丹至今日酉时，我可随时取回，不加手续或其他要求',allowShort:true};
+ const quote='「应了。丹放在我这里，不进我的账。你随时来，我抬头就还你。」';const reply=`苏月白抹净手，才开口应下。${quote}她又说：「我问一句，答不答都行。」`;
+ const r=counterpartyResponse({...opts,content:reply});assert.equal(r?.decision,'accepted');assert.equal(r.quote,quote);
+ const user='我想商量短存：短存条件是免费保管一枚养魂丹至今日酉时，我可随时取回，不加手续或其他要求。请苏月白回应。';
+ let m=turn(base(),1,user,reply);assert.equal(m.worldState.commitments[0].status,'proposed');assert.equal(m.worldState.commitments[0].counterpartyResponse.quote,quote);
+ m=turn(m,2,'我同意短存，免费保管一枚养魂丹至今日酉时，我可随时取回，不加手续或其他要求。','苏月白点头。');assert.equal(m.worldState.commitments[0].status,'committed');
+ for(const text of ['苏月白说：「应了吗？」','苏月白说：「我没有应了。」','苏月白说：「应了。昨天我说过随时来。」','苏月白说：「应了。如果丹放在我这里，还得先交押金。」','苏月白说：「应了。丹放在我这里，但你得交押金。」','林青说：「应了。丹放在我这里，随时来取。」'])assert.notEqual(counterpartyResponse({...opts,content:text})?.decision,'accepted',text);
+ assert.notEqual(counterpartyResponse({...opts,allowShort:false,content:reply})?.decision,'accepted');
+});
 test('a later self-service alternative cannot inherit earlier acceptance of custody',()=>{
  const user='我想商量短存：短存条件是免费保管一枚养魂丹至今日酉时，我可随时取回，不加手续或其他要求。请苏月白回应。';
  const second='苏月白说：「好。」她指着木匣说：「就这一格，酉时之前你随时来取，我不收灵石。丹我不碰。你自己放，自己取。」';

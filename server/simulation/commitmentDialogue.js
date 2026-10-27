@@ -495,6 +495,14 @@ export function counterpartyResponse({content='',counterparty='',player='',actor
       const accept=!!explicitAccept
         || namedSelf
         || acknowledgement
+        // A uniquely attributable “应了” can answer the current proposal.
+        // If more speech follows, require a concrete present-tense custody
+        // restatement; a recollection or a hypothetical is not consent.
+        || (allowShort && /^\s*(?:应了|应下了|答应了)\s*$/u.test(sentence)
+          && /^(?:应了|应下了|答应了)(?:[。！!]|$)/u.test(q.text.trim())
+          && (/^(?:应了|应下了|答应了)[。！!]?$/u.test(q.text.trim())
+            || /(?:放在我这里|存我这里|替你保管|随时来|随时取|还你)/u.test(q.text))
+          && !/(?:昨天|昨日|以前|当年|回忆|假如|如果|要是|也许|可能|[？?])/u.test(q.text))
         || (allowShort && /^\s*(?:那就)?定了\s*$/u.test(sentence))
         || numberedAssent
         || (allowShort && /^(?:那)?我(?:就)?(?:照|按|依)(?:你说的|你方才说的|你刚才说的)(?:办|做|来)/u.test(sentence.trim()))
