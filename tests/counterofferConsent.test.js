@@ -90,6 +90,17 @@ test('a question that must be clarified before storage remains pending with its 
  for(const text of ['苏月白说：「为什么要把丹留在这儿？」','苏月白说：「不用先问清再放。你为什么来？」','苏月白说：「如果你先说清，我才收；你为什么来？」','林青说：「我得问清了再放。你为什么来？」','苏月白说：「我得问清了再放。你为什么来？不用回答也可以收。」','苏月白说：「我得问清了再放。你为什么来？」她又说：「不用回答也可以收。」'])assert.notEqual(counterpartyResponse({...opts,content:text})?.observations?.some(o=>o.kind==='disclosure-question-gate'),true,text);
  assert.notEqual(counterpartyResponse({...opts,allowShort:false,content:reply})?.observations?.some(o=>o.kind==='disclosure-question-gate'),true);
 });
+test('a separately voiced question after “ask before I can feel safe to accept” stays uncertain',()=>{
+ const opts={counterparty:'苏月白',player:'闻雪照',actors:['苏月白','林青'],terms:'免费保管一枚养魂丹至今日酉时，我可随时取回，不加手续或其他要求',allowShort:true};
+ const quote='「不过我得问一句，问清楚了我才安心收。」',question='「你现在把丹往我这儿一放，是要去哪里？还是要见谁？」';const reply=`苏月白说：「行。」她说：${quote}她看着闻雪照：${question}`;
+ const r=counterpartyResponse({...opts,content:reply});assert.equal(r?.decision,'uncertain');assert.ok(r.observations.some(o=>o.kind==='disclosure-question-gate'&&o.quote===quote&&o.contextQuote===question));
+ for(const text of ['苏月白说：「问清楚了我才安心收。」','苏月白说：「不用问清楚了我才安心收。」她问：「你去哪里？」','林青说：「我得问一句，问清楚了我才安心收。」她问：「你去哪里？」'])assert.notEqual(counterpartyResponse({...opts,content:text})?.observations?.some(o=>o.kind==='disclosure-question-gate'),true,text);
+});
+test('a future nearby trip and return on request remain uncertain without recording a departure',()=>{
+ const opts={counterparty:'苏月白',player:'闻雪照',actors:['苏月白','林青'],terms:'免费保管一枚养魂丹至今日酉时，我可随时取回，不加手续或其他要求',allowShort:true};
+ const quote='「酉时前我都在这一带——前堂、后间，或者过街去收药材。你喊一声，我就回来。」';const r=counterpartyResponse({...opts,content:`苏月白说：「我同意原条件。」她又说：${quote}`});assert.equal(r?.decision,'uncertain');assert.ok(r.observations.some(o=>o.kind==='pickup-access-uncertain'&&o.quote===quote));
+ for(const text of ['苏月白说：「我不会过街去收药材。你喊一声，我就回来。」','苏月白说：「我过街去收药材。你喊一声，我就回来；我不在时你可以取回。」','林青说：「我过街去收药材。你喊一声，我就回来。」','苏月白问：「我过街去收药材，你喊一声，我就回来吗？」'])assert.notEqual(counterpartyResponse({...opts,content:text})?.observations?.some(o=>o.kind==='pickup-access-uncertain'),true,text);
+});
 test('a uniquely attributable short assent followed by present custody terms is retained',()=>{
  const opts={counterparty:'苏月白',player:'闻雪照',actors:['苏月白','林青'],terms:'免费保管一枚养魂丹至今日酉时，我可随时取回，不加手续或其他要求',allowShort:true};
  const quote='「应了。丹放在我这里，不进我的账。你随时来，我抬头就还你。」';const reply=`苏月白抹净手，才开口应下。${quote}她又说：「我问一句，答不答都行。」`;

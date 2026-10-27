@@ -616,7 +616,7 @@ export function inspectAgreementReply(content, memory, userMessage) {
     if (/不(?:需要|要求|增加|附加|另收|必|用|收)|无需|无须|不影响|照原条件|原条件不变/u.test(sentence) && !/但是|不过|只是|但|否则|不然/u.test(sentence)) continue;
     const linkedMarkers=linkedConditionMarkers(sentence,newMarkers);
     if ((conditionsApply || pickupGate) && linkedMarkers.length) issues.push({kind:'unconfirmed-condition',evidence:sentence.slice(0,260),markers:linkedMarkers});
-    else if (conditionsApply && sentence.split(/[，,；;]|但是|不过|可是|但/u).some(clause=>/(?:添|加|补)[^。！？]{0,14}(?:条件|条款|规矩|要求)/u.test(clause) && !/(?:不是|并非|并不是|没有|不会|不再|不)[^，,；;。！？—]{0,8}(?:添|加|补)/u.test(clause) && !/(?:添|加|补)[^，,；;。！？—]{0,10}(?:不是|并非|并不是)(?:额外|新的|新增)?(?:条件|条款|规矩|要求)/u.test(clause))) issues.push({kind:'renegotiation-during-execution',evidence:sentence.slice(0,260)});
+    else if (conditionsApply && sentence.split(/[，,；;]|但是|不过|可是|但/u).some(clause=>/(?:添|加|补)[^。！？]{0,14}(?:条件|条款|规矩|要求)/u.test(clause) && !/(?:不是|并非|并不是|没有|不会|不再|不)[^，,；;。！？—]{0,8}(?:添|加|补)/u.test(clause) && !/(?:免得|避免|担心|怕)[^，,；;。！？]{0,10}(?:以为|误以为|误解|误会)[^，,；;。！？]{0,10}(?:添|加|补)/u.test(clause) && !/(?:添|加|补)[^，,；;。！？—]{0,10}(?:不是|并非|并不是)(?:额外|新的|新增)?(?:条件|条款|规矩|要求)/u.test(clause))) issues.push({kind:'renegotiation-during-execution',evidence:sentence.slice(0,260)});
   }
   // Validate agreed custody against the same conservative projection used at
   // commit time. Nested metaphorical handling may read as completed but fail

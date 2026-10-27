@@ -210,3 +210,7 @@ test('a non-condition aside is not renegotiation but later real conditions remai
  for(const value of ['「我只加一句不是条件的话——丹是你的。」','「我补充一句并非条件：我不会打开封泥。」'])assert.ok(!inspectAgreementReply(value,memory,userMessage).issues.some(x=>x.kind==='renegotiation-during-execution'),value);
  for(const value of ['「我加一条条件，你必须签字。」','「我加一句不是条件的话，但你必须交押金才能取回。」'])assert.ok(inspectAgreementReply(value,memory,userMessage).issues.length,value);
 });
+test('worry about a mistaken impression is not an added condition',()=>{
+ for(const value of ['「我说清楚，免得你以为我在加条件。」','「我先说明，怕你误以为我在添规矩。」'])assert.ok(!inspectAgreementReply(value,memory,userMessage).issues.some(x=>x.kind==='renegotiation-during-execution'),value);
+ assert.ok(inspectAgreementReply('「免得你以为我在加条件，我现在加一个条件。」',memory,userMessage).issues.some(x=>x.kind==='renegotiation-during-execution'));
+});

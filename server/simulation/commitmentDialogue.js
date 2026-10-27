@@ -258,13 +258,15 @@ function disclosureQuestionObservations({content='',counterparty='',player='',ac
   for(let i=0;i<quotes.length;i++) {
     const q=quotes[i],text=q.text;
     if(text.length>600 || /假如|如果|要是|也许|可能|曾经|昨天|昨日/u.test(text))continue;
-    const gate=/(?:我(?:还|先)?(?:得|需要|必须)|(?:得|需要|必须)先)(?:先)?问(?:清楚|清|明白)(?:了|楚)?再(?:放|收|存|接|保管|收存)/u.exec(text);
+    const gate=/(?:我(?:还|先)?(?:得|需要|必须)|(?:得|需要|必须)先)(?:先)?问(?:清楚|清|明白)(?:了|楚)?再(?:放|收|存|接|保管|收存)|问(?:清楚|清|明白)(?:了|楚)?(?:我)?才(?:安心|放心)(?:放|收|存|接|保管|收存)/u.exec(text);
     if(!gate || /(?:不必|不用|无需|不需要|不要求|不必先|不用先)[^，,；;。！？]{0,10}$/u.test(text.slice(Math.max(0,gate.index-20),gate.index)))continue;
-    const following=text.slice(gate.index+gate[0].length);
-    if(!/(?:为什么|为何|原因|缘由|是[^。！？]{0,50}还是|[？?])/u.test(following))continue;
+    const following=text.slice(gate.index+gate[0].length),next=quotes[i+1];
+    const adjacent=next && next.index-(q.index+q.quote.length)<=240 && !/[「」“”『』]/u.test(String(content).slice(q.index+q.quote.length,next.index));
+    const context=adjacent && /(?:为什么|为何|哪里|谁|原因|缘由|是[^。！？]{0,50}还是|[？?])/u.test(next.text) ? next.quote : '';
+    if(!/(?:为什么|为何|原因|缘由|是[^。！？]{0,50}还是|[？?])/u.test(following) && !context)continue;
     if(/(?:不必|不用|无需|不需要)(?:回答|说|解释)[^。！？；;]{0,12}(?:也|就)(?:可以|能|可)(?:放|收|存|接)/u.test(following))continue;
     const withdrawn=quotes.slice(i+1).some(next=>next.index-q.index<=260 && /(?:不必|不用|无需|不需要)(?:回答|说|解释)[^。！？；;]{0,12}(?:也|就)(?:可以|能|可)(?:放|收|存|接)/u.test(next.text));
-    if(!withdrawn)notes.push({kind:'disclosure-question-gate',quote:q.quote});
+    if(!withdrawn)notes.push({kind:'disclosure-question-gate',quote:q.quote,...(context?{contextQuote:context}:{})});
   }
   return notes.slice(0,3);
 }
@@ -320,6 +322,15 @@ function pickupAccessObservations({content='',counterparty='',player='',actors=[
   const quotes=attributedQuotes({content,counterparty,player,actors}),notes=[];
   for(let i=0;i<quotes.length;i++) {
     const q=quotes[i],text=q.text;
+    // A plan to cross the street and return when called is not a completed
+    // departure; its effect on unrestricted retrieval needs clarification.
+    const nearbyTrip=/(?:过街|出门|离铺|离开铺子)[^！？；;]{0,30}(?:你(?:喊|唤|叫)(?:我)?一声|你通知我)[^。！？；;]{0,12}我(?:就|便)?回来/u.exec(text);
+    if(text.length<=600 && nearbyTrip && !/[？?]|曾经|昨天|昨日/u.test(text)
+      && !/(?:不|不会|不必|不用|无需)[^，,；;。！？]{0,8}(?:过街|出门|离铺|离开铺子)/u.test(text.slice(0,nearbyTrip.index+nearbyTrip[0].length))
+      && !/(?:不影响|不妨碍)[^。！？；;]{0,12}(?:取|拿|领)|(?:我不在时|过街期间)[^。！？；;]{0,20}(?:可以|能|可)(?:取|拿|领)/u.test(text)) {
+      notes.push({kind:'pickup-access-uncertain',quote:q.quote});
+      continue;
+    }
     // A specifically described conditional closure is a future plan, not an
     // event or proof that retrieval will be denied. Preserve the original words
     // when an unrestricted pickup proposal is pending so it can be clarified.
