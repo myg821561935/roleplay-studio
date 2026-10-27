@@ -367,8 +367,16 @@ export function counterpartyResponse({content='',counterparty='',player='',actor
     if(directReceipt && !hasChangedTerms)events.push({decision:'accepted',quote:q.quote.length<=1000?q.quote:q.text.trim(),index:q.index});
     for(const sentence of q.text.split(/[。！？\n；;]/u)) {
       if(/转述|复述|你说过|你刚才说|(?:他|她|别人|旁人)(?:说|问|答应)|回忆|曾经|昨天|昨日/u.test(sentence))continue;
-      const refusals=[...sentence.matchAll(/(?:我|这(?:短存|寄存|暂存|桩事)|这事|这方案|这个提议)[^，,；;。！？]{0,12}(?:不应|不答应|不同意|不接受|不接|不收(?!(?:(?:你|您|他|她|我|客人)(?:的)?)?(?:任何|一文|一分|一枚|一块|半块)?(?:钱|费用|手续费|保管费|灵石|押金|条子))|不做保|不做|不成)|(?:不应|不答应|不同意|不接受|不接)(?:这桩|这事|这提议|这个方案|短存|寄存)|原(?:话|条件|方案|提议)[^，,；;。！？]{0,8}(?:接不住|接不了|不能接)/gu)];
-      const decline=refusals.some(refusal=>!/[一二两三四五六七八九十\d]+(?:条|类|种|样)(?:[^，,；;。！？]{0,6})不收|收不收|接不接/u.test(refusal[0]));
+      const refusals=[...sentence.matchAll(/(?:我|这(?:短存|寄存|暂存|桩事)|这事|这方案|这个提议)[^，,；;。！？]{0,12}(?:拒绝(?=(?:这个|这一|原|此次|这项|这桩|寄存|短存|暂存|提议|条件|方案))|不应|不答应|不同意|不接受|不接|不收(?!(?:(?:你|您|他|她|我|客人)(?:的)?)?(?:任何|一文|一分|一枚|一块|半块)?(?:钱|费用|手续费|保管费|灵石|押金|条子))|不做保|不做|不成)|(?:不应|不答应|不同意|不接受|不接)(?:这桩|这事|这提议|这个方案|短存|寄存)|原(?:话|条件|方案|提议)[^，,；;。！？]{0,8}(?:接不住|接不了|不能接)/gu)];
+      const decline=refusals.some(refusal=>{
+        if(/[一二两三四五六七八九十\d]+(?:条|类|种|样)(?:[^，,；;。！？]{0,6})不收|收不收|接不接|(?:不|没有|并不|不会|未曾)拒绝/u.test(refusal[0]))return false;
+        // Not running a paid storage business is not the same as refusing
+        // the player's present unpaid request. Do not suppress a separate
+        // explicit refusal later in the same sentence.
+        const tail=sentence.slice(refusal.index+refusal[0].length);
+        if(/不做$/u.test(refusal[0]) && /^(?:收费|有偿)?(?:寄存|保管|短存|暂存)(?:的)?(?:买卖|生意|交易)/u.test(tail))return false;
+        return true;
+      });
       const question=q.text.slice(q.text.indexOf(sentence)+sentence.length).trimStart().startsWith('？') || q.text.slice(q.text.indexOf(sentence)+sentence.length).trimStart().startsWith('?');
       const uncertain=/(?:如果|假如|要是|也许|可能|是否|会不会)/u.test(sentence) || /(?:不是|并非|没有|并不是|不算)[^，,；;。！？]{0,8}(?:接不住|接不了|不能接)/u.test(sentence);
       if(decline && !question && !uncertain){events.push({decision:'declined',quote:q.quote.length<=1000?q.quote:sentence.trim(),index:q.index});continue;}

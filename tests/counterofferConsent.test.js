@@ -305,3 +305,10 @@ test('a proposed locked absence remains an unresolved alternative, not a complet
  m=turn(m,2,'我同意短存，免费保管一枚养魂丹至今日酉时，我可随时取回，不加手续或其他要求。',second);assert.equal(m.worldState.commitments[0].status,'proposed');assert.equal(m.worldState.commitments[0].counterpartyResponse.decision,'uncertain');assert.ok(m.worldState.commitments[0].counterpartyResponse.observations.some(o=>o.kind==='availability-alternative'));
  for(const reply of ['苏月白说：「要么你存丹，我不落锁，回来开给你；要么你带丹走。」','林青说：「要么你存丹，我落锁走人，半个时辰后回来开给你；要么你带丹走。」','苏月白说：「要么存丹，我落锁回来开给你；要么你带丹走，随时都可以取。」'])assert.notEqual(counterpartyResponse({...opts,content:reply})?.observations?.some(o=>o.kind==='availability-alternative'),true,reply);
 });
+
+test('declining a paid-storage business is not a refusal of a free proposal',()=>{
+ const opts={counterparty:'苏月白',player:'闻雪照',actors:['苏月白','林青'],terms:'免费保管一枚养魂丹至今日酉时，我可随时取回，不加手续或其他要求',allowShort:true};
+ for(const sentence of ['苏月白说：「寄存不收费，是因为一收钱就成买卖，我这儿不做寄存的买卖。」','苏月白说：「我不做收费寄存生意。」','苏月白说：「我不做有偿保管的交易。」','苏月白说：「我拒绝收押金。」','苏月白说：「我不拒绝这个提议。」'])assert.notEqual(counterpartyResponse({...opts,content:sentence})?.decision,'declined',sentence);
+ for(const sentence of ['苏月白说：「我不做寄存的买卖，但我不收这枚丹。」','苏月白说：「我不做寄存的买卖，我拒绝这个提议。」','苏月白说：「我不做寄存。」','苏月白说：「我不做这桩短存。」'])assert.equal(counterpartyResponse({...opts,content:sentence})?.decision,'declined',sentence);
+ assert.notEqual(counterpartyResponse({...opts,content:'林青说：「我不做寄存的买卖，但我不收这枚丹。」'})?.decision,'declined');
+});
