@@ -292,6 +292,16 @@ function pickupAccessObservations({content='',counterparty='',player='',actors=[
   const quotes=attributedQuotes({content,counterparty,player,actors}),notes=[];
   for(let i=0;i<quotes.length;i++) {
     const q=quotes[i],text=q.text;
+    // A specifically described conditional closure is a future plan, not an
+    // event or proof that retrieval will be denied. Preserve the original words
+    // when an unrestricted pickup proposal is pending so it can be clarified.
+    const conditional=/(?:这屋里|这间铺子|本铺|店里|药铺|铺子)(?:若|如果|要是)[^。！？；;]{0,55}[，,][^。！？；;]{0,15}我[^。！？；;]{0,24}(?:闭门|关门|落锁|锁门)/u.exec(text);
+    if(text.length<=600 && conditional && !/[？?]|曾经|昨天|昨日/u.test(text)
+      && !/(?:不|不会|无需|不必|不用)[^，,；;。！？]{0,10}(?:闭门|关门|落锁|锁门)/u.test(conditional[0])
+      && !/(?:不影响|不妨碍)[^。！？；;]{0,12}(?:取|拿|领)|(?:关门期间|闭门期间)[^。！？；;]{0,20}(?:可以|能|可)(?:取|拿|领)/u.test(text)) {
+      notes.push({kind:'conditional-pickup-access',quote:q.quote});
+      continue;
+    }
     if(text.length>600 || /如果|假如|要是|也许|可能|曾经|昨天|昨日|[？?]/u.test(text))continue;
     // A definite denial of access remains a guard violation, not merely an
     // uncertain observation that could suppress the existing contract check.
