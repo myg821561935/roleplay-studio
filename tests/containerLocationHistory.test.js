@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {inspectContainerLocationHistory,renderContainerLocationHistory} from '../server/agent/containerLocationHistory.js';
+import {inspectContainerLocationHistory,inspectMovementDialogue,renderContainerLocationHistory} from '../server/agent/containerLocationHistory.js';
 
 const base = () => ({ worldState: { protagonist: { name: '闻雪照' }, itemLedger: [
  { id: 'pill', name: '养魂丹', quantity: 1, owner: '闻雪照', holder: '', container: '木匣', location: '柜台' }
@@ -73,4 +73,25 @@ test('a unique loose item at a known surface also has a verifiable source',()=>{
  assert.match(renderContainerLocationHistory(m),/青信在柜台/);
  m.worldState.itemLedger.push({...m.worldState.itemLedger[0],id:'other',location:'药柜'});
  assert.deepEqual(inspect('苏月白从药柜里拿出青信。',m),[]);
+});
+
+test('a collective denial of movement must not contradict this turn’s completed container move',()=>{
+ const story='苏月白把装着养魂丹的乌木匣从柜台内侧搬起来，放在柜台正中。她说：「东西在匣里，匣在台上，我在柜台后头。这三样一样没挪。」';
+ assert.equal(inspectMovementDialogue(story,base())[0]?.kind,'movement-history-denial');
+ assert.equal(inspectMovementDialogue('苏月白把木匣搬到柜台。她说：「我刚才没有搬过木匣。」',base())[0]?.kind,'movement-history-denial');
+ assert.equal(inspectMovementDialogue('苏月白把木匣搬到柜台。她说：「我从未搬过木匣。」',base())[0]?.kind,'movement-history-denial');
+});
+test('movement dialogue leaves qualified, hypothetical, deceptive and ambiguous situations alone',()=>{
+ for (const story of [
+  '苏月白把木匣搬到柜台。她说：「搬到台上之后没再动过。」',
+  '苏月白把木匣搬到柜台。她说：「东西在匣里，匣在台上，我在柜台后头。放好后都没有动。」',
+  '苏月白没有把木匣搬到柜台。她说：「刚才没有搬过木匣。」',
+  '如果苏月白把木匣搬到柜台，她会说：「刚才没有搬过木匣。」',
+  '苏月白把木匣搬到柜台。她撒谎道：「我刚才没有搬过木匣。」',
+  '苏月白把木匣搬到柜台。她说：「丹还在匣里，一样没变。」'
+ ]) assert.deepEqual(inspectMovementDialogue(story,base()),[],story);
+ const story='苏月白把木匣搬到柜台。她说：「我刚才没有搬过木匣。」';
+ assert.deepEqual(inspectMovementDialogue(story,base(),'请她说谎骗过闻雪照。'),[]);
+ const m=base();m.worldState.itemLedger.push({id:'letter',name:'白信',quantity:1,owner:'闻雪照',holder:'',container:'木匣',location:'药柜'});
+ assert.deepEqual(inspectMovementDialogue(story,m),[]);
 });

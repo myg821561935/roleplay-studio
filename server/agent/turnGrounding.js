@@ -5,7 +5,7 @@ import { classifyGroundingRequest } from './turnIntent.js';
 export { classifyGroundingRequest } from './turnIntent.js';
 import { initialItemLedger, groundTurnLedgerEnvelope, applyGroundedLedgerAction } from '../simulation/groundedLedger.js';
 import { movementRecipient } from '../simulation/actorReferences.js';
-import { inspectContainerLocationHistory, renderContainerLocationHistory } from './containerLocationHistory.js';
+import { inspectContainerLocationHistory, inspectMovementDialogue, renderContainerLocationHistory } from './containerLocationHistory.js';
 
 const rows = value => Array.isArray(value) ? value : [];
 const text = value => String(value?.content ?? value ?? '');
@@ -145,6 +145,7 @@ export function inspectTurnGrounding(content, memory = {}, userMessage = '') {
   const user = text(userMessage), intent = classifyGroundingRequest(user), issues = [
     ...inspectQuestionAttribution(text(content),memory,user),
     ...inspectContainerLocationHistory(text(content),memory,user),
+    ...inspectMovementDialogue(text(content),memory,user),
     ...inspectInventedPlayerReply(text(content),memory,user)
   ];
   const narrative = text(content);

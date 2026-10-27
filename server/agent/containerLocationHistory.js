@@ -1,5 +1,6 @@
 import { continuityProse } from './sceneContinuity.js';
 import { initialItemLedger } from '../simulation/groundedLedger.js';
+import { woodenContainerIn, containersEquivalent } from '../simulation/itemReferences.js';
 
 const escape = value => String(value).replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
 const unique = values => [...new Set(values.filter(Boolean))];
@@ -145,5 +146,36 @@ export function inspectContainerLocationHistory(content, memory = {}, userMessag
 export function renderContainerLocationHistory(memory = {}) {
   const objects = [...knownContainers(memory), ...knownLooseItems(memory)];
   if (!objects.length) return '';
-  return `已确定容器与物品的当前空间事实：${objects.map(object => `${object.name}在${object.location}${object.type==='container'?`（内有${object.item}）`:''}`).join('；')}。描写再次取用时从当前所在处开始；若先移动到其他位置，应按顺序写出实际发生的移动。`;
+  return `已确定容器与物品的当前空间事实：${objects.map(object => `${object.name}在${object.location}${object.type==='container'?`（内有${object.item}）`:''}`).join('；')}。描写再次取用时从当前所在处开始；若先移动到其他位置，应按顺序写出实际发生的移动。人物若需要说明物品现在没再移动，应说清是放好之后保持原位，不能无缘由否认正文刚写出的移动；有意欺瞒或角色认知受限时保留人物视角。`;
+}
+
+// A current placement is not proof that an object has never moved. Only check
+// a unique tracked container and an explicit completed motion in the prose
+// before a quotation. Temporal qualification and an indicated lie are left to
+// the story, not forced into an omniscient character's speech.
+export function inspectMovementDialogue(content, memory = {}, userMessage = '') {
+  const source=String(content||''), user=String(userMessage?.content??userMessage??'');
+  if (/(?:说谎|撒谎|欺骗|骗过|故意隐瞒)/u.test(user)) return [];
+  const containers=knownContainers(memory).filter(x=>x.type==='container');
+  if (containers.length!==1) return [];
+  const box=containers[0];
+  for (const q of source.matchAll(/「([^」]+)」|“([^”]+)”|『([^』]+)』/gu)) {
+    const quote=q[1]||q[2]||q[3], prefix=source.slice(0,q.index);
+    if (/(?:说谎|撒谎|骗(?:他|她|你|人)|故意隐瞒|谎称|不知情|不知道|误以为)/u.test(prefix.slice(-120))) continue;
+    if (/(?:放好|放下|搬好|搬到|挪到|移到|落稳|到台上|此后|之后|以后|以来)[^。！？]{0,12}(?:没|没有|未|不曾)(?:再|又)?(?:挪|动|移动|搬)/u.test(quote)) continue;
+    const collective=/(?:匣|盒)[^。！？]{0,35}[。；;][^。！？]{0,8}(?:这|那)(?:几|两|三|四|\d)样(?:东西)?(?:一样|全都|都)?(?:没|没有|未曾|不曾)(?:挪|动|移动|搬)/u.test(quote);
+    const explicit=/(?:刚才|方才|之前|一直)(?:我|她|他|你)?[^。！？]{0,12}(?:没|没有|未曾|不曾)(?:挪|动|移动|搬)(?:过|了)?[^。！？]{0,10}(?:匣|盒)/u.test(quote)
+      || /(?:我|她|他|你)?(?:从未|从没)(?:挪|动|移动|搬)(?:过|了)?[^。！？]{0,10}(?:匣|盒)/u.test(quote)
+      || /(?:匣|盒)[^。！？]{0,8}(?:刚才|方才|之前|从未|从没|一直)[^。！？]{0,8}(?:没|没有|未曾|不曾)(?:挪|动|移动|搬)/u.test(quote);
+    if (!collective && !explicit) continue;
+    const prose=continuityProse(prefix);
+    const sentences=prose.split(/[。！？\n]/u).map(x=>x.trim()).filter(Boolean);
+    const moved=sentences.some(sentence=>{
+      if (/(?:如果|假如|要是|打算|准备|尚未|还没|没有|并未|不要|不曾|未曾)/u.test(sentence)) return false;
+      const found=woodenContainerIn(sentence), same=sentence.includes(box.name) || (found && containersEquivalent(found,box.name)) || (containers.length===1 && /匣子/u.test(sentence));
+      return same && /(?:搬|挪|移|端|推)(?:起来|起|到|至|了|过|开|出|回)|(?:从[^，。]{1,20})(?:搬|挪|移|端|推)|(?:把|将)[^。]{0,45}(?:搬|挪|移|端|推)[^。]{0,30}(?:放在|搁在|放到|落在)/u.test(sentence);
+    });
+    if (moved) return [{kind:'movement-history-denial',evidence:`本轮正文已明确移动${box.name}，后面的对白却称涉及它的东西没有挪动。若本意是放好之后未再移动，请说清时间范围；不要否认刚发生的动作，也不要把人物的有意欺瞒改成全知事实。`}];
+  }
+  return [];
 }
