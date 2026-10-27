@@ -96,3 +96,25 @@ test('handling and pickup ambiguity blocks commitment until a fresh clarificatio
   assert.equal(memory.worldState.commitments[0].status,'committed');
   assert.ok(memory.worldState.protagonist.inventory.includes('三枚养魂丹'));
 });
+
+test('another person declining a separate request is not the custodian declining storage',()=>{
+  for(const conditional of ['因为你不答应','因为您不同意','即使她不接受','哪怕他不答应','就算对方不同意','因为闻雪照不答应','即使林青不同意']){
+    const content=`苏月白说：「好。」她补充：「我不会${conditional}就改口，这丹照旧替你保管。」`;
+    assert.equal(counterpartyResponse({...options,content})?.decision,'accepted',content);
+    const denied=`苏月白说：「好。」她补充：「我不会${conditional}就改口，但我不接受这个短存方案。」`;
+    assert.equal(counterpartyResponse({...options,content:denied})?.decision,'declined',denied);
+  }
+  for(const content of ['苏月白说：「我不答应短存。」','苏月白说：「我因为太忙不同意短存。」','苏月白说：「好。」她说：「原方案我不接受。」'])
+    assert.equal(counterpartyResponse({...options,content})?.decision,'declined',content);
+});
+
+test('a player confirmation and a separate optional request do not negate custody',()=>{
+  let memory=ensureSimulationMemory({worldState:{protagonist:{name:'闻雪照',inventory:['三枚养魂丹']},location:{current:'药铺'}},simulation:{actors:[{id:'su',name:'苏月白'}]}});
+  const turn=(n,user,assistant)=>{const context={userMessage:{id:`other-u${n}`,content:user},assistantMessage:{id:`other-a${n}`,content:assistant}};const e=groundTurnLedgerEnvelope(memory,null,context);if(e)memory=adjudicateActionEnvelope({memory,envelope:e,evidenceContext:context}).memory;};
+  turn(1,`我想商量短存：短存条件是${terms}。请苏月白回应。`,'苏月白说：「这格子先给你空着。」');
+  assert.equal(memory.worldState.commitments[0].status,'proposed');
+  turn(2,`我同意短存，${terms}。丹还在我这里。`,'苏月白说：「好。」她补充：「你若不答应另一件事，我也不勉强。这匣丹一样替你看着，我不会因为你不答应就改口。」');
+  assert.equal(memory.worldState.commitments[0].counterpartyResponse.decision,'accepted');
+  assert.equal(memory.worldState.commitments[0].status,'committed');
+  assert.ok(memory.worldState.protagonist.inventory.includes('三枚养魂丹'));
+});

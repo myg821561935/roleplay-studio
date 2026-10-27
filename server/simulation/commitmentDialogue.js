@@ -464,6 +464,8 @@ function inspectionObservations({content='',counterparty='',player='',actors=[],
 export function counterpartyResponse({content='',counterparty='',player='',actors=[],terms='',allowShort=false}={}) {
   if(!counterparty)return null;
   const source=String(content||'');
+  const listeners=[...new Set([player,...actors].filter(name=>name && name!==counterparty))].map(escape);
+  const otherRefusal=new RegExp(`(?:因为|即使|哪怕|就算|无论|假如|如果|倘若)(?:你|您|他|她|对方|玩家${listeners.length?'|'+listeners.join('|'):''})(?:不应|不答应|不同意|不接受|不接)$`,'u');
   const events=[];let hasChangedTerms=false,previousQuote=null;
   for(const q of attributedQuotes({content,counterparty,player,actors})) {
     const originalTime=offerDeadline(terms),replyTime=offerDeadline(q.text);
@@ -519,6 +521,10 @@ export function counterpartyResponse({content='',counterparty='',player='',actor
       const refusals=[...sentence.matchAll(/(?:我|这(?:短存|寄存|暂存|桩事)|这事|这方案|这个提议)[^，,；;。！？]{0,12}(?:拒绝(?=(?:这个|这一|原|此次|这项|这桩|寄存|短存|暂存|提议|条件|方案))|不应|不答应|不同意|不接受|不接|不收(?!(?:(?:你|您|他|她|我|客人)(?:的)?)?(?:任何|一文|一分|一枚|一块|半块)?(?:钱|费用|手续费|保管费|灵石|押金|条子))|不做保|不做|不成)|(?:不应|不答应|不同意|不接受|不接)(?:这桩|这事|这提议|这个方案|短存|寄存)|原(?:话|条件|方案|提议)[^，,；;。！？]{0,8}(?:接不住|接不了|不能接)/gu)];
       const decline=refusals.some(refusal=>{
         if(/[一二两三四五六七八九十\d]+(?:条|类|种|样)(?:[^，,；;。！？]{0,6})不收|收不收|接不接|(?:不|没有|并不|不会|未曾)拒绝/u.test(refusal[0]))return false;
+        // In “我不会因为你不答应就改口”, the person who may refuse is
+        // the listener, not the speaker. Do not attribute their hypothetical
+        // decision to the custodian; a separate actual refusal still counts.
+        if(otherRefusal.test(refusal[0]))return false;
         // Failure of a specific action is not a refusal of the proposal.
         // E.g. “不能因为我不在就取不成” promises access, it does not
         // mean that the custodian rejected the deposit.
