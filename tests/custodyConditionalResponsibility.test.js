@@ -66,3 +66,33 @@ test('clarification survives session reload and replay without premature custody
     assert.deepEqual(replay.worldState.itemLedger,session.memory.worldState.itemLedger);
   } finally {await fs.rm(dir,{recursive:true,force:true});}
 });
+
+test('conditional delayed pickup and indirect handling are retained together without inventing refusal',()=>{
+  const content='苏月白说：「丹交我这里，不加手续，随时取。」她说：「不过我不碰它，不揭盖，不看丹色。」她继续说：「我若在后堂配药，你喊一声，我未必立刻听得见。所以最好挑我在柜台的时候来取。」';
+  const result=counterpartyResponse({...options,content});
+  assert.equal(result.decision,'uncertain');
+  assert.ok(result.observations.some(x=>x.kind==='handling-method-uncertain' && content.includes(x.quote)));
+  assert.ok(result.observations.some(x=>x.kind==='pickup-access-uncertain' && content.includes(x.quote)));
+  for(const s of [
+    '苏月白说：「我不同意保管这枚丹。」',
+    '苏月白说：「我不碰它，不看丹色。我不接受这个短存方案。」'
+  ])assert.equal(counterpartyResponse({...options,content:s})?.decision,'declined',s);
+  for(const s of [
+    '林青说：「丹我不碰。」',
+    '苏月白说：「如果我不碰丹，会怎么样？」',
+    '苏月白说：「不是我不碰丹，我会亲手收好。」',
+    '苏月白说：「我在后堂时，喊一声我立刻听见，不影响取回。」'
+  ])assert.notEqual(counterpartyResponse({...options,content:s})?.decision,'uncertain',s);
+});
+
+test('handling and pickup ambiguity blocks commitment until a fresh clarification',()=>{
+  let memory=ensureSimulationMemory({worldState:{protagonist:{name:'闻雪照',inventory:['三枚养魂丹']},location:{current:'药铺'}},simulation:{actors:[{id:'su',name:'苏月白'}]}});
+  const turn=(n,user,assistant)=>{const context={userMessage:{id:`handling-u${n}`,content:user},assistantMessage:{id:`handling-a${n}`,content:assistant}};const e=groundTurnLedgerEnvelope(memory,null,context);if(e)memory=adjudicateActionEnvelope({memory,envelope:e,evidenceContext:context}).memory;};
+  turn(1,`我想商量短存：短存条件是${terms}。请苏月白回应。`,'苏月白说：「这丹我不碰，不看丹色。」她接着说：「我若在后堂配药，你喊一声，我未必立刻听得见。所以最好挑我在柜台的时候来取。」');
+  assert.equal(memory.worldState.commitments[0].counterpartyResponse.decision,'uncertain');
+  turn(2,`我同意短存，${terms}。丹还在我这里。`,'苏月白说：「我听见了。」');
+  assert.equal(memory.worldState.commitments[0].status,'proposed');
+  turn(3,'请确认按原条件收存且随时可以取回。','苏月白说：「可以，我同意原条件。」');
+  assert.equal(memory.worldState.commitments[0].status,'committed');
+  assert.ok(memory.worldState.protagonist.inventory.includes('三枚养魂丹'));
+});

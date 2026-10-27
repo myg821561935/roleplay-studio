@@ -322,6 +322,14 @@ function pickupAccessObservations({content='',counterparty='',player='',actors=[
   const quotes=attributedQuotes({content,counterparty,player,actors}),notes=[];
   for(let i=0;i<quotes.length;i++) {
     const q=quotes[i],text=q.text;
+    // A recommendation to choose a time because a call might not be heard is
+    // not a proven denial; preserve it when immediate pickup is under discussion.
+    const delayedCall=/(?:后堂|后间|里间)[^。！？；;]{0,70}(?:喊|叫|唤)[^。！？；;]{0,30}(?:未必|不一定)[^。！？；;]{0,18}听(?:得)?见[^！？；;]{0,65}(?:最好|建议|尽量)[^。！？；;]{0,35}(?:来取|取回|取走|拿回)/u.test(text);
+    if(text.length<=600 && delayedCall && !/[？?]|曾经|昨天|昨日/u.test(text)
+      && !/(?:不影响|不妨碍)[^。！？；;]{0,12}(?:取|拿|领)/u.test(text)) {
+      notes.push({kind:'pickup-access-uncertain',quote:q.quote});
+      continue;
+    }
     // Hearing a call from a back room does not itself prove immediate access.
     // Preserve the stated arrangement for clarification without inventing an exit.
     const backRoom=/(?:我)?(?:若|如果|要是)不在(?:柜前|柜台前)[，,][^。！？；;]{0,24}(?:后间|后堂)[^。！？；;]{0,24}(?:喊|唤|叫)(?:我)?一声[^。！？；;]{0,12}(?:听得见|听见)/u.exec(text);
@@ -362,6 +370,27 @@ function pickupAccessObservations({content='',counterparty='',player='',actors=[
       || /(?:不影响|不妨碍)[^。！？；;]{0,12}(?:取|拿|领)/u.test(value);
     if(clearAccess(text) || quotes.slice(i+1,i+3).some(next=>next.index-q.index<=240 && clearAccess(next.text)))continue;
     notes.push({kind:'pickup-access-uncertain',quote:q.quote});
+  }
+  return notes.slice(0,3);
+}
+
+// A bare statement that the custodian will not touch the item can change how
+// a deposit is performed, but does not by itself reject a custody arrangement.
+function handlingObservations({content='',counterparty='',player='',actors=[],terms=''}={}) {
+  if(!/(?:保管|寄存|短存|收存|暂存|代管)/u.test(terms))return [];
+  const kinds=['丹','信','剑','玉牌','灯','药囊','包裹'].filter(x=>String(terms).includes(x));
+  if(kinds.length!==1)return [];
+  const quotes=attributedQuotes({content,counterparty,player,actors}),notes=[];
+  for(let i=0;i<quotes.length;i++) {
+    const q=quotes[i],text=q.text,kind=kinds[0];
+    if(text.length>600 || /[？?]|如果|假如|要是|也许|可能|曾经|昨天|昨日/u.test(text))continue;
+    const hit=/(?:我(?:不会|不)(?:直接)?(?:碰|触碰|经手)(?:它|这(?:枚|封|件)?(?:丹|信|剑|玉牌|灯|药囊|包裹))|(?:丹|信|剑|玉牌|灯|药囊|包裹)我(?:不会|不)(?:直接)?(?:碰|触碰|经手))/u.exec(text);
+    if(!hit || /(?:不是|并非|没有)[^，,；;。！？]{0,5}$/u.test(text.slice(0,hit.index)))continue;
+    const explicit=kinds.some(x=>hit[0].includes(x));
+    const previous=quotes[i-1],gap=previous?String(content).slice(previous.index+previous.quote.length,q.index):'';
+    if(!explicit && !text.includes(kind) && (!previous || gap.length>400 || /[「」“”『』]/u.test(gap) || !previous.text.includes(kind)))continue;
+    if(/(?:不碰|不触碰|不经手)[^。！？；;]{0,15}(?:但|不过|仍|也会)[^。！？；;]{0,18}(?:收存|接收|放进)/u.test(text))continue;
+    notes.push({kind:'handling-method-uncertain',quote:q.quote});
   }
   return notes.slice(0,3);
 }
@@ -556,11 +585,9 @@ export function counterpartyResponse({content='',counterparty='',player='',actor
   const alternative=[...counterpartySelfStoreOffers({content,counterparty,player,actors}),...counterpartySelfPlacementOffers({content,counterparty,player,actors})].filter(offer=>{
     const offered=objectFamilies(offer.terms);return !targetFamilies.length || !offered.length || offered.some(kind=>targetFamilies.includes(kind));
   });
-  if(alternative.length && result?.decision!=='declined' && /保管|代管/u.test(terms) && !/自己(?:放|存|取)|自行存取/u.test(terms)) {
-    const assent=events.findLast(e=>e.decision==='accepted');
-    return {decision:'uncertain',quote:assent?.quote || alternative[0].quote,observations:alternative.slice(0,3).map(offer=>({kind:offer.kind==='self-storage'?'self-storage-alternative':'self-placement-alternative',quote:offer.quote}))};
-  }
-  const observations=[...inspectionObservations({content,counterparty,player,actors,terms}),...disclosureQuestionObservations({content,counterparty,player,actors,terms,allowShort}),...retrievalObservations({content,counterparty,player,actors}),...retrievalDelegationObservations({content,counterparty,player,actors,terms}),...(/随时.{0,6}(?:取|领|拿)/u.test(terms)?[...availabilityAlternatives({content,counterparty,player,actors}),...pickupAccessObservations({content,counterparty,player,actors})]:[])];
+  const alternatives=/保管|代管/u.test(terms) && !/自己(?:放|存|取)|自行存取/u.test(terms)
+    ? alternative.slice(0,3).map(offer=>({kind:offer.kind==='self-storage'?'self-storage-alternative':'self-placement-alternative',quote:offer.quote})) : [];
+  const observations=[...alternatives,...handlingObservations({content,counterparty,player,actors,terms}),...inspectionObservations({content,counterparty,player,actors,terms}),...disclosureQuestionObservations({content,counterparty,player,actors,terms,allowShort}),...retrievalObservations({content,counterparty,player,actors}),...retrievalDelegationObservations({content,counterparty,player,actors,terms}),...(/随时.{0,6}(?:取|领|拿)/u.test(terms)?[...availabilityAlternatives({content,counterparty,player,actors}),...pickupAccessObservations({content,counterparty,player,actors})]:[])];
   if(observations.length && (!result || result.decision==='accepted' || result.decision==='unresolved')){
     const assent=events.findLast(e=>e.decision==='accepted');
     return {decision:'uncertain',quote:assent?.quote || observations[0].quote,observations};
