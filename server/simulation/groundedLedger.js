@@ -1,3 +1,4 @@
+import { sameSceneLocation } from './actorPresence.js';
 import { itemMovementClauses, playerItemClauses, inheritsPlayerItemSubject, resolvedSurface, takenIntoActorHand } from './itemMovementEvidence.js';
 import { activeCustodyCommitments, custodySurfaceReleaseAuthorized, custodyTransferAuthorized } from './commitmentAvailability.js';
 import { resolveActingPerson, movementRecipient } from './actorReferences.js';
@@ -746,6 +747,21 @@ export function groundTurnLedgerEnvelope(memory, envelope, context = {}) {
     const location=`${sceneBase}${event.room}`;
     const inScene=effectiveScene===location;
     travelByActor.set(actor.id,{actor,quote:event.quote,location,outside:false,roomStatus:inScene?'在场':`在${event.room}`,index:event.index});
+  }
+  // A background actor at this exact scene becomes present only when the
+  // current prose directly depicts their physical action. Names in dialogue,
+  // memories or another actor's action do not establish presence; an actual
+  // movement or departure in this turn keeps precedence.
+  for(const actor of list(projected.simulation?.actors)) {
+    if(playerMoved || actor.name===player || clean(actor.status)!=='background-active' || travelByActor.has(actor.id)
+      || !sameSceneLocation(actor.location,sceneOriginal))continue;
+    const actionPattern=new RegExp(`^${escape(actor.name)}(?:把|将|伸手|抬手|放下|拿起|收起|转身|擦|拨|推|掀|端|握|拣|理|翻|合上|打开|点头|颔首)`,'u');
+    const observation=prose.split(/[。！？\n]/u).map(x=>x.replace(/^[*\s]+|[*\s]+$/gu,'').trim())
+      .find(q=>q && assistant.includes(q) && actionPattern.test(q) && !/如果|假如|要是|也许|可能|回忆|记得|曾经|昨日|昨天|准备|打算|想要|尚未|并未|没有/u.test(q)
+        && !/(?:从|在|于)(?:后堂|里间|内间|门外|店外|铺外|街上|巷口)/u.test(q));
+    if(!observation || actorDepartureEvents({content:prose,actors:[player,...actorNames]}).some(x=>x.actor===actor.name)
+      || roomEvents.some(x=>x.actor===actor.name))continue;
+    generated.push({id:`grounded-observed-presence-${hash(context.userMessage?.id+'|'+observation)}`,type:'actor.status',actorId:actor.id,status:'在场',visibility:'public',reason:'正文明确描写同场人物正在行动',evidence:{source:'assistant',quote:observation}});
   }
   for(const {actor,quote,location,outside} of travelByActor.values()) {
     if(location!==actor.location)generated.push({id:`grounded-travel-${hash(context.userMessage?.id+'|'+quote)}`,type:'actor.move',actorId:actor.id,location,visibility:'public',reason:'正文明确的实际转场；未写明目的地时保留未知',evidence:{source:'assistant',quote}});

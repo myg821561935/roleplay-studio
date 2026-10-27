@@ -423,3 +423,20 @@ test('a local fixture visit with an explicitly resumed return in the next senten
 test('an observed local return makes an initially background actor present in the frame',()=>{
  const m=memory();m.worldState.location='药铺';const actor=m.simulation.actors.find(x=>x.name==='苏月白');actor.location='药铺';actor.status='background-active';const content='苏月白走到药柜前，回来时手里多了一块布。';const context={userMessage:{id:'background-return-u',content:'继续。'},assistantMessage:{id:'background-return-a',content}};const envelope=groundTurnLedgerEnvelope(m,null,context);const after=envelope?adjudicateActionEnvelope({memory:m,envelope,evidenceContext:context}).memory:m;assert.equal(actorScenePresence(after,'苏月白'),'present');
 });
+
+test('a background actor performing a concrete action in the same scene is present',()=>{
+ const m=memory();m.worldState.location='药铺';const actor=m.simulation.actors.find(x=>x.name==='苏月白');actor.location='药铺';actor.status='background-active';const content='苏月白把手在围腰上擦了擦，低头整理药材。';const context={userMessage:{id:'observed-present-u',content:'继续。'},assistantMessage:{id:'observed-present-a',content}};const envelope=groundTurnLedgerEnvelope(m,null,context);const after=envelope?adjudicateActionEnvelope({memory:m,envelope,evidenceContext:context}).memory:m;assert.equal(actorScenePresence(after,'苏月白'),'present');const msg={turnFrame:{validation:{status:'accepted'},scene:{location:'药铺',presentActors:['闻雪照']}}};reconcileMessagePresence(msg,after);assert.ok(msg.turnFrame.scene.presentActors.includes('苏月白'));
+});
+test('a mention, recollection, hypothetical action or different scene cannot manufacture presence',()=>{
+ for(const content of ['闻雪照想起苏月白把药包放好。','如果苏月白把药包放好，她就回来。','苏月白曾经把药包放好。','苏月白准备把药包放好。','闻雪照说：「苏月白把药包放好。」']){
+  const m=memory();m.worldState.location='药铺';const actor=m.simulation.actors.find(x=>x.name==='苏月白');actor.location='药铺';actor.status='background-active';const context={userMessage:{id:'unseen-u',content:'继续。'},assistantMessage:{id:'unseen-a',content}};const envelope=groundTurnLedgerEnvelope(m,null,context);const after=envelope?adjudicateActionEnvelope({memory:m,envelope,evidenceContext:context}).memory:m;assert.equal(after.simulation.actors.find(x=>x.name==='苏月白').status,'background-active',content);
+ }
+ const m=memory();m.worldState.location='药铺';const actor=m.simulation.actors.find(x=>x.name==='苏月白');actor.location='东巷';actor.status='background-active';const content='苏月白把手在围腰上擦了擦。';const context={userMessage:{id:'other-place-u',content:'继续。'},assistantMessage:{id:'other-place-a',content}};const envelope=groundTurnLedgerEnvelope(m,null,context);const after=envelope?adjudicateActionEnvelope({memory:m,envelope,evidenceContext:context}).memory:m;assert.equal(actorScenePresence(after,'苏月白'),'absent');
+});
+test('an actual later departure overrides an earlier same-scene action',()=>{
+ const m=memory();m.worldState.location='药铺';const actor=m.simulation.actors.find(x=>x.name==='苏月白');actor.location='药铺';actor.status='background-active';const content='苏月白把手在围腰上擦了擦。苏月白走出药铺。';const context={userMessage:{id:'observed-left-u',content:'继续。'},assistantMessage:{id:'observed-left-a',content}};const envelope=groundTurnLedgerEnvelope(m,null,context);const after=envelope?adjudicateActionEnvelope({memory:m,envelope,evidenceContext:context}).memory:m;assert.equal(actorScenePresence(after,'苏月白'),'absent');
+});
+
+test('a player moving away does not establish another background actor in the new scene',()=>{
+ const m=memory();m.worldState.location='药铺';const actor=m.simulation.actors.find(x=>x.name==='苏月白');actor.location='药铺';actor.status='background-active';const context={userMessage:{id:'player-left-u',content:'闻雪照走到东巷。'},assistantMessage:{id:'player-left-a',content:'苏月白把药包整理好。'}};const envelope=groundTurnLedgerEnvelope(m,null,context);const after=envelope?adjudicateActionEnvelope({memory:m,envelope,evidenceContext:context}).memory:m;assert.equal(after.simulation.actors.find(x=>x.name==='苏月白').status,'background-active');
+});
