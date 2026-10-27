@@ -144,3 +144,20 @@ test('a declined conditional offer does not become committed without a fresh agr
   assert.equal(memory.worldState.commitments[0].status,'proposed');
   assert.ok(memory.worldState.protagonist.inventory.includes('三枚养魂丹'));
 });
+
+test('an invitation to deposit is not revoked by declining unrelated actions involving visitors',()=>{
+  const content='苏月白说：「丹你放我这儿。酉时之前，什么时候来取都行。不收钱。」她接着说：「我不替你把人挡在门外，也不把人领到你面前。这两件事，我都不做。」';
+  const answer=counterpartyResponse({...options,content});assert.equal(answer.decision,'accepted');assert.match(answer.quote,/丹你放我这儿/);
+  for(const reply of [
+    '苏月白说：「丹你放我这儿。午时之前，什么时候来取都行。不收钱。」',
+    '苏月白说：「如果丹你放我这儿，酉时之前什么时候来取都行，不收钱。」',
+    '苏月白说：「丹你放我这儿。酉时之前，什么时候来取都不行。不收钱。」',
+    '苏月白说：「丹你放我这儿。酉时之前，什么时候来取都行，但必须先交押金。」',
+    '林青说：「丹你放我这儿。酉时之前，什么时候来取都行。不收钱。」'
+  ])assert.notEqual(counterpartyResponse({...options,content:reply})?.decision,'accepted',reply);
+  for(const reply of [
+    `${content}她补充：「但这个短存方案我不接受。」`,
+    '苏月白说：「免费保管和有偿寄存，这两件事我都不做。」',
+    '苏月白说：「我不替你把人挡在门外，也不把人领到你面前。这两件事我都不做，丹我也不收。」'
+  ])assert.equal(counterpartyResponse({...options,content:reply})?.decision,'declined',reply);
+});

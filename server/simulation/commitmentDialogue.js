@@ -538,6 +538,16 @@ export function counterpartyResponse({content='',counterparty='',player='',actor
     // A direct affirmative followed by an offer to receive the named item
     // and return it on demand before the same deadline is an explicit response.
     const itemKinds=['丹','信','剑','玉牌','灯'].filter(k=>String(terms).includes(k));
+    // An attributed, unconditional invitation to leave the identified item
+    // with the custodian and retrieve it at the agreed deadline is an offer,
+    // not physical delivery. Require both timing and the stated fee waiver.
+    const inviteDeposit=allowShort && itemKinds.length===1
+      && new RegExp(`${escape(itemKinds[0])}(?:你)?(?:放|存|寄)(?:在)?我(?:这儿|这里|这)`, 'u').test(q.text)
+      && originalTime && new RegExp(`${escape(originalTime)}(?:前|之前|以前)`, 'u').test(q.text)
+      && /(?:(?:什么时候|几时)[^。！？；;]{0,20}(?:来)?(?:取|拿|领)[^。！？；;]{0,8}(?:都行|都可以|都可|便是|就行)|随时(?:来)?(?:取|拿|领))/u.test(q.text)
+      && /不收(?:钱|费|灵石)|免费|不要钱/u.test(q.text)
+      && !/(?:不|没|未|不能|不会|如果|假如|若)[^，,；;。！？]{0,10}(?:放|存|寄)(?:在)?我(?:这儿|这里|这)|(?:取|拿|领)[^。！？；;]{0,8}(?:不行|不能|不可|不可以)|(?:必须|需要|得先|除非|才能|才可)|[？?]/u.test(q.text);
+    if(inviteDeposit && !hasChangedTerms)events.push({decision:'accepted',quote:q.quote.length<=1000?q.quote:q.text.trim(),index:q.index});
     const transfer=itemKinds.some(k=>new RegExp(`${escape(k)}(?:交|给)(?:给)?我`,'u').test(q.text));
     const sameDeadline=originalTime && new RegExp(`${escape(originalTime)}(?:前|之前|以前)`,'u').test(q.text);
     const directReceipt=allowShort && /^(?:可以|好|行|成)[。！!]\s*/u.test(q.text.trim()) && transfer && sameDeadline
@@ -565,6 +575,12 @@ export function counterpartyResponse({content='',counterparty='',player='',actor
         if(/^我不接$/u.test(refusal[0]) && /(?:那桩事|那件事|这桩事|这件事)$/u.test(before)
           && /因果|旧账|债务|欠债|争议|纠纷|追债|来路/u.test(related.slice(-120))
           && !/^(?:这桩|这件|这份|这项|这枚)?(?:短存|寄存|保管|暂存|丹)/u.test(after))return false;
+        // A plural anaphor can refer to two specific surrounding actions,
+        // e.g. neither blocking nor introducing visitors. Those actions are
+        // not the pending custody proposal; a later explicit refusal remains.
+        if(/我(?:都|全)不做$/u.test(refusal[0]) && /(?:这|那)[两二](?:件事|件|项)[，,]?$/u.test(before)
+          && /(?:人|访客|来人)[^。！？；;]{0,20}(?:挡|拦)|(?:挡|拦)[^。！？；;]{0,20}(?:人|访客|来人)/u.test(related)
+          && /(?:领|引|带)[^。！？；;]{0,20}(?:人|访客|来人)|(?:人|访客|来人)[^。！？；;]{0,20}(?:领|引|带)/u.test(related))return false;
         // Not running a paid storage business is not the same as refusing
         // the player's present unpaid request. Do not suppress a separate
         // explicit refusal later in the same sentence.
