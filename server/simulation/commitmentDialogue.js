@@ -327,6 +327,25 @@ function retrievalObservations({content='',counterparty='',player='',actors=[]}=
   return notes.slice(0,3);
 }
 
+// An explicit restriction on who may retrieve is a proposed change, not the
+// player's acceptance. Preserve the spoken wording; don't infer a handoff or
+// that the player intended to delegate. A later clear retraction supersedes it.
+function retrievalDelegationObservations({content='',counterparty='',player='',actors=[],terms=''}={}) {
+  if (/(?:仅限|只能|必须)(?:你|本人|自己)(?:亲自)?(?:来)?(?:取|领|拿)|不(?:许|准|能)?(?:他人|别人|第三方)?代领/u.test(String(terms))) return [];
+  const quotes=attributedQuotes({content,counterparty,player,actors}), notes=[];
+  for(let i=0;i<quotes.length;i++) {
+    const q=quotes[i], value=q.text;
+    if(value.length>600 || /如果|假如|要是|也许|可能|[？?]/u.test(value))continue;
+    const direct=/(?:不(?:许|准|允许|接受)|不能|不得|禁止)(?:别人|他人|第三方|任何人)?代(?:领|取)|(?:仅限|只限|只能|必须)(?:你|本人|自己)(?:亲自)?(?:来)?(?:取|领|拿)/u.test(value);
+    const paired=/(?:我)?不(?:代谁领|替(?:你|别人|他人)转交)/u.test(value) && /你(?:要|来|想)?(?:取|领|拿)[^。！？；;]{0,16}自己[^。！？；;]{0,12}(?:取|领|拿)/u.test(value);
+    if(!direct && !paired)continue;
+    if(/(?:不禁止|不限制|允许|可以|可由)[^。！？；;]{0,12}(?:代领|代取)/u.test(value) && !paired)continue;
+    const later=quotes.slice(i+1).some(next=>next.index-q.index<=400 && /(?:不再限制|取消(?:这项|代领)?限制|可以|允许|可由)[^。！？；;]{0,18}(?:代领|代取)/u.test(next.text));
+    if(!later)notes.push({kind:'retrieval-delegation-restriction',quote:q.quote});
+  }
+  return notes.slice(0,3);
+}
+
 // Preserve an ambiguous inspection as spoken evidence, not as a fabricated
 // condition or a completed inspection. An adjacent attributed quote can bind
 // an otherwise omitted object and is stored verbatim as context.
@@ -462,7 +481,7 @@ export function counterpartyResponse({content='',counterparty='',player='',actor
     const assent=events.findLast(e=>e.decision==='accepted');
     return {decision:'uncertain',quote:assent?.quote || alternative[0].quote,observations:alternative.slice(0,3).map(offer=>({kind:offer.kind==='self-storage'?'self-storage-alternative':'self-placement-alternative',quote:offer.quote}))};
   }
-  const observations=[...inspectionObservations({content,counterparty,player,actors,terms}),...retrievalObservations({content,counterparty,player,actors}),...(/随时.{0,6}(?:取|领|拿)/u.test(terms)?[...availabilityAlternatives({content,counterparty,player,actors}),...pickupAccessObservations({content,counterparty,player,actors})]:[])];
+  const observations=[...inspectionObservations({content,counterparty,player,actors,terms}),...retrievalObservations({content,counterparty,player,actors}),...retrievalDelegationObservations({content,counterparty,player,actors,terms}),...(/随时.{0,6}(?:取|领|拿)/u.test(terms)?[...availabilityAlternatives({content,counterparty,player,actors}),...pickupAccessObservations({content,counterparty,player,actors})]:[])];
   if(observations.length && (!result || result.decision==='accepted' || result.decision==='unresolved')){
     const assent=events.findLast(e=>e.decision==='accepted');
     return {decision:'uncertain',quote:assent?.quote || observations[0].quote,observations};

@@ -462,7 +462,12 @@ export function inspectAgreementReply(content, memory, userMessage) {
   const npcNames=rows(memory?.simulation?.actors).map(x=>x.name).filter(x=>x&&x!==playerName);
   // Include a proposal confirmed by the user's current turn. This projection
   // uses the same grounded transition as commit, without mutating the session.
-  const effectiveRecords=rows(projected.worldState?.commitments).filter(record=>['committed','executed'].includes(record.status));
+  // Evaluate the player's explicit confirmation against the previous accepted
+  // response before processing this draft. A new conflicting reply must not
+  // erase the agreement that already took effect at the start of this turn.
+  const playerOnlyProjected=projectLedgerReply(memory,scope.user,'');
+  const effectiveRecords=[...new Map([...rows(playerOnlyProjected.worldState?.commitments),...rows(projected.worldState?.commitments)]
+    .filter(record=>['committed','executed'].includes(record.status)).map(record=>[record.id,record])).values()];
   const activeCustody=activeCustodyCommitments(projected);
   const activeEffective=effectiveRecords.filter(record=>record.status==='committed'
     || !/保管|寄存|短存|暂存/u.test(`${record.title||''} ${record.terms||''}`)
@@ -642,7 +647,7 @@ export function inspectAgreementReply(content, memory, userMessage) {
   }
   const people=[...new Set([memory?.worldState?.protagonist?.name,...rows(memory?.simulation?.actors).map(x=>x.name)].filter(Boolean))];
   const player=memory?.worldState?.protagonist?.name;
-  const playerProjection=initialItemLedger(projectLedgerReply(memory,scope.user,''));
+  const playerProjection=initialItemLedger(playerOnlyProjected);
   for(const request of playerItemClauses(scope.user,requestedItems,people).filter(x=>!/如果|假如|尚未|还没|并未|没有|不要|暂时不|暂不|不交|不是|并非|准备|打算/u.test(x))) {
     const target=movementRecipient({quote:request,content:scope.user,actors:people,actor:memory?.worldState?.protagonist?.name});
     if(!target.mentioned || target.ambiguous || !target.matches[0])continue;

@@ -47,6 +47,17 @@ test('a mandatory glance at the item is retained as an uncertain inspection, not
  m=turn(m,3,'请确认原条件。','苏月白说：「我同意原条件，不必验看。」');assert.equal(m.worldState.commitments[0].status,'committed');
  for(const content of ['苏月白说：「我不必瞧一眼丹。」','苏月白说：「若你愿意，我想瞧一眼丹。」','苏月白说：「我得瞧一眼天气。」','林青说：「我得瞧一眼丹。」','苏月白说：「我得瞧一眼丹？」','苏月白说：「我得瞧一眼丹。」她又说：「不用瞧了。」'])assert.notEqual(counterpartyResponse({...opts,content})?.observations?.some(x=>x.kind==='inspection'),true,content);
 });
+test('a conditional acceptance preserves a prior restriction on delegated retrieval',()=>{
+ const opts={counterparty:'苏月白',player:'闻雪照',actors:['苏月白','林青'],terms:'免费保管一枚养魂丹至今日酉时，我可随时取回，不加手续或其他要求',allowShort:true};
+ const reply='苏月白说：「第二，我不代谁领，也不替你转交。你要取，自己站在这里取。」她接着说：「除此之外，你说的那三条，我应了。」';
+ const response=counterpartyResponse({...opts,content:reply});assert.equal(response.decision,'uncertain');assert.ok(response.observations.some(o=>o.kind==='retrieval-delegation-restriction' && o.quote.includes('我不代谁领')));
+ const user='我想商量短存：短存条件是免费保管一枚养魂丹至今日酉时，我可随时取回，不加手续或其他要求。请苏月白回应。';
+ let m=turn(base(),1,user,reply);assert.equal(m.worldState.commitments[0].status,'proposed');assert.equal(m.worldState.commitments[0].counterpartyResponse.decision,'uncertain');
+ m=turn(m,2,'我同意短存，免费保管一枚养魂丹至今日酉时，我可随时取回，不加手续或其他要求。','苏月白沉默。');assert.equal(m.worldState.commitments[0].status,'proposed');
+ m=turn(m,3,'请确认原条件。','苏月白说：「我同意原条件，不限制代领。」');assert.equal(m.worldState.commitments[0].status,'committed');
+ for(const text of ['苏月白说：「我不代谁领，也不替你转交。」','苏月白说：「你可以让别人代领。」','苏月白说：「不限制代领。」','苏月白说：「如果你只自己取，我便不代领。」','林青说：「不允许别人代领。」','苏月白问：「不允许别人代领吗？」','苏月白说：「不允许别人代领。」她又说：「我取消限制，可以让别人代领。」'])assert.notEqual(counterpartyResponse({...opts,content:text})?.observations?.some(o=>o.kind==='retrieval-delegation-restriction'),true,text);
+ assert.notEqual(counterpartyResponse({...opts,terms:'保管养魂丹到酉时，仅限本人亲自取回',content:'苏月白说：「只能本人取。」'})?.observations?.some(o=>o.kind==='retrieval-delegation-restriction'),true);
+});
 test('a later self-service alternative cannot inherit earlier acceptance of custody',()=>{
  const user='我想商量短存：短存条件是免费保管一枚养魂丹至今日酉时，我可随时取回，不加手续或其他要求。请苏月白回应。';
  const second='苏月白说：「好。」她指着木匣说：「就这一格，酉时之前你随时来取，我不收灵石。丹我不碰。你自己放，自己取。」';
