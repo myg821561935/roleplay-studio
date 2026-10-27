@@ -318,8 +318,10 @@ function retrievalObservations({content='',counterparty='',player='',actors=[]}=
       && !/(?:不必|不用|无需|不需要|可以不|可以|可选择)[^。！？；;]{0,15}(?:报|说|告知|出示|提供|登记)/u.test(text))notes.push({kind:'retrieval-instruction',quote:q.quote});
     // Calling the custodian on retrieval can be a practical instruction or
     // an extra condition; retain it as an observation, not an agreed term.
-    const notification=text.match(/(?:你(?:来|要|想|前来)(?:取|拿|领)|你取回|取回时|取的时候)[^。！？；;]{0,24}(?:唤我|叫我|喊我|通知我)(?:一声|一下)?/u);
-    if(notification && !/(?:不必|不用|无需|不需要|不必再|不用再|无需再|别|不要|不(?:用|必)?)[^。！？；;，,]{0,12}(?:唤我|叫我|喊我|通知我)/u.test(notification[0])
+    const notification=text.match(/(?:你(?:来|要|想|前来)(?:取|拿|领)|你取回|取回时|取的时候)[^。！？；;]{0,24}(?:唤我|叫我|喊我|通知我)(?:一声|一下)?/u)
+      || (/(?:你什么时候来[^。！？；;]{0,18}我什么时候还|你随时(?:来)?取)/u.test(text)
+        ? text.match(/你(?:唤|叫|喊)(?:我)?一声[^。！？；;]{0,12}我(?:就|便)?出来/u) : null);
+    if(notification && !/(?:不必|不用|无需|不需要|不必再|不用再|无需再|别|不要|不(?:用|必)?)[^。！？；;，,]{0,12}(?:唤(?:我)?|叫(?:我)?|喊(?:我)?|通知我)/u.test(notification[0])
       && !/(?:不必|不用|无需|不需要)/u.test(text.slice(notification.index+notification[0].length,notification.index+notification[0].length+8)))notes.push({kind:'retrieval-notification',quote:q.quote});
     if(/(?:只问|会问|要问|问一句)[^。！？；;]{0,12}(?:是不是|是否)[^。！？；;]{0,12}(?:自己|本人|亲自)[^。！？；;]{0,6}(?:来取|取回|领取)/u.test(text)
       && !/(?:不问|不用问|不必问|无需问|不会问)[^。！？；;]{0,18}(?:是不是|是否)/u.test(text))notes.push({kind:'retrieval-identity-question',quote:q.quote});
@@ -434,6 +436,14 @@ export function counterpartyResponse({content='',counterparty='',player='',actor
         // E.g. “不能因为我不在就取不成” promises access, it does not
         // mean that the custodian rejected the deposit.
         if(/(?:取|拿|领|开|办)不成$/u.test(refusal[0]))return false;
+        // “那桩事我不接” can refer to a preceding debt or dispute rather
+        // than the custody proposal. Only apply when the object is explicit
+        // in this very quote and the refusal does not itself name custody.
+        const before=sentence.slice(0,refusal.index), after=sentence.slice(refusal.index+refusal[0].length);
+        const related=q.text.slice(0,q.text.indexOf(sentence)+refusal.index);
+        if(/^我不接$/u.test(refusal[0]) && /(?:那桩事|那件事|这桩事|这件事)$/u.test(before)
+          && /因果|旧账|债务|欠债|争议|纠纷|追债|来路/u.test(related.slice(-120))
+          && !/^(?:这桩|这件|这份|这项|这枚)?(?:短存|寄存|保管|暂存|丹)/u.test(after))return false;
         // Not running a paid storage business is not the same as refusing
         // the player's present unpaid request. Do not suppress a separate
         // explicit refusal later in the same sentence.

@@ -58,6 +58,17 @@ test('a conditional acceptance preserves a prior restriction on delegated retrie
  for(const text of ['苏月白说：「我不代谁领，也不替你转交。」','苏月白说：「你可以让别人代领。」','苏月白说：「不限制代领。」','苏月白说：「如果你只自己取，我便不代领。」','林青说：「不允许别人代领。」','苏月白问：「不允许别人代领吗？」','苏月白说：「不允许别人代领。」她又说：「我取消限制，可以让别人代领。」'])assert.notEqual(counterpartyResponse({...opts,content:text})?.observations?.some(o=>o.kind==='retrieval-delegation-restriction'),true,text);
  assert.notEqual(counterpartyResponse({...opts,terms:'保管养魂丹到酉时，仅限本人亲自取回',content:'苏月白说：「只能本人取。」'})?.observations?.some(o=>o.kind==='retrieval-delegation-restriction'),true);
 });
+test('declining a third-party debt is not declining custody, while a retrieval call stays uncertain',()=>{
+ const opts={counterparty:'苏月白',player:'闻雪照',actors:['苏月白','林青'],terms:'免费保管一枚养魂丹至今日酉时，我可随时取回，不加手续或其他要求',allowShort:true};
+ const reply='苏月白说：「你什么时候来，我什么时候还。哪怕我在里间煎着药，你唤一声，我出来。」她补充：「若有人拿了旧账上门来认它——那桩事我不接。我不担保这丹的来路。」';
+ const r=counterpartyResponse({...opts,content:reply});assert.notEqual(r?.decision,'declined');assert.equal(r?.decision,'uncertain');assert.ok(r.observations.some(o=>o.kind==='retrieval-notification'&&o.quote.includes('你唤一声')));
+ const user='我想商量短存：短存条件是免费保管一枚养魂丹至今日酉时，我可随时取回，不加手续或其他要求。请苏月白回应。';
+ let m=turn(base(),1,user,reply);assert.equal(m.worldState.commitments[0].status,'proposed');assert.equal(m.worldState.commitments[0].counterpartyResponse.decision,'uncertain');
+ m=turn(m,2,'我同意短存，免费保管一枚养魂丹至今日酉时，我可随时取回，不加手续或其他要求。','苏月白沉默。');assert.equal(m.worldState.commitments[0].status,'proposed');
+ m=turn(m,3,'请确认原条件。','苏月白说：「我同意原条件，不必唤我。」');assert.equal(m.worldState.commitments[0].status,'committed');
+ for(const text of ['苏月白说：「旧账那桩事我不接，但这桩短存我不接。」','苏月白说：「旧账那桩事我不接。我不接这桩短存。」','苏月白说：「那桩短存我不接。」'])assert.equal(counterpartyResponse({...opts,content:text})?.decision,'declined',text);
+ for(const text of ['苏月白说：「你什么时候来，我什么时候还。你不必唤我一声，我自己出来。」','林青说：「你什么时候来，我什么时候还。你唤一声，我出来。」','苏月白说：「你什么时候来，我什么时候还。你唤一声，我出来吗？」'])assert.notEqual(counterpartyResponse({...opts,content:text})?.observations?.some(o=>o.kind==='retrieval-notification'),true,text);
+});
 test('a later self-service alternative cannot inherit earlier acceptance of custody',()=>{
  const user='我想商量短存：短存条件是免费保管一枚养魂丹至今日酉时，我可随时取回，不加手续或其他要求。请苏月白回应。';
  const second='苏月白说：「好。」她指着木匣说：「就这一格，酉时之前你随时来取，我不收灵石。丹我不碰。你自己放，自己取。」';
