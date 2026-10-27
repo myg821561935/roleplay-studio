@@ -240,6 +240,26 @@ function disclosureCondition(text) {
   if(/为什么|缘由|原因/u.test(after))facts.push('reason');
   return facts.length?facts:null;
 }
+
+// The speaker can defer a deposit until a question is answered without naming
+// a formal information-disclosure offer. Preserve the exact question and gate
+// as an observation; do not invent the answer or the player's consent.
+function disclosureQuestionObservations({content='',counterparty='',player='',actors=[],terms='',allowShort=false}={}) {
+  if(!allowShort || !/(?:保管|寄存|短存|收存|暂存)/u.test(terms))return [];
+  const quotes=attributedQuotes({content,counterparty,player,actors}),notes=[];
+  for(let i=0;i<quotes.length;i++) {
+    const q=quotes[i],text=q.text;
+    if(text.length>600 || /假如|如果|要是|也许|可能|曾经|昨天|昨日/u.test(text))continue;
+    const gate=/(?:我(?:还|先)?(?:得|需要|必须)|(?:得|需要|必须)先)(?:先)?问(?:清楚|清|明白)(?:了|楚)?再(?:放|收|存|接|保管|收存)/u.exec(text);
+    if(!gate || /(?:不必|不用|无需|不需要|不要求|不必先|不用先)[^，,；;。！？]{0,10}$/u.test(text.slice(Math.max(0,gate.index-20),gate.index)))continue;
+    const following=text.slice(gate.index+gate[0].length);
+    if(!/(?:为什么|为何|原因|缘由|是[^。！？]{0,50}还是|[？?])/u.test(following))continue;
+    if(/(?:不必|不用|无需|不需要)(?:回答|说|解释)[^。！？；;]{0,12}(?:也|就)(?:可以|能|可)(?:放|收|存|接)/u.test(following))continue;
+    const withdrawn=quotes.slice(i+1).some(next=>next.index-q.index<=260 && /(?:不必|不用|无需|不需要)(?:回答|说|解释)[^。！？；;]{0,12}(?:也|就)(?:可以|能|可)(?:放|收|存|接)/u.test(next.text));
+    if(!withdrawn)notes.push({kind:'disclosure-question-gate',quote:q.quote});
+  }
+  return notes.slice(0,3);
+}
 export function counterpartyDisclosureOffers(options={}) {
   const offers=[];
   for(const q of attributedQuotes(options)) {
@@ -501,7 +521,7 @@ export function counterpartyResponse({content='',counterparty='',player='',actor
     const assent=events.findLast(e=>e.decision==='accepted');
     return {decision:'uncertain',quote:assent?.quote || alternative[0].quote,observations:alternative.slice(0,3).map(offer=>({kind:offer.kind==='self-storage'?'self-storage-alternative':'self-placement-alternative',quote:offer.quote}))};
   }
-  const observations=[...inspectionObservations({content,counterparty,player,actors,terms}),...retrievalObservations({content,counterparty,player,actors}),...retrievalDelegationObservations({content,counterparty,player,actors,terms}),...(/随时.{0,6}(?:取|领|拿)/u.test(terms)?[...availabilityAlternatives({content,counterparty,player,actors}),...pickupAccessObservations({content,counterparty,player,actors})]:[])];
+  const observations=[...inspectionObservations({content,counterparty,player,actors,terms}),...disclosureQuestionObservations({content,counterparty,player,actors,terms,allowShort}),...retrievalObservations({content,counterparty,player,actors}),...retrievalDelegationObservations({content,counterparty,player,actors,terms}),...(/随时.{0,6}(?:取|领|拿)/u.test(terms)?[...availabilityAlternatives({content,counterparty,player,actors}),...pickupAccessObservations({content,counterparty,player,actors})]:[])];
   if(observations.length && (!result || result.decision==='accepted' || result.decision==='unresolved')){
     const assent=events.findLast(e=>e.decision==='accepted');
     return {decision:'uncertain',quote:assent?.quote || observations[0].quote,observations};

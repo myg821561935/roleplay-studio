@@ -79,6 +79,17 @@ test('a conditional closure is retained as a plan for clarification, not an even
  m=turn(m,3,'请确认原条件，特殊情况时也能取回。','苏月白说：「我同意原条件，随时可以取回。」');assert.equal(m.worldState.commitments[0].status,'committed');
  for(const text of ['苏月白说：「这屋里若来了人，我不会闭门。」','苏月白说：「这屋里若来了人，我闭门，但闭门期间你可以取回。」','苏月白问：「这屋里若来了人，我闭门吗？」','林青说：「这屋里若来了人，我闭门。」','苏月白说：「隔壁屋若来了人，我闭门。」','苏月白说：「昨天这屋里若来了人，我闭门。」'])assert.notEqual(counterpartyResponse({...opts,content:text})?.observations?.some(o=>o.kind==='conditional-pickup-access'),true,text);
 });
+test('a question that must be clarified before storage remains pending with its literal wording',()=>{
+ const opts={counterparty:'苏月白',player:'闻雪照',actors:['苏月白','林青'],terms:'免费保管一枚养魂丹至今日酉时，我可随时取回，不加手续或其他要求',allowShort:true};
+ const quote='「只一件，我得问清了再放。你把丹留在这儿，是怕自己带着它出事，还是怕别人知道你带着它？」';
+ const reply=`苏月白说：「我同意原条件。」她又说：${quote}`;const r=counterpartyResponse({...opts,content:reply});assert.equal(r?.decision,'uncertain');assert.ok(r.observations.some(o=>o.kind==='disclosure-question-gate'&&o.quote===quote));
+ const user='我想商量短存：短存条件是免费保管一枚养魂丹至今日酉时，我可随时取回，不加手续或其他要求。请苏月白回应。';
+ let m=turn(base(),1,user,reply);assert.equal(m.worldState.commitments[0].status,'proposed');assert.ok(m.worldState.commitments[0].counterpartyResponse.observations.some(o=>o.quote===quote));
+ m=turn(m,2,'我同意短存，免费保管一枚养魂丹至今日酉时，我可随时取回，不加手续或其他要求。','苏月白沉默。');assert.equal(m.worldState.commitments[0].status,'proposed');
+ m=turn(m,3,'请确认原条件，不要求回答原因。','苏月白说：「我同意原条件，不需要你解释。」');assert.equal(m.worldState.commitments[0].status,'committed');
+ for(const text of ['苏月白说：「为什么要把丹留在这儿？」','苏月白说：「不用先问清再放。你为什么来？」','苏月白说：「如果你先说清，我才收；你为什么来？」','林青说：「我得问清了再放。你为什么来？」','苏月白说：「我得问清了再放。你为什么来？不用回答也可以收。」','苏月白说：「我得问清了再放。你为什么来？」她又说：「不用回答也可以收。」'])assert.notEqual(counterpartyResponse({...opts,content:text})?.observations?.some(o=>o.kind==='disclosure-question-gate'),true,text);
+ assert.notEqual(counterpartyResponse({...opts,allowShort:false,content:reply})?.observations?.some(o=>o.kind==='disclosure-question-gate'),true);
+});
 test('a later self-service alternative cannot inherit earlier acceptance of custody',()=>{
  const user='我想商量短存：短存条件是免费保管一枚养魂丹至今日酉时，我可随时取回，不加手续或其他要求。请苏月白回应。';
  const second='苏月白说：「好。」她指着木匣说：「就这一格，酉时之前你随时来取，我不收灵石。丹我不碰。你自己放，自己取。」';
