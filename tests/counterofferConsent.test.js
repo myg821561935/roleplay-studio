@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {ensureSimulationMemory} from '../server/simulation/npcSimulation.js';
 import {groundTurnLedgerEnvelope} from '../server/simulation/groundedLedger.js';
 import {adjudicateActionEnvelope} from '../server/simulation/worldStateArbiter.js';
-import {counterpartyCabinetOffers,counterpartyDisputeOffers,counterpartyDisclosureOffers,counterpartyEnumeratedOffers,counterpartySelfStoreOffers,counterpartySelfPlacementOffers,counterpartyInspectionOffers,counterpartyRetrievalOffers,counterpartyResponse} from '../server/simulation/commitmentDialogue.js';
+import {attributedQuotes,counterpartyCabinetOffers,counterpartyDisputeOffers,counterpartyDisclosureOffers,counterpartyEnumeratedOffers,counterpartySelfStoreOffers,counterpartySelfPlacementOffers,counterpartyInspectionOffers,counterpartyRetrievalOffers,counterpartyResponse} from '../server/simulation/commitmentDialogue.js';
 
 const base=()=>ensureSimulationMemory({worldState:{location:'药铺',protagonist:{name:'闻雪照',inventory:['养魂丹']}},simulation:{actors:[{id:'su',name:'苏月白',location:'药铺',status:'在场'},{id:'lin',name:'林青',location:'药铺',status:'在场'}]}});
 function turn(memory,n,user,assistant){const context={userMessage:{id:`u${n}`,content:user},assistantMessage:{id:`a${n}`,content:assistant}};const envelope=groundTurnLedgerEnvelope(memory,null,context);return envelope?adjudicateActionEnvelope({memory,envelope,evidenceContext:context}).memory:memory;}
@@ -99,6 +99,19 @@ test('a uniquely attributable short assent followed by present custody terms is 
  m=turn(m,2,'我同意短存，免费保管一枚养魂丹至今日酉时，我可随时取回，不加手续或其他要求。','苏月白点头。');assert.equal(m.worldState.commitments[0].status,'committed');
  for(const text of ['苏月白说：「应了吗？」','苏月白说：「我没有应了。」','苏月白说：「应了。昨天我说过随时来。」','苏月白说：「应了。如果丹放在我这里，还得先交押金。」','苏月白说：「应了。丹放在我这里，但你得交押金。」','林青说：「应了。丹放在我这里，随时来取。」'])assert.notEqual(counterpartyResponse({...opts,content:text})?.decision,'accepted',text);
  assert.notEqual(counterpartyResponse({...opts,allowShort:false,content:reply})?.decision,'accepted');
+});
+test('a short quoted answer can be attributed by the immediately following named speech beat',()=>{
+ const opts={counterparty:'苏月白',player:'闻雪照',actors:['苏月白','林青'],terms:'免费保管一枚养魂丹至今日酉时，我可随时取回，不加手续或其他要求',allowShort:true};
+ for(const content of ['*「成。」*\n\n*苏月白把手从玉槽沿上拿开，答得干脆。*','「好。」苏月白应道。','「可以。」\n\n苏月白点头，回答得很清楚。']){
+  const r=counterpartyResponse({...opts,content});assert.equal(r?.decision,'accepted',content);
+ }
+ for(const content of ['*「成？」*\n\n*苏月白答得干脆。*','*「成。」*\n\n*林青把手收回，答得干脆。*','*「成。」*\n\n*苏月白把手收回，没有回答。*','*「成。」*\n\n*苏月白听着林青答得干脆。*','*「成。」*\n\n*苏月白听见客人答得干脆。*','*「成。」*\n\n*苏月白收回了手。*'])assert.notEqual(counterpartyResponse({...opts,content})?.decision,'accepted',content);
+ assert.notEqual(counterpartyResponse({...opts,allowShort:false,content:'*「成。」*\n\n*苏月白答得干脆。*'})?.decision,'accepted');
+});
+test('an unnamed apprentice speaking after a named custodian is not the custodian',()=>{
+ const opts={counterparty:'苏月白',player:'闻雪照',actors:['苏月白','闻雪照'],terms:'免费保管一枚养魂丹至今日酉时，我可随时取回，不加手续或其他要求',allowShort:true};
+ const content='*「成。」*\n\n*苏月白答得干脆。*「我答应替你保管。」*学徒手里的药帖散了，他哎了一声。*「苏师姐——市口挂榜了。」*他直起腰，声音压得低。*「名帖只发到今日午时。」*苏月白重新抬头。*「酉时取回，照旧。」';
+ const quotes=attributedQuotes({...opts,content});assert.ok(quotes.some(x=>x.quote==='「成。」'));assert.ok(!quotes.some(x=>x.quote.includes('名帖只发到今日午时')));assert.equal(counterpartyResponse({...opts,content})?.decision,'accepted');
 });
 test('a later self-service alternative cannot inherit earlier acceptance of custody',()=>{
  const user='我想商量短存：短存条件是免费保管一枚养魂丹至今日酉时，我可随时取回，不加手续或其他要求。请苏月白回应。';

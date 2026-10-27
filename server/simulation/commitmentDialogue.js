@@ -38,6 +38,14 @@ export function attributedQuotes({content='',counterparty='',player='',actors=[]
     const explicitBefore=prior.match(new RegExp(`(${names})(?:说|问|答|答道|说道|开口|回答|应道|笑道)[：:\\s]*$`,'u'))?.[1];
     const following=source.slice(q.index+q[0].length);
     const after=short ? following.match(new RegExp(`^\\s*\\*+\\s*(${names})(?=[^*\\n]{1,200}\\*+\\s*[「“『])`,'u'))?.[1] : '';
+    // Markdown may close the quote's emphasis and start a new paragraph
+    // before explicitly naming the speaker (“*「成。」*\n\n*苏月白…答得干脆*”).
+    // Only direct speech attribution counts, not a nearby listener's action.
+    const afterText=following.replace(/^[\s*]+/u,'');
+    const afterClause=short ? afterText.match(new RegExp(`^(${names})([^。！？\\n*]{0,100})(?:答得|答道|应道|回答|回应|说道|说得|应声|答了一声)`,'u')) : null;
+    const beforeAttribution=afterClause?.[2]||'';
+    const hasOtherSpeaker=afterClause && people.some(name=>name!==afterClause[1] && beforeAttribution.includes(name));
+    const explicitlyAfter=afterClause && !hasOtherSpeaker && !/(?:客人|伙计|学徒|药僮|旁人|另一人|没有|并未|未曾|不曾|没|不)(?:[^，,；;]{0,12})$/u.test(beforeAttribution) ? afterClause[1] : '';
     // An observer may be the last named person without becoming the next
     // speaker. A short reply followed by the prior actor closing their ledger
     // and continuing “我这边…” can be attributed to that actor only when
@@ -47,12 +55,12 @@ export function attributedQuotes({content='',counterparty='',player='',actors=[]
       && new RegExp(`${escape(counterparty)}[^\\n]{0,180}(?:账|册|簿)`,'u').test(recent)
       && !people.filter(name=>name!==player && name!==counterparty).some(name=>recent.includes(name))
       && /^\s*(?:她|他)把(?:账册|簿册|账本|册子)(?:合上|收起|放下)[，,]\s*[「“『]我(?:这边|这里)/u.test(following);
-    const speaker=explicitBefore||after||(observer?counterparty:'')||last?.[1];
+    const speaker=explicitBefore||explicitlyAfter||after||(observer?counterparty:'')||last?.[1];
     if(speaker!==counterparty)continue;
-    if((after || observer) && !explicitBefore){result.push({text:q[1]||q[2]||q[3],quote:q[0],index:q.index});continue;}
+    if((explicitlyAfter || after || observer) && !explicitBefore){result.push({text:q[1]||q[2]||q[3],quote:q[0],index:q.index});continue;}
     if(!last)continue;
     const tail=prior.slice(last.index+last[0].length);
-    if(/(?:客人|顾客|伙计|店员|药僮|学徒|徒弟|少年|少女|陌生人|路人|旅人|旁人|另一人)[^。！？\n*]{0,30}(?:说|道|问|开口|出声)/u.test(tail))continue;
+    if(/(?:客人|顾客|伙计|店员|药僮|学徒|徒弟|少年|少女|陌生人|路人|旅人|旁人|另一人)[^。！？\n*]{0,70}(?:说|道|问|开口|出声|哎了一声|声音(?:压|低|响|传))/u.test(tail))continue;
     result.push({text:q[1]||q[2]||q[3],quote:q[0],index:q.index});
   }
   return result;
