@@ -233,6 +233,9 @@ export function buildDecisionContext({
 function decisionNodeFromTurnFrame(turnFrame, closing = '') {
   if (!turnFrame?.decision) return null;
   const decision = turnFrame.decision;
+  // A model frame can mistake an NPC's acceptance for a player-facing order.
+  // Ignore that particular node; prose may still contain a later real request.
+  if (decision.kind === 'pending-interaction' && isFirstPersonAssurance(decision.focus)) return null;
   const fallbackFrame = turnFrame?.validation?.source === 'conservative-prose-fallback';
   if (fallbackFrame && decision.kind === 'open-state') return null;
   // Conservative fallback frames may summarize visible prose, but they must not
@@ -823,14 +826,22 @@ function extractClosingSpeechAct(closing) {
 
 function isPermissiveSpeech(value) {
   const text = String(value || '').trim();
-  return /(?:你要|若要|想要).{0,32}(?:便|就).{1,32}/u.test(text)
+  return isFirstPersonAssurance(text) || /(?:你要|若要|想要).{0,32}(?:便|就).{1,32}/u.test(text)
     && /(?:不急|随你|由你|都可|可以|便可|即可)/u.test(text);
+}
+
+function isFirstPersonAssurance(value) {
+  const text = String(value || '').trim();
+  return /我(?:免费)?(?:替你|帮你|为你).{0,24}(?:保管|收存|保存)/u.test(text)
+    && /(?:免费|不收|不加|不添)/u.test(text)
+    && !/[？?]|(?:但|不过|但是).{0,24}(?:你|请|必须|需要)|你(?:必须|需要|先|得)|请你/u.test(text);
 }
 
 function speechActFromTurnFrame(turnFrame) {
   const decision = turnFrame?.decision;
   const focus = String(decision?.focus || '').trim();
   if (!focus) return null;
+  if (decision.kind === 'pending-interaction' && isFirstPersonAssurance(focus)) return null;
   if (decision.kind === 'direct-response') {
     return { type: 'question', text: trimFocus(focus, 72), questionKind: classifyQuestion(focus) };
   }

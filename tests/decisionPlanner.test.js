@@ -103,6 +103,23 @@ test('accepted turn frame is the authoritative current decision node', () => {
   assert.match(result.actions.join('\n'), /地伶|回答|回应|反问/);
 });
 
+test('an NPC acceptance of free custody is not a command to the player', () => {
+  const focus = '一枚养魂丹，我免费替你保管到今日酉时。你随时来取，不收费用，也不添手续或别的要求。';
+  const frame = { validation: { status: 'accepted' }, scene: { location: '药铺' },
+    decision: { kind: 'pending-interaction', focus, actor: '苏月白', requiresPlayerResponse: true } };
+  const result = planRecommendedActions({ assistantContent: `苏月白道：“可以。${focus}”她没有催促。`, turnFrame: frame });
+  assert.notEqual(result.decision.source, 'turn-frame');
+  assert.notEqual(result.decision.speechAct, 'command');
+  assert.doesNotMatch(result.actions.join('\n'), /苏月白的要求|拒绝立刻照做|提出这项要求/);
+  const condition = '我免费替你保管，但你必须先签字。';
+  const real = planRecommendedActions({ assistantContent: `苏月白道：“${condition}”`,
+    turnFrame: { ...frame, decision: { ...frame.decision, focus: condition } } });
+  assert.equal(real.decision.source, 'turn-frame');
+  assert.equal(real.decision.speechAct, 'command');
+  const laterQuestion = buildDecisionContext({ assistantContent: `苏月白道：“${focus}”她接着问：“现在交给我吗？”`, turnFrame: frame });
+  assert.equal(laterQuestion.kind, 'direct-response');
+});
+
 test('decision planner preserves contextual community choices when the scene merely awaits the player', () => {
   const result = planRecommendedActions({
     assistantContent: '她把冰水放在桌边，安静地等你回应。',
