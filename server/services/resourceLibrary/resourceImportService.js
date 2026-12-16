@@ -1,4 +1,10 @@
 import crypto from 'node:crypto';
+import {
+  extractCharacterCreatorNotes,
+  extractPlaybookFromText,
+  hasPlaybookContent,
+  mergeCardPlaybooks
+} from '../../resources/cardPlaybook.js';
 
 export class ResourceImportService {
   constructor({ conflictService, evaluationService, now }) {
@@ -38,7 +44,7 @@ export class ResourceImportService {
 
   createResourceRecord(candidate, inspected, adapter, source, importedAt) {
     const id = crypto.randomUUID();
-    return {
+    const record = {
       id,
       kind: candidate.kind,
       title: candidate.title,
@@ -54,6 +60,13 @@ export class ResourceImportService {
       createdAt: importedAt,
       updatedAt: importedAt
     };
+    if (candidate.kind === 'character') {
+      const fromNote = extractPlaybookFromText(source?.playbookNote || '');
+      const fromCard = extractPlaybookFromText(extractCharacterCreatorNotes(candidate.payload));
+      const merged = mergeCardPlaybooks(fromNote, fromCard);
+      if (hasPlaybookContent(merged)) record.playbook = merged;
+    }
+    return record;
   }
 }
 

@@ -3,6 +3,7 @@ import {
   normalizeLifecycleOperation,
   parseAllowlistedSlashCommand
 } from './lifecyclePolicy.js';
+import { inspectDeclarativeMvuScripts } from './mvuSchemaExtractor.js';
 
 const MAX_REGEX_RULES = 32;
 const MAX_QUICK_REPLIES = 24;
@@ -70,14 +71,19 @@ function collectRuntimeInput(containers, { adapter = false } = {}) {
     'sidebarPanels',
     ...(adapter ? ['widgets', 'cards'] : [])
   ]).flatMap(asArray);
-  const mvuCandidates = collectNamedValues(containers, [
-    'mvu',
-    'mvu_state',
-    'mvuState',
-    'variables',
-    'variable_state',
-    ...(adapter ? ['initialVariables', 'initial_variables', 'state'] : [])
-  ]);
+  const mvuCandidates = [
+    ...collectNamedValues(containers, [
+      'mvu',
+      'mvu_state',
+      'mvuState',
+      'variables',
+      'variable_state',
+      ...(adapter ? ['initialVariables', 'initial_variables', 'state'] : [])
+    ]),
+    ...containers
+      .map((container) => inspectDeclarativeMvuScripts(container).mvuSeed)
+      .filter(Boolean)
+  ];
   const lifecycleCandidates = collectNamedValues(containers, [
     'lifecycle',
     'lifecycle_events',
@@ -241,15 +247,29 @@ export function expandQuickReply(reply, context = {}) {
     .trim();
 }
 
+const TEMPLATE_TAG_REGEX = /<%([=_-]?)([\s\S]*?)([_-]?)%>/g;
+const MAX_TEMPLATE_LOCALS = 32;
+
 export function inspectSafeTemplate(text = '') {
   const source = String(text || '').slice(0, MAX_DISPLAY_TEXT_LENGTH);
-  const tags = [...source.matchAll(/<%([=-]?)([\s\S]*?)%>/g)].slice(0, MAX_TEMPLATE_TAGS);
+  const tags = [...source.matchAll(TEMPLATE_TAG_REGEX)].slice(0, MAX_TEMPLATE_TAGS);
+  const locals = Object.create(null);
   const unsupported = [];
   let supportedCount = 0;
   for (const match of tags) {
-    const classification = classifyTemplateTag(match[1], match[2]);
-    if (classification.supported) supportedCount += 1;
-    else unsupported.push(String(match[0] || '').slice(0, 160));
+    const classification = classifyTemplateTag(match[1], match[2], locals);
+    if (classification.supported) {
+      supportedCount += 1;
+      if (classification.type === 'decl') {
+        for (const stmt of classification.statements) {
+          if (Object.keys(locals).length < MAX_TEMPLATE_LOCALS) {
+            locals[stmt.name] = Object.hasOwn(locals, stmt.name) ? locals[stmt.name] : '';
+          }
+        }
+      }
+    } else {
+      unsupported.push(String(match[0] || '').slice(0, 160));
+    }
   }
   return {
     hasTemplate: tags.length > 0,
@@ -262,8 +282,9 @@ export function inspectSafeTemplate(text = '') {
 
 export function renderSafeTemplate(text = '', context = {}, { unsupported = 'preserve', maxSourceLength = MAX_DISPLAY_TEXT_LENGTH } = {}) {
   const source = String(text || '').slice(0, maxSourceLength);
-  const tagRegex = /<%([=-]?)([\s\S]*?)%>/g;
+  const tagRegex = new RegExp(TEMPLATE_TAG_REGEX.source, 'g');
   const stack = [];
+  const locals = Object.create(null);
   let active = true;
   let cursor = 0;
   let count = 0;
@@ -271,19 +292,42 @@ export function renderSafeTemplate(text = '', context = {}, { unsupported = 'pre
   let match;
   while ((match = tagRegex.exec(source)) && count < MAX_TEMPLATE_TAGS) {
     count += 1;
-    if (active) output += source.slice(cursor, match.index);
-    const tag = classifyTemplateTag(match[1], match[2]);
+    const openFlag = match[1] || '';
+    const closeFlag = match[3] || '';
+    if (active) {
+      let chunk = source.slice(cursor, match.index);
+      if (openFlag === '_') chunk = chunk.replace(/[ \t]+$/, '');
+      output += chunk;
+    }
+    const tag = classifyTemplateTag(openFlag, match[2], locals);
     if (tag.type === 'value') {
-      if (active) output += stringifyTemplateValue(evaluateSafeExpression(tag.expression, context).value);
+      if (active) output += stringifyTemplateValue(evaluateSafeExpression(tag.expression, context, locals).value);
+    } else if (tag.type === 'decl') {
+      if (active) applyReadOnlyDeclarations(tag.statements, context, locals);
     } else if (tag.type === 'if') {
-      const result = evaluateSafeExpression(tag.expression, context);
-      stack.push({ parentActive: active, condition: result.valid && Boolean(result.value), elseSeen: false });
-      active = active && result.valid && Boolean(result.value);
+      const result = evaluateSafeExpression(tag.expression, context, locals);
+      const matched = active && result.valid && Boolean(result.value);
+      stack.push({ parentActive: active, branchMatched: matched, elseSeen: false });
+      active = matched;
+    } else if (tag.type === 'elseif') {
+      const frame = stack.at(-1);
+      if (frame && !frame.elseSeen) {
+        if (!frame.parentActive || frame.branchMatched) {
+          active = false;
+        } else {
+          const result = evaluateSafeExpression(tag.expression, context, locals);
+          const matched = result.valid && Boolean(result.value);
+          frame.branchMatched = matched;
+          active = matched;
+        }
+      } else if (active && unsupported === 'preserve') {
+        output += match[0];
+      }
     } else if (tag.type === 'else') {
       const frame = stack.at(-1);
       if (frame && !frame.elseSeen) {
         frame.elseSeen = true;
-        active = frame.parentActive && !frame.condition;
+        active = frame.parentActive && !frame.branchMatched;
       } else if (active && unsupported === 'preserve') {
         output += match[0];
       }
@@ -293,7 +337,15 @@ export function renderSafeTemplate(text = '', context = {}, { unsupported = 'pre
     } else if (active && unsupported === 'preserve') {
       output += match[0];
     }
-    cursor = tagRegex.lastIndex;
+    let nextCursor = tagRegex.lastIndex;
+    if (closeFlag === '_' || closeFlag === '-') {
+      const trailing = source.slice(nextCursor);
+      const trimMatch = closeFlag === '_'
+        ? trailing.match(/^[ \t]*(?:\r?\n)?/)
+        : trailing.match(/^[ \t]*\r?\n/);
+      if (trimMatch) nextCursor += trimMatch[0].length;
+    }
+    cursor = nextCursor;
   }
   if (active) output += source.slice(cursor);
   return output;
@@ -321,48 +373,231 @@ export function applyMvuPatch(current = {}, patch = {}, { expectedRevision } = {
   };
 }
 
-function classifyTemplateTag(marker, body) {
-  const source = String(body || '').trim();
+function classifyTemplateTag(marker, body, locals = {}) {
+  const source = stripTemplateLineComments(String(body || '')).trim();
   if (marker === '=' || marker === '-') {
-    const result = evaluateSafeExpression(source, {});
+    const result = evaluateSafeExpression(source, {}, locals);
     return { type: result.valid ? 'value' : 'unsupported', expression: source, supported: result.valid };
   }
-  const ifMatch = source.match(/^if\s*\(([\s\S]+)\)\s*\{?\s*$/);
-  if (ifMatch) {
-    const result = evaluateSafeExpression(ifMatch[1], {});
-    return { type: result.valid ? 'if' : 'unsupported', expression: ifMatch[1], supported: result.valid };
+  if (!source) return { type: 'decl', statements: [], supported: true };
+  if (marker === '' || marker === '_') {
+    const elseIfMatch = source.match(/^\}?\s*else\s+if\s*\(([\s\S]+)\)\s*\{?\s*$/);
+    if (elseIfMatch) {
+      const result = evaluateSafeExpression(elseIfMatch[1], {}, locals);
+      return { type: result.valid ? 'elseif' : 'unsupported', expression: elseIfMatch[1], supported: result.valid };
+    }
+    if (/^\}?\s*else\s*\{?\s*$/.test(source)) return { type: 'else', supported: true };
+    if (/^\}\s*;?\s*$/.test(source)) return { type: 'close', supported: true };
+    const declStatements = parseReadOnlyDeclarationBlock(source, locals);
+    if (declStatements) {
+      return { type: 'decl', statements: declStatements, supported: true };
+    }
+    const ifMatch = source.match(/^if\s*\(([\s\S]+)\)\s*\{?\s*$/);
+    if (ifMatch) {
+      const result = evaluateSafeExpression(ifMatch[1], {}, locals);
+      return { type: result.valid ? 'if' : 'unsupported', expression: ifMatch[1], supported: result.valid };
+    }
   }
-  if (/^\}?\s*else\s*\{?\s*$/.test(source)) return { type: 'else', supported: true };
-  if (/^\}\s*;?\s*$/.test(source)) return { type: 'close', supported: true };
   return { type: 'unsupported', supported: false };
 }
 
-function evaluateSafeExpression(expression, context) {
+function parseReadOnlyDeclarationBlock(source, initialLocals = {}) {
+  const rawStatements = splitTopLevelStatements(source);
+  if (!rawStatements.length) return null;
+  const previewLocals = { ...initialLocals };
+  const parsed = [];
+  for (const statement of rawStatements) {
+    const trimmed = statement.trim();
+    if (!trimmed) continue;
+    const guardMatch = trimmed.match(
+      /^if\s*\(\s*typeof\s+([\p{L}_$][\p{L}\p{N}_$]*)\s*[=!]==?\s*(['"])undefined\2\s*\)\s*(?:var|let|const)?\s*([\p{L}_$][\p{L}\p{N}_$]*)\s*=\s*([\s\S]+)$/u
+    );
+    if (guardMatch && guardMatch[1] === guardMatch[3] && !BLOCKED_KEYS.has(guardMatch[1])) {
+      const name = guardMatch[1];
+      const expr = guardMatch[4].trim();
+      const check = evaluateSafeExpression(expr, {}, previewLocals);
+      if (!check.valid) return null;
+      previewLocals[name] = check.value ?? '';
+      parsed.push({ kind: 'guard-init', name, expression: expr });
+      continue;
+    }
+    const declMatch = trimmed.match(/^(?:var|let|const)\s+([\p{L}_$][\p{L}\p{N}_$]*)\s*=\s*([\s\S]+)$/u);
+    if (declMatch && !BLOCKED_KEYS.has(declMatch[1])) {
+      const name = declMatch[1];
+      const expr = declMatch[2].trim();
+      const check = evaluateSafeExpression(expr, {}, previewLocals);
+      if (!check.valid) return null;
+      previewLocals[name] = check.value ?? '';
+      parsed.push({ kind: 'bind', name, expression: expr });
+      continue;
+    }
+    return null;
+  }
+  return parsed.length ? parsed : null;
+}
+
+function applyReadOnlyDeclarations(statements, context, locals) {
+  for (const stmt of statements) {
+    if (!stmt || BLOCKED_KEYS.has(stmt.name)) continue;
+    if (stmt.kind === 'guard-init' && Object.hasOwn(locals, stmt.name)) continue;
+    if (!Object.hasOwn(locals, stmt.name) && Object.keys(locals).length >= MAX_TEMPLATE_LOCALS) continue;
+    const evaluated = evaluateSafeExpression(stmt.expression, context, locals);
+    if (evaluated.valid) locals[stmt.name] = evaluated.value;
+  }
+}
+
+function stripTemplateLineComments(text) {
+  let out = '';
+  let quote = '';
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i];
+    if (quote) {
+      out += ch;
+      if (ch === '\\' && i + 1 < text.length) {
+        out += text[i + 1];
+        i += 1;
+      } else if (ch === quote) {
+        quote = '';
+      }
+      continue;
+    }
+    if (ch === '"' || ch === '\'' || ch === '`') {
+      quote = ch;
+      out += ch;
+      continue;
+    }
+    if (ch === '/' && text[i + 1] === '/') {
+      while (i < text.length && text[i] !== '\n') i += 1;
+      if (i < text.length) out += '\n';
+      continue;
+    }
+    out += ch;
+  }
+  return out;
+}
+
+function splitTopLevelStatements(source) {
+  const parts = [];
+  let start = 0;
+  let depthParen = 0;
+  let depthBrace = 0;
+  let quote = '';
+  for (let i = 0; i < source.length; i += 1) {
+    const ch = source[i];
+    if (quote) {
+      if (ch === '\\') i += 1;
+      else if (ch === quote) quote = '';
+      continue;
+    }
+    if (ch === '"' || ch === '\'' || ch === '`') {
+      quote = ch;
+      continue;
+    }
+    if (ch === '(') depthParen += 1;
+    else if (ch === ')') depthParen = Math.max(0, depthParen - 1);
+    else if (ch === '{') depthBrace += 1;
+    else if (ch === '}') depthBrace = Math.max(0, depthBrace - 1);
+    else if ((ch === ';' || ch === '\n') && depthParen === 0 && depthBrace === 0) {
+      const slice = source.slice(start, i).trim();
+      if (slice) parts.push(slice);
+      start = i + 1;
+    }
+  }
+  const tail = source.slice(start).trim();
+  if (tail) parts.push(tail);
+  return parts;
+}
+
+function evaluateSafeExpression(expression, context, locals = {}) {
   const source = stripOuterParentheses(String(expression || '').trim());
-  if (!source || source.length > 300) return { valid: false, value: undefined };
+  if (!source || source.length > 480) return { valid: false, value: undefined };
+
+  const ternary = splitTopLevelTernary(source);
+  if (ternary) {
+    const cond = evaluateSafeExpression(ternary.condition, context, locals);
+    if (!cond.valid) return { valid: false, value: undefined };
+    const branch = cond.value ? ternary.whenTrue : ternary.whenFalse;
+    // Both branches must be statically valid so unsafe code in the unchosen branch never slips through.
+    const otherCheck = evaluateSafeExpression(cond.value ? ternary.whenFalse : ternary.whenTrue, context, locals);
+    if (!otherCheck.valid) return { valid: false, value: undefined };
+    return evaluateSafeExpression(branch, context, locals);
+  }
+
+  const orParts = splitTopLevelOperator(source, '||');
+  if (orParts.length > 1) {
+    let lastValue = false;
+    for (let i = 0; i < orParts.length; i += 1) {
+      const part = evaluateSafeExpression(orParts[i], context, locals);
+      if (!part.valid) return { valid: false, value: undefined };
+      lastValue = part.value;
+      if (lastValue) {
+        for (let j = i + 1; j < orParts.length; j += 1) {
+          if (!evaluateSafeExpression(orParts[j], context, locals).valid) return { valid: false, value: undefined };
+        }
+        return { valid: true, value: lastValue };
+      }
+    }
+    return { valid: true, value: lastValue };
+  }
+
+  const andParts = splitTopLevelOperator(source, '&&');
+  if (andParts.length > 1) {
+    let lastValue = true;
+    for (let i = 0; i < andParts.length; i += 1) {
+      const part = evaluateSafeExpression(andParts[i], context, locals);
+      if (!part.valid) return { valid: false, value: undefined };
+      lastValue = part.value;
+      if (!lastValue) {
+        for (let j = i + 1; j < andParts.length; j += 1) {
+          if (!evaluateSafeExpression(andParts[j], context, locals).valid) return { valid: false, value: undefined };
+        }
+        return { valid: true, value: lastValue };
+      }
+    }
+    return { valid: true, value: lastValue };
+  }
+
   if (source.startsWith('!') && !source.startsWith('!=')) {
-    const nested = evaluateSafeExpression(source.slice(1), context);
+    const nested = evaluateSafeExpression(source.slice(1), context, locals);
     return nested.valid ? { valid: true, value: !nested.value } : nested;
   }
-  const comparison = source.match(/^(.+?)\s*(===|!==|>=|<=|==|!=|>|<)\s*(.+)$/);
+
+  const typeofMatch = source.match(/^typeof\s+(.+)$/);
+  if (typeofMatch && !/(===|!==|>=|<=|==|!=|>|<)/.test(typeofMatch[1])) {
+    const resolved = resolveTemplateTypeof(typeofMatch[1], context, locals);
+    return resolved ? { valid: true, value: resolved } : { valid: false, value: undefined };
+  }
+
+  const comparison = splitTopLevelComparison(source);
   if (comparison) {
-    const left = resolveTemplateAtom(comparison[1], context);
-    const right = resolveTemplateAtom(comparison[3], context);
+    const left = comparison.left.startsWith('typeof ')
+      ? (() => {
+        const t = resolveTemplateTypeof(comparison.left.slice(7), context, locals);
+        return t ? { valid: true, value: t } : { valid: false, value: undefined };
+      })()
+      : evaluateSafeExpression(comparison.left, context, locals);
+    const right = comparison.right.startsWith('typeof ')
+      ? (() => {
+        const t = resolveTemplateTypeof(comparison.right.slice(7), context, locals);
+        return t ? { valid: true, value: t } : { valid: false, value: undefined };
+      })()
+      : evaluateSafeExpression(comparison.right, context, locals);
     if (!left.valid || !right.valid) return { valid: false, value: undefined };
-    if (['>', '<', '>=', '<='].includes(comparison[2])) {
+    const op = comparison.operator;
+    if (['>', '<', '>=', '<='].includes(op)) {
       const leftNumber = Number(left.value);
       const rightNumber = Number(right.value);
       const value = Number.isFinite(leftNumber) && Number.isFinite(rightNumber)
-        ? compareNumbers(leftNumber, rightNumber, comparison[2])
+        ? compareNumbers(leftNumber, rightNumber, op)
         : false;
       return { valid: true, value };
     }
     const equal = left.value === right.value || (
-      ['==', '!='].includes(comparison[2]) && String(left.value) === String(right.value)
+      ['==', '!='].includes(op) && String(left.value) === String(right.value)
     );
-    return { valid: true, value: comparison[2].includes('!') ? !equal : equal };
+    return { valid: true, value: op.includes('!') ? !equal : equal };
   }
-  return resolveTemplateAtom(source, context);
+  return resolveTemplateAtom(source, context, locals);
 }
 
 function compareNumbers(left, right, operator) {
@@ -372,25 +607,40 @@ function compareNumbers(left, right, operator) {
   return left <= right;
 }
 
-function resolveTemplateAtom(expression, context) {
+function resolveTemplateTypeof(expr, context, locals) {
+  const target = stripOuterParentheses(String(expr || '').trim());
+  if (!/^[\p{L}_$][\p{L}\p{N}_$-]*(?:\.[\p{L}\p{N}_$-]+)*$/u.test(target)) return '';
+  if (BLOCKED_KEYS.has(target.split('.')[0])) return '';
+  if (Object.hasOwn(locals, target.split('.')[0])) {
+    const resolved = readStatePathWithFound(locals[target.split('.')[0]], target.split('.').slice(1));
+    return resolved.found && resolved.value !== undefined ? typeof resolved.value : 'undefined';
+  }
+  const atom = resolveTemplateAtom(target, context, locals);
+  if (!atom.valid) return 'undefined';
+  return atom.value === undefined || atom.value === null ? 'undefined' : typeof atom.value;
+}
+
+function resolveTemplateAtom(expression, context, locals = {}) {
   const source = String(expression || '').trim();
   const quoted = source.match(/^(['"])([\s\S]*)\1$/);
-  if (quoted) return { valid: true, value: quoted[2] };
+  if (quoted && isSingleQuotedLiteral(source)) return { valid: true, value: quoted[2] };
   if (/^-?\d+(?:\.\d+)?$/.test(source)) return { valid: true, value: Number(source) };
   if (/^(?:true|false)$/i.test(source)) return { valid: true, value: source.toLowerCase() === 'true' };
   if (/^(?:null|undefined)$/i.test(source)) return { valid: true, value: null };
 
-  const getter = source.match(/^(getvar|getglobalvar)\(\s*(['"])([^'"]+)\2\s*\)$/i);
-  if (getter) {
-    const scope = getter[1].toLowerCase() === 'getglobalvar' ? MVU_SCOPE_GLOBAL : MVU_SCOPE_CHAT;
-    return { valid: true, value: readStatePath(resolveTemplateScopeState(context, scope), getter[3]) };
-  }
+  const getter = parseGetVarCall(source, context, locals);
+  if (getter.matched) return getter.result;
 
   if (!/^[\p{L}_$][\p{L}\p{N}_$-]*(?:\.[\p{L}\p{N}_$-]+)*$/u.test(source)) {
     return { valid: false, value: undefined };
   }
   const [root, ...path] = source.split('.');
+  if (BLOCKED_KEYS.has(root)) return { valid: false, value: undefined };
+  if (Object.hasOwn(locals, root)) {
+    return { valid: true, value: readStatePath(locals[root], path) };
+  }
   const state = resolveTemplateState(context);
+  const statData = isPlainObject(state.stat_data) ? state.stat_data : state;
   const roots = {
     user: context.user,
     char: context.char ?? context.characterCard?.name ?? context.character?.name,
@@ -401,11 +651,183 @@ function resolveTemplateAtom(expression, context) {
     character: context.characterCard || context.character || {},
     mvu: state,
     state,
+    stat_data: statData,
     vars: state,
     variables: state
   };
   if (!Object.hasOwn(roots, root)) return { valid: false, value: undefined };
   return { valid: true, value: readStatePath(roots[root], path) };
+}
+
+function parseGetVarCall(source, context, locals) {
+  const getwiMatch = source.match(/^(?:await\s+)?getwi\(([\s\S]+)\)$/i);
+  if (getwiMatch) {
+    const args = splitTopLevelArgs(getwiMatch[1]);
+    if (args.length !== 2) return { matched: true, result: { valid: false, value: undefined } };
+    const bookArg = args[0].trim();
+    const isBookValid = /^(?:null|undefined)$/i.test(bookArg) || /^(['"])[^'"]*\1$/.test(bookArg);
+    const entryMatch = args[1].trim().match(/^(?:(['"])([^'"]+)\1|(\d+))$/);
+    if (!isBookValid || !entryMatch) return { matched: true, result: { valid: false, value: undefined } };
+    const needle = String(entryMatch[2] ?? entryMatch[3] ?? '').trim();
+    const entries = Array.isArray(context?.worldBook) ? context.worldBook : [];
+    const hit = entries.find((item) => item && (
+      String(item.title || '').trim() === needle
+      || String(item.comment || '').trim() === needle
+      || String(item.id || '').trim() === needle
+      || String(item.uid ?? '').trim() === needle
+    ));
+    return {
+      matched: true,
+      result: { valid: true, value: hit?.content ? String(hit.content).slice(0, 24000) : '' }
+    };
+  }
+  const match = source.match(/^(getvar|getglobalvar)\(([\s\S]+)\)$/i);
+  if (!match) return { matched: false };
+  const args = splitTopLevelArgs(match[2]);
+  if (!args.length || args.length > 2) return { matched: true, result: { valid: false, value: undefined } };
+  const keyMatch = args[0].trim().match(/^(['"])([^'"]+)\1$/);
+  if (!keyMatch) return { matched: true, result: { valid: false, value: undefined } };
+  let hasDefault = false;
+  let defaultValue = '';
+  if (args.length === 2) {
+    const optSource = args[1].trim();
+    const defaultsObj = optSource.match(/^\{\s*(?:['"]?defaults['"]?|defaultValue)\s*:\s*([\s\S]+?)\s*\}$/);
+    const defaultExpr = defaultsObj ? defaultsObj[1] : optSource;
+    const evalDefault = evaluateSafeExpression(defaultExpr, context, locals);
+    if (!evalDefault.valid) return { matched: true, result: { valid: false, value: undefined } };
+    hasDefault = true;
+    defaultValue = evalDefault.value;
+  }
+  const scope = match[1].toLowerCase() === 'getglobalvar' ? MVU_SCOPE_GLOBAL : MVU_SCOPE_CHAT;
+  const scopeState = resolveTemplateScopeState(context, scope);
+  const rawPath = keyMatch[2];
+  let resolved = readStatePathWithFound(scopeState, rawPath);
+  if (!resolved.found && /^stat_data\./i.test(rawPath)) {
+    resolved = readStatePathWithFound(scopeState, rawPath.replace(/^stat_data\./i, ''));
+  }
+  const value = resolved.found && resolved.value !== undefined && resolved.value !== null
+    ? resolved.value
+    : (hasDefault ? defaultValue : '');
+  return { matched: true, result: { valid: true, value } };
+}
+
+function isSingleQuotedLiteral(source) {
+  const quote = source[0];
+  for (let i = 1; i < source.length - 1; i += 1) {
+    if (source[i] === '\\') i += 1;
+    else if (source[i] === quote) return false;
+  }
+  return true;
+}
+
+function splitTopLevelArgs(text) {
+  const args = [];
+  let start = 0;
+  let paren = 0;
+  let brace = 0;
+  let quote = '';
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i];
+    if (quote) {
+      if (ch === '\\') i += 1;
+      else if (ch === quote) quote = '';
+      continue;
+    }
+    if (ch === '"' || ch === '\'') quote = ch;
+    else if (ch === '(') paren += 1;
+    else if (ch === ')') paren = Math.max(0, paren - 1);
+    else if (ch === '{') brace += 1;
+    else if (ch === '}') brace = Math.max(0, brace - 1);
+    else if (ch === ',' && paren === 0 && brace === 0) {
+      args.push(text.slice(start, i).trim());
+      start = i + 1;
+    }
+  }
+  args.push(text.slice(start).trim());
+  return args.filter(Boolean);
+}
+
+function splitTopLevelOperator(text, op) {
+  const parts = [];
+  let start = 0;
+  let paren = 0;
+  let quote = '';
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i];
+    if (quote) {
+      if (ch === '\\') i += 1;
+      else if (ch === quote) quote = '';
+      continue;
+    }
+    if (ch === '"' || ch === '\'') quote = ch;
+    else if (ch === '(') paren += 1;
+    else if (ch === ')') paren = Math.max(0, paren - 1);
+    else if (paren === 0 && text.startsWith(op, i)) {
+      parts.push(text.slice(start, i).trim());
+      i += op.length - 1;
+      start = i + 1;
+    }
+  }
+  parts.push(text.slice(start).trim());
+  return parts.length > 1 && parts.every(Boolean) ? parts : [text];
+}
+
+function splitTopLevelTernary(text) {
+  let paren = 0;
+  let quote = '';
+  let questionIndex = -1;
+  let colonDepth = 0;
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i];
+    if (quote) {
+      if (ch === '\\') i += 1;
+      else if (ch === quote) quote = '';
+      continue;
+    }
+    if (ch === '"' || ch === '\'') quote = ch;
+    else if (ch === '(') paren += 1;
+    else if (ch === ')') paren = Math.max(0, paren - 1);
+    else if (paren === 0 && ch === '?') {
+      if (questionIndex < 0) questionIndex = i;
+      else colonDepth += 1;
+    } else if (paren === 0 && ch === ':' && questionIndex >= 0) {
+      if (colonDepth === 0) {
+        return {
+          condition: text.slice(0, questionIndex).trim(),
+          whenTrue: text.slice(questionIndex + 1, i).trim(),
+          whenFalse: text.slice(i + 1).trim()
+        };
+      }
+      colonDepth -= 1;
+    }
+  }
+  return null;
+}
+
+function splitTopLevelComparison(text) {
+  const ops = ['===', '!==', '>=', '<=', '==', '!=', '>', '<'];
+  let paren = 0;
+  let quote = '';
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i];
+    if (quote) {
+      if (ch === '\\') i += 1;
+      else if (ch === quote) quote = '';
+      continue;
+    }
+    if (ch === '"' || ch === '\'') quote = ch;
+    else if (ch === '(') paren += 1;
+    else if (ch === ')') paren = Math.max(0, paren - 1);
+    else if (paren === 0) {
+      const op = ops.find((candidate) => text.startsWith(candidate, i));
+      if (op) {
+        const left = text.slice(0, i).trim();
+        const right = text.slice(i + op.length).trim();
+        if (left && right) return { left, operator: op, right };
+      }
+    }
+  }
+  return null;
 }
 
 function resolveTemplateState(context = {}) {
@@ -424,22 +846,51 @@ function resolveTemplateScopeState(context = {}, scope = MVU_SCOPE_CHAT) {
   return scope === MVU_SCOPE_CHAT ? values : {};
 }
 
-function readStatePath(value, path) {
+function readStatePathWithFound(value, path) {
   const segments = Array.isArray(path)
     ? path
     : String(path || '').replace(/^\//, '').split(/[./]/).filter(Boolean);
   let current = value;
   for (const segment of segments) {
-    if (BLOCKED_KEYS.has(segment) || (!isPlainObject(current) && !Array.isArray(current))) return '';
-    current = current?.[segment];
+    if (BLOCKED_KEYS.has(segment) || (!isPlainObject(current) && !Array.isArray(current))) {
+      return { found: false, value: '' };
+    }
+    if (!Object.hasOwn(current, segment)) return { found: false, value: '' };
+    current = current[segment];
   }
-  return current ?? '';
+  return { found: true, value: current ?? '' };
+}
+
+function readStatePath(value, path) {
+  return readStatePathWithFound(value, path).value;
 }
 
 function stripOuterParentheses(value) {
   let source = String(value || '').trim();
-  while (source.startsWith('(') && source.endsWith(')')) source = source.slice(1, -1).trim();
+  while (source.startsWith('(') && source.endsWith(')') && isMatchingOuterParens(source)) {
+    source = source.slice(1, -1).trim();
+  }
   return source;
+}
+
+function isMatchingOuterParens(source) {
+  let depth = 0;
+  let quote = '';
+  for (let i = 0; i < source.length; i += 1) {
+    const ch = source[i];
+    if (quote) {
+      if (ch === '\\') i += 1;
+      else if (ch === quote) quote = '';
+      continue;
+    }
+    if (ch === '"' || ch === '\'') quote = ch;
+    else if (ch === '(') depth += 1;
+    else if (ch === ')') {
+      depth -= 1;
+      if (depth === 0 && i < source.length - 1) return false;
+    }
+  }
+  return depth === 0;
 }
 
 function stringifyTemplateValue(value) {
@@ -1020,14 +1471,21 @@ function describeCommunityAdapter(source, runtime) {
   if (runtime.regexTransforms.length) mappedCapabilities.push('safe-regex-display');
   if (runtime.quickReplies.length) mappedCapabilities.push('quick-replies');
   if (runtime.panels.length) mappedCapabilities.push('sidebar-panels');
-  if (runtime.mvu.enabled) mappedCapabilities.push('mvu-state');
-  const unsupportedCapabilities = detectExecutableAdapterMarkers(source.payload);
+  const scriptInspection = inspectDeclarativeMvuScripts(source.payload);
+  if (runtime.mvu.enabled || scriptInspection.mvuSeed) mappedCapabilities.push('mvu-state');
+  const rawMarkers = detectExecutableAdapterMarkers(source.payload);
+  const declarativeMvuScriptsOnly = scriptInspection.allScriptsDeclarativeMvu
+    && rawMarkers.every((marker) => /^scripts?$/i.test(marker));
+  const unsupportedCapabilities = declarativeMvuScriptsOnly
+    ? []
+    : rawMarkers;
   return {
     id: source.id,
     sourceKey: String(source.sourceKey || source.id).slice(0, 80),
     mode: mappedCapabilities.length ? 'declarative-partial' : 'unmapped',
     mappedCapabilities,
-    unsupportedCapabilities
+    unsupportedCapabilities,
+    ...(declarativeMvuScriptsOnly ? { declarativeMvuScriptsOnly: true } : {})
   };
 }
 
@@ -1351,7 +1809,8 @@ function normalizeAdapters(values) {
       sourceKey: String(value?.sourceKey || rawId).trim().slice(0, 80),
       mode: value?.mode === 'declarative-partial' ? 'declarative-partial' : 'unmapped',
       mappedCapabilities: uniqueStrings(value?.mappedCapabilities).slice(0, 12),
-      unsupportedCapabilities: uniqueStrings(value?.unsupportedCapabilities).slice(0, 12)
+      unsupportedCapabilities: uniqueStrings(value?.unsupportedCapabilities).slice(0, 12),
+      ...(value?.declarativeMvuScriptsOnly === true ? { declarativeMvuScriptsOnly: true } : {})
     };
   }).filter(Boolean));
 }

@@ -196,8 +196,9 @@ function hasUnresolvedTemplate(value) {
 
 export function renderSafeLightFrontendTemplate(text = '', context = {}) {
   const source = String(text || '').slice(0, MAX_TEXT_LENGTH);
-  const tagRegex = /<%([=-]?)([\s\S]*?)%>/g;
+  const tagRegex = /<%([=_-]?)([\s\S]*?)([_-]?)%>/g;
   const stack = [];
+  const locals = Object.create(null);
   let active = true;
   let cursor = 0;
   let count = 0;
@@ -205,52 +206,155 @@ export function renderSafeLightFrontendTemplate(text = '', context = {}) {
   let match;
   while ((match = tagRegex.exec(source)) && count < 80) {
     count += 1;
-    if (active) output += source.slice(cursor, match.index);
-    const tag = classifyTemplateTag(match[1], match[2]);
+    const openFlag = match[1] || '';
+    const closeFlag = match[3] || '';
+    if (active) {
+      let chunk = source.slice(cursor, match.index);
+      if (openFlag === '_') chunk = chunk.replace(/[ \t]+$/, '');
+      output += chunk;
+    }
+    const tag = classifyTemplateTag(openFlag, match[2], locals);
     if (tag.type === 'value') {
-      const result = evaluateExpression(tag.expression, context);
+      const result = evaluateExpression(tag.expression, context, locals);
       if (active && result.valid) output += stringifyValue(result.value);
+    } else if (tag.type === 'decl') {
+      if (active) applyReadOnlyDeclarations(tag.statements, context, locals);
     } else if (tag.type === 'if') {
-      const result = evaluateExpression(tag.expression, context);
-      stack.push({ parentActive: active, condition: result.valid && Boolean(result.value), elseSeen: false });
-      active = active && result.valid && Boolean(result.value);
+      const result = evaluateExpression(tag.expression, context, locals);
+      const matched = active && result.valid && Boolean(result.value);
+      stack.push({ parentActive: active, branchMatched: matched, elseSeen: false });
+      active = matched;
+    } else if (tag.type === 'elseif') {
+      const frame = stack.at(-1);
+      if (frame && !frame.elseSeen) {
+        if (!frame.parentActive || frame.branchMatched) {
+          active = false;
+        } else {
+          const result = evaluateExpression(tag.expression, context, locals);
+          const matched = result.valid && Boolean(result.value);
+          frame.branchMatched = matched;
+          active = matched;
+        }
+      }
     } else if (tag.type === 'else') {
       const frame = stack.at(-1);
       if (frame && !frame.elseSeen) {
         frame.elseSeen = true;
-        active = frame.parentActive && !frame.condition;
+        active = frame.parentActive && !frame.branchMatched;
       }
     } else if (tag.type === 'close') {
       const frame = stack.pop();
       active = frame ? frame.parentActive : active;
     }
-    cursor = tagRegex.lastIndex;
+    let nextCursor = tagRegex.lastIndex;
+    if (closeFlag === '_' || closeFlag === '-') {
+      const trailing = source.slice(nextCursor);
+      const trimMatch = closeFlag === '_'
+        ? trailing.match(/^[ \t]*(?:\r?\n)?/)
+        : trailing.match(/^[ \t]*\r?\n/);
+      if (trimMatch) nextCursor += trimMatch[0].length;
+    }
+    cursor = nextCursor;
   }
   if (active) output += source.slice(cursor);
   return output;
 }
 
-function classifyTemplateTag(marker, body) {
-  const source = String(body || '').trim();
+const TEMPLATE_BLOCKED_KEYS = new Set(['__proto__', 'prototype', 'constructor']);
+
+function classifyTemplateTag(marker, body, locals = {}) {
+  const source = stripTemplateComments(String(body || '')).trim();
   if (marker === '=' || marker === '-') return { type: 'value', expression: source };
-  const conditional = source.match(/^if\s*\(([\s\S]+)\)\s*\{?\s*$/);
-  if (conditional) return { type: 'if', expression: conditional[1] };
-  if (/^\}?\s*else\s*\{?\s*$/.test(source)) return { type: 'else' };
-  if (/^\}\s*;?\s*$/.test(source)) return { type: 'close' };
+  if (!source) return { type: 'decl', statements: [] };
+  if (marker === '' || marker === '_') {
+    const elseIfMatch = source.match(/^\}?\s*else\s+if\s*\(([\s\S]+)\)\s*\{?\s*$/);
+    if (elseIfMatch) return { type: 'elseif', expression: elseIfMatch[1] };
+    if (/^\}?\s*else\s*\{?\s*$/.test(source)) return { type: 'else' };
+    if (/^\}\s*;?\s*$/.test(source)) return { type: 'close' };
+    const decls = parseDeclarationStatements(source, locals);
+    if (decls) return { type: 'decl', statements: decls };
+    const conditional = source.match(/^if\s*\(([\s\S]+)\)\s*\{?\s*$/);
+    if (conditional) return { type: 'if', expression: conditional[1] };
+  }
   return { type: 'unsupported' };
 }
 
-function evaluateExpression(expression, context) {
-  const source = String(expression || '').trim().replace(/^\((.*)\)$/s, '$1').trim();
-  if (!source || source.length > 300) return { valid: false };
+function parseDeclarationStatements(source, initialLocals = {}) {
+  const statements = source.split(/[;\n]/).map((s) => s.trim()).filter(Boolean);
+  if (!statements.length) return null;
+  const parsed = [];
+  const preview = { ...initialLocals };
+  for (const stmt of statements) {
+    const guardMatch = stmt.match(/^if\s*\(\s*typeof\s+([\p{L}_$][\p{L}\p{N}_$]*)\s*[=!]==?\s*(['"])undefined\2\s*\)\s*(?:var|let|const)?\s*([\p{L}_$][\p{L}\p{N}_$]*)\s*=\s*([\s\S]+)$/u);
+    if (guardMatch && guardMatch[1] === guardMatch[3] && !TEMPLATE_BLOCKED_KEYS.has(guardMatch[1])) {
+      if (!evaluateExpression(guardMatch[4], {}, preview).valid) return null;
+      preview[guardMatch[1]] = '';
+      parsed.push({ kind: 'guard-init', name: guardMatch[1], expression: guardMatch[4].trim() });
+      continue;
+    }
+    const declMatch = stmt.match(/^(?:var|let|const)\s+([\p{L}_$][\p{L}\p{N}_$]*)\s*=\s*([\s\S]+)$/u);
+    if (declMatch && !TEMPLATE_BLOCKED_KEYS.has(declMatch[1])) {
+      if (!evaluateExpression(declMatch[2], {}, preview).valid) return null;
+      preview[declMatch[1]] = '';
+      parsed.push({ kind: 'bind', name: declMatch[1], expression: declMatch[2].trim() });
+      continue;
+    }
+    return null;
+  }
+  return parsed.length ? parsed : null;
+}
+
+function applyReadOnlyDeclarations(statements, context, locals) {
+  for (const stmt of statements) {
+    if (!stmt || TEMPLATE_BLOCKED_KEYS.has(stmt.name)) continue;
+    if (stmt.kind === 'guard-init' && Object.hasOwn(locals, stmt.name)) continue;
+    if (!Object.hasOwn(locals, stmt.name) && Object.keys(locals).length >= 32) continue;
+    const res = evaluateExpression(stmt.expression, context, locals);
+    if (res.valid) locals[stmt.name] = res.value;
+  }
+}
+
+function stripTemplateComments(text) {
+  return text.replace(/(^|\n)[ \t]*\/\/[^\n]*/g, '$1');
+}
+
+function evaluateExpression(expression, context, locals = {}) {
+  const source = stripTemplateOuterParens(String(expression || '').trim());
+  if (!source || source.length > 480) return { valid: false };
+  const orParts = splitBinaryOp(source, '||');
+  if (orParts.length > 1) {
+    let val = false;
+    for (const part of orParts) {
+      const res = evaluateExpression(part, context, locals);
+      if (!res.valid) return { valid: false };
+      val = res.value;
+      if (val) return { valid: true, value: val };
+    }
+    return { valid: true, value: val };
+  }
+  const andParts = splitBinaryOp(source, '&&');
+  if (andParts.length > 1) {
+    let val = true;
+    for (const part of andParts) {
+      const res = evaluateExpression(part, context, locals);
+      if (!res.valid) return { valid: false };
+      val = res.value;
+      if (!val) return { valid: true, value: val };
+    }
+    return { valid: true, value: val };
+  }
   if (source.startsWith('!') && !source.startsWith('!=')) {
-    const nested = evaluateExpression(source.slice(1), context);
+    const nested = evaluateExpression(source.slice(1), context, locals);
     return nested.valid ? { valid: true, value: !nested.value } : nested;
+  }
+  if (source.startsWith('typeof ')) {
+    const atom = resolveAtom(source.slice(7).trim(), context, locals);
+    return { valid: true, value: !atom.valid || atom.value === undefined || atom.value === null ? 'undefined' : typeof atom.value };
   }
   const comparison = source.match(/^(.+?)\s*(===|!==|>=|<=|==|!=|>|<)\s*(.+)$/);
   if (comparison) {
-    const left = resolveAtom(comparison[1], context);
-    const right = resolveAtom(comparison[3], context);
+    const left = evaluateExpression(comparison[1], context, locals);
+    const right = evaluateExpression(comparison[3], context, locals);
     if (!left.valid || !right.valid) return { valid: false };
     if (['>', '<', '>=', '<='].includes(comparison[2])) {
       const leftNumber = Number(left.value);
@@ -265,7 +369,7 @@ function evaluateExpression(expression, context) {
     );
     return { valid: true, value: comparison[2].includes('!') ? !equal : equal };
   }
-  return resolveAtom(source, context);
+  return resolveAtom(source, context, locals);
 }
 
 function compareNumbers(left, right, operator) {
@@ -275,17 +379,36 @@ function compareNumbers(left, right, operator) {
   return left <= right;
 }
 
-function resolveAtom(expression, context) {
+function resolveAtom(expression, context, locals = {}) {
   const source = String(expression || '').trim();
   const quoted = source.match(/^(['"])([\s\S]*)\1$/);
   if (quoted) return { valid: true, value: quoted[2] };
   if (/^-?\d+(?:\.\d+)?$/.test(source)) return { valid: true, value: Number(source) };
   if (/^(?:true|false)$/i.test(source)) return { valid: true, value: source.toLowerCase() === 'true' };
   if (/^(?:null|undefined)$/i.test(source)) return { valid: true, value: null };
-  const getter = source.match(/^(?:getvar|getglobalvar)\(\s*(['"])([^'"]+)\1\s*\)$/i);
-  if (getter) return { valid: true, value: readPath(resolveState(context), getter[2]) };
+  const getter = source.match(/^(?:getvar|getglobalvar)\(\s*(['"])([^'"]+)\1(?:\s*,\s*(?:\{\s*(?:['"]?defaults['"]?|defaultValue)\s*:\s*([^}]+?)\s*\}|([^)]+)))?\s*\)$/i);
+  if (getter) {
+    const state = resolveState(context);
+    const rawPath = getter[2];
+    const resolved = readPathWithFound(state, rawPath);
+    const fallbackResolved = !resolved.found && /^stat_data\./i.test(rawPath)
+      ? readPathWithFound(state, rawPath.replace(/^stat_data\./i, ''))
+      : resolved;
+    if (fallbackResolved.found && fallbackResolved.value !== undefined && fallbackResolved.value !== null) {
+      return { valid: true, value: fallbackResolved.value };
+    }
+    const defaultExpr = getter[3] ?? getter[4];
+    if (defaultExpr !== undefined) {
+      const def = evaluateExpression(defaultExpr, context, locals);
+      if (!def.valid) return { valid: false };
+      return { valid: true, value: def.value };
+    }
+    return { valid: true, value: '' };
+  }
   if (!/^[\p{L}_$][\p{L}\p{N}_$-]*(?:\.[\p{L}\p{N}_$-]+)*$/u.test(source)) return { valid: false };
   const [root, ...path] = source.split('.');
+  if (TEMPLATE_BLOCKED_KEYS.has(root)) return { valid: false };
+  if (Object.hasOwn(locals, root)) return { valid: true, value: readPath(locals[root], path) };
   const state = resolveState(context);
   const roots = {
     user: context.user,
@@ -297,11 +420,56 @@ function resolveAtom(expression, context) {
     character: context.character || {},
     mvu: state,
     state,
+    stat_data: state && typeof state.stat_data === 'object' ? state.stat_data : state,
     vars: state,
     variables: state
   };
   if (!Object.hasOwn(roots, root)) return { valid: false };
   return { valid: true, value: readPath(roots[root], path) };
+}
+
+function splitBinaryOp(text, op) {
+  const parts = [];
+  let start = 0;
+  let paren = 0;
+  let quote = '';
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i];
+    if (quote) {
+      if (ch === '\\') i += 1;
+      else if (ch === quote) quote = '';
+      continue;
+    }
+    if (ch === '"' || ch === '\'') quote = ch;
+    else if (ch === '(') paren += 1;
+    else if (ch === ')') paren = Math.max(0, paren - 1);
+    else if (paren === 0 && text.startsWith(op, i)) {
+      parts.push(text.slice(start, i).trim());
+      i += op.length - 1;
+      start = i + 1;
+    }
+  }
+  parts.push(text.slice(start).trim());
+  return parts.length > 1 && parts.every(Boolean) ? parts : [text];
+}
+
+function stripTemplateOuterParens(value) {
+  let s = String(value || '').trim();
+  while (s.startsWith('(') && s.endsWith(')')) {
+    const inner = s.slice(1, -1);
+    let depth = 0;
+    let balanced = true;
+    for (const ch of inner) {
+      if (ch === '(') depth += 1;
+      else if (ch === ')') {
+        depth -= 1;
+        if (depth < 0) { balanced = false; break; }
+      }
+    }
+    if (!balanced || depth !== 0) break;
+    s = inner.trim();
+  }
+  return s;
 }
 
 function resolveState(context) {
@@ -311,14 +479,20 @@ function resolveState(context) {
     : {};
 }
 
-function readPath(value, path) {
+function readPathWithFound(value, path) {
   const parts = Array.isArray(path) ? path : String(path || '').replace(/^\//, '').split(/[./]/).filter(Boolean);
   let current = value;
   for (const part of parts) {
-    if (['__proto__', 'prototype', 'constructor'].includes(part) || current === null || typeof current !== 'object') return '';
+    if (TEMPLATE_BLOCKED_KEYS.has(part) || current === null || typeof current !== 'object' || !Object.hasOwn(current, part)) {
+      return { found: false, value: '' };
+    }
     current = current[part];
   }
-  return current ?? '';
+  return { found: true, value: current ?? '' };
+}
+
+function readPath(value, path) {
+  return readPathWithFound(value, path).value;
 }
 
 function stringifyValue(value) {

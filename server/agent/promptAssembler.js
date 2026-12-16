@@ -24,6 +24,7 @@ import {
   activateWorldBookEntries,
   finalizeWorldBookActivation
 } from './worldBookActivator.js';
+import { applySmartWorldBookDiet } from './worldBookSlimmer.js';
 import { expandMacros } from './macroEngine.js';
 import { buildNarrativeControlPrompt, resolveNarrativeContext } from './narrativeControl.js';
 import { buildPsychologicalProgressionPrompt } from './psychologicalProgression.js';
@@ -69,6 +70,20 @@ import {
   normalizeWorldBookPosition,
   resolveWorldBookOutletName
 } from './worldBookPosition.js';
+
+const PACING_BEAT_GUIDANCE = Object.freeze({
+  buildup: { label: '蓄力铺垫', text: '放慢冲突节奏，细化环境伏笔、暗流试探与细节观察，暂不急于揭晓最终底牌；严格遵守原卡设定与玩家行动边界。' },
+  tension: { label: '悬念升温', text: '加重危机感、言外之意或信息压迫，在回合末留下明确可承接的悬念转折；严格遵守原卡设定与玩家行动边界。' },
+  climax: { label: '高潮交锋', text: '正面推进关键对峙或动作结算，强化果断后果与戏剧张力，避免重复拖延前置条件；严格遵守原卡设定与玩家行动边界。' },
+  aftermath: { label: '余韵收束', text: '从激烈冲突后沉降下来，重点刻画余波清算、关系温度变化与下一段行程的休整落点；严格遵守原卡设定与玩家行动边界。' }
+});
+
+function resolvePacingBeatGuidance(value) {
+  const beat = String(value || 'auto').trim().toLowerCase();
+  return PACING_BEAT_GUIDANCE[beat]
+    ? { beat, ...PACING_BEAT_GUIDANCE[beat] }
+    : { beat: 'auto', label: '', text: '' };
+}
 
 export function assemblePrompt({
   promptModules,
@@ -151,7 +166,28 @@ export function assemblePrompt({
     additionalScanText: worldBookActivationTerms,
     seed: activationContext.seed ?? options.worldBookActivationSeed ?? ''
   });
-  const activeCards = worldBookActivation.entries;
+  const rawActiveCards = worldBookActivation.entries;
+  const smartDietResult = (preserveSources || options.smartLoreDiet === 'aggressive') && options.maxWorldBookTokens == null
+    ? applySmartWorldBookDiet(rawActiveCards, {
+      mode: options.smartLoreDiet ?? 'auto',
+      userMessage,
+      recentMessages: safeMessages,
+      characterCard
+    })
+    : {
+      entries: rawActiveCards,
+      report: {
+        active: false,
+        mode: String(options.smartLoreDiet || 'off'),
+        beforeTokens: 0,
+        afterTokens: 0,
+        savedTokens: 0,
+        fullCount: rawActiveCards.length,
+        compactedCount: 0,
+        deferredCount: 0
+      }
+    };
+  const activeCards = smartDietResult.entries;
   // 常驻条目按作者声明的优先级与插入顺序进入预算，不能让导入数组的偶然顺序
   // 抢占世界法则、世界观等更靠前的事实源。
   const constantCards = activeCards
@@ -231,7 +267,8 @@ export function assemblePrompt({
     usedTokens: constantBudget.report.usedTokens + triggeredBudget.report.usedTokens,
     constant: constantBudget.report,
     triggered: triggeredBudget.report,
-    playableCompilation: playableWorldBook.report
+    playableCompilation: playableWorldBook.report,
+    smartDiet: smartDietResult.report
   };
   const journeyMode = options.promptExecutionMode !== 'faithful' && isJourney(messages, userMessage);
   const renderablePromptModules = getRenderablePromptModules(safePromptModules)
@@ -813,6 +850,16 @@ export function assemblePrompt({
     assembledMessages.push({ role: 'system', content: `# 作者注释\n${authorNote}`, _promptKind: 'author-note' });
   }
 
+  const pacingDirective = resolvePacingBeatGuidance(options.pacingBeat);
+  if (pacingDirective.text) {
+    assembledMessages.push({
+      role: 'system',
+      content: `# 本轮叙事节拍（${pacingDirective.label}）\n${pacingDirective.text}`,
+      _promptKind: 'pacing-director',
+      _promptOptional: true
+    });
+  }
+
   const hardFactsTail = renderNarrativeHardFactsPrompt(memory);
   if (enhancements.memoryRecall && !faithful && hardFactsTail) {
     assembledMessages.push({
@@ -956,6 +1003,7 @@ export function assemblePrompt({
       },
       narrativeGenre: narrativeContext.genre,
       narrativeArc: narrativeContext.activeArc,
+      pacingBeat: pacingDirective.beat,
       narrativeEnsemble: narrativeEnsemble.report,
       psychologicalProgression: psychologicalProgression.report,
       agentProfileId,

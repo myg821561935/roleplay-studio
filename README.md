@@ -6,7 +6,7 @@
 
 | 当前版本 | 运行方式 | 数据位置 | 兼容原则 |
 | --- | --- | --- | --- |
-| `v1.1.0` 正式里程碑版本 | Node.js 22.13+ 本地网页 | 角色卡、世界书、密钥与存档保存在本机 | 兼容酒馆资源格式和常见交互语义；第三方脚本须审核、隔离并审计 |
+| `v1.2.0` 正式里程碑版本 | Node.js 22.13+ 本地网页 | 角色卡、世界书、密钥与存档保存在本机 | 兼容酒馆资源格式和常见交互语义；自动沙箱接管常规脚本，仅高危外联特征触发确认 |
 
 ## 从世界设定到第一幕
 
@@ -138,8 +138,8 @@ Agent = 角色与世界资产 + Prompt 装配 + 模型调用
 ## 文档与发布
 
 - 项目长期上下文与新任务交接：[`docs/project-context.md`](docs/project-context.md)
-- 当前稳定版本：[`v1.1.0`](docs/release-v1.1.0.md)
-- 历史稳定版本：[`v0.5.0`](docs/release-v0.5.0.md)
+- 当前稳定版本：[`v1.2.0`](docs/release-v1.2.0.md)
+- 历史稳定版本：[`v1.1.0`](docs/release-v1.1.0.md)、[`v0.5.0`](docs/release-v0.5.0.md)
 - 历史发布候选归档：[`v1.1.0-rc.2`](docs/release-v1.1.0-rc.2.md)、[`v1.1.0-rc.3 验收记录`](docs/release-v1.1.0-rc.3.md)
 - 版本更新记录：[GitHub Releases](https://github.com/myg821561935/roleplay-studio/releases)
 - 酒馆机制兼容契约与黄金矩阵：[`docs/tavern-compatibility-contract-v2.md`](docs/tavern-compatibility-contract-v2.md)

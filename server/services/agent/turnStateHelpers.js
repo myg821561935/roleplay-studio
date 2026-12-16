@@ -106,9 +106,10 @@ export function buildRoleplayRuntimeNotice(panels = {}, sections = {}) {
       .slice(0, 2);
     notices.push(`本轮未运行完整预设${titles.length ? `《${titles.join('》《')}》` : ''}：它会超过当前成套运行范围。系统没有执行半套规则，请在预设设置中精简或调整运行预算后再试。`);
   }
+  const isFaithfulMode = sections?.executionMode === 'faithful' || sections?.promptStudio?.executionMode === 'faithful';
   const hasStructuredInteraction = ['sceneStatus', 'characterStatus', 'relationshipStatus', 'nextCharacter']
     .some((key) => String(panels?.[key] || '').trim());
-  if (!hasStructuredInteraction) {
+  if (!hasStructuredInteraction && !isFaithfulMode) {
     notices.push('本轮未生成结构化交互信息；正文已保留，但人物、关系与场景不会据此自动补写。下一轮将以角色卡、世界书和已确认事实重新校正。');
   }
   return notices.join('\n');

@@ -191,7 +191,7 @@ export class AgentService {
     return { globalConfig, session, activeConfig, provider, fallbackChain };
   }
 
-  async sendMessage({ sessionId = 'main', content, targetSpeaker }) {
+  async sendMessage({ sessionId = 'main', content, targetSpeaker, pacingBeat = '' }) {
     const { globalConfig, session, activeConfig, provider, fallbackChain } = await this.prepareChatContext({ sessionId, taskKey: 'chat' });
     const continuation = isContinuationSignal(content);
 
@@ -218,6 +218,7 @@ export class AgentService {
       vectorHits,
       memoryContext,
       generationType: continuation ? 'continue' : 'normal',
+      pacingBeat,
       lifecyclePatches: userLifecycle.envelopes,
       lifecycleReports: [userLifecycle.report]
     });
@@ -241,7 +242,7 @@ export class AgentService {
     };
   }
 
-  async sendMessageStream({ sessionId = 'main', content, targetSpeaker, hideUserMessage = false, onToken, onReasoning = null, onPhase, onTurnReady, signal = null }) {
+  async sendMessageStream({ sessionId = 'main', content, targetSpeaker, hideUserMessage = false, pacingBeat = '', onToken, onReasoning = null, onPhase, onTurnReady, signal = null }) {
     const { globalConfig, session, activeConfig, provider, fallbackChain } = await this.prepareChatContext({ sessionId, taskKey: 'chat' });
     const continuation = isContinuationSignal(content);
     const userMessage = createMessage('user', content, {
@@ -286,7 +287,7 @@ export class AgentService {
       memoryContext,
       lightFrontend: activeConfig.lightFrontend,
       activationContext: { seed: session.id || sessionId, generationType: continuation ? 'continue' : 'normal' },
-      options: session.settings
+      options: pacingBeat ? { ...session.settings, pacingBeat } : session.settings
     });
 
     const guardedAgreement = !!assembled.journey || agreementScope(session.memory, userMessage, session.settings).active || !!renderTurnGrounding(session.memory, userMessage);
@@ -340,6 +341,7 @@ export class AgentService {
       assistantResult,
       memoryBeforeGeneration,
       generationType: continuation ? 'continue' : 'normal',
+      pacingBeat,
       lifecyclePatches: userLifecycle.envelopes,
       lifecycleReports: [userLifecycle.report]
     });
@@ -588,6 +590,7 @@ export class AgentService {
     generationType = 'normal',
     repairAudit = null,
     transientDirectorGuidance = '',
+    pacingBeat = '',
     lifecyclePatches = [],
     lifecycleReports = []
   }) {
@@ -619,7 +622,7 @@ export class AgentService {
       memoryContext,
       lightFrontend: config.lightFrontend,
       activationContext: { seed: session.id || '', generationType },
-      options: { ...session.settings, repairAudit, transientDirectorGuidance }
+      options: { ...session.settings, repairAudit, transientDirectorGuidance, ...(pacingBeat ? { pacingBeat } : {}) }
     });
 
     let assistantResult = await this.completeWithToolLoop({
@@ -778,7 +781,12 @@ export class AgentService {
       emotion,
       reasoning: assistantResult?.reasoning ? String(assistantResult.reasoning).trim() : ''
     });
-    attachNarrativeQuality(assistantMessage, { userMessage, messages: session.messages, playerName: config.persona?.name || session.memory?.worldState?.protagonist?.name || '' });
+    attachNarrativeQuality(assistantMessage, {
+      userMessage,
+      messages: session.messages,
+      playerName: config.persona?.name || session.memory?.worldState?.protagonist?.name || '',
+      surfaceRuntimeNotice: false
+    });
     recordPromptRuntime(session, assembled);
     appendUsageLedgerEntry(session, {
       taskKey: 'chat',
@@ -1220,7 +1228,12 @@ export class AgentService {
       },
       assembled
     );
-    attachNarrativeQuality(lastMessage, { userMessage: findLatestMeaningfulUserMessage(session.messages), messages: session.messages.slice(0, -1), playerName: activeConfig.persona?.name || session.memory?.worldState?.protagonist?.name || '' });
+    attachNarrativeQuality(lastMessage, {
+      userMessage: findLatestMeaningfulUserMessage(session.messages),
+      messages: session.messages.slice(0, -1),
+      playerName: activeConfig.persona?.name || session.memory?.worldState?.protagonist?.name || '',
+      surfaceRuntimeNotice: false
+    });
     const continuationDecisionMemory = this.worldSimulationService.projectDecisionMemory({
       session,
       assistantMessage: lastMessage,

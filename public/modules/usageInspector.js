@@ -12,6 +12,7 @@ export function buildUsageBadgePresentation(usage, formatCount = formatTokenCoun
   const cachedPromptTokens = Number(usage.cachedPromptTokens || 0);
   const reasoningTokens = Number(usage.reasoningTokens || 0);
   const injectedCards = Number(usage.injectedCards || 0);
+  const worldBookSavedTokens = Number(usage.worldBookSavedTokens || 0);
   const promptModules = Number(usage.promptModules || 0);
   const requestedModules = Number(usage.promptModuleRuntime?.requested || 0);
   const isHeavy = promptTokens >= 25000 || totalTokens >= 25000;
@@ -29,6 +30,7 @@ export function buildUsageBadgePresentation(usage, formatCount = formatTokenCoun
       reasoningTokens > 0 ? `思考消耗 (Reasoning): ${formatCount(reasoningTokens)} tokens` : '',
       (injectedCards > 0 || promptModules > 0)
         ? `上下文构成: 世界书/记忆 ${injectedCards} 条 · 预设模块 ${promptModules}${requestedModules ? `/${requestedModules}` : ''} 个` : '',
+      worldBookSavedTokens > 0 ? `智能世界书瘦身: 本轮自动省流 ${formatCount(worldBookSavedTokens)} tokens（核心与在场设定完整保留）` : '',
       usage.promptModuleRuntime?.status === 'budget-reduced' ? '预算裁剪: 已按会话上下文预算精简部分低优先级模块' : '',
       Number(usage.durationMs || 0) > 0 ? `响应耗时: ${(Number(usage.durationMs) / 1000).toFixed(1)}s` : '',
       isHeavy ? '优化提示: 常驻上下文较高（≥25k），长局建议开启 Prompt KV 缓存或下调右上「本局参数」上下文预算' : ''

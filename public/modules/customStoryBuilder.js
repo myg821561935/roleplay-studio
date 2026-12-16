@@ -20,6 +20,7 @@ import {
 } from './customStoryCompatibilityUpgrade.js';
 import { createWorldBookRuntimeBudgetRow, formatWorldBookResourceMeta, summarizeWorldBookRuntimeBudget } from './worldBookRuntimeBudget.js';
 import { createWorldBookTagMappingController } from './worldBookTagMapping.js';
+import { resolvePlaybookBoundResources } from './cardPlaybookView.js';
 import { CUSTOM_BASELINE_TEMPLATES } from './customStoryBaselineTemplates.js';
 export { CUSTOM_BASELINE_TEMPLATES } from './customStoryBaselineTemplates.js';
 export { createCompatibilityUpgradeAssemblySignature } from './customStoryCompatibilityUpgrade.js';
@@ -154,27 +155,25 @@ export function createCustomStoryBuilderController({
       const previousCompanions = new Set(getCompanionWorldBooks(previousCharacter, resources).map((item) => item.id));
       const clearedPromptCount = state.customStoryDraft.promptResourceIds.length;
       state.customStoryDraft.characterResourceId = els.storyCustomCharacter.value;
-      state.customStoryDraft.promptResourceIds = [];
-      state.customStoryDraft.promptSelectionConfirmed = false;
       const nextCharacter = resources.find((item) => item.id === state.customStoryDraft.characterResourceId);
+      const { promptIds: preferredPromptIds, worldBookIds: preferredWorldBookIds } = resolvePlaybookBoundResources(nextCharacter, resources);
+      state.customStoryDraft.promptResourceIds = preferredPromptIds;
+      state.customStoryDraft.promptSelectionConfirmed = preferredPromptIds.length > 0;
       state.customStoryDraft.useCharacterPortraitAsBackground = Boolean(getCharacterPortraitUrl(nextCharacter?.payload));
       const nextCompanions = getCompanionWorldBooks(nextCharacter, resources).map((item) => item.id);
       state.customStoryDraft.worldBookResourceIds = Array.from(new Set([
         ...state.customStoryDraft.worldBookResourceIds.filter((id) => !previousCompanions.has(id)),
-        ...nextCompanions
+        ...nextCompanions,
+        ...preferredWorldBookIds
       ]));
-      if (!state.customStoryDraft.titleCustomized) {
-        state.customStoryDraft.title = getCustomStorySuggestedTitle();
-      }
+      if (!state.customStoryDraft.titleCustomized) state.customStoryDraft.title = getCustomStorySuggestedTitle();
       invalidateCustomStoryInspection();
       persistCustomStoryDraft();
       renderCustomStoryBuilder();
-      if (clearedPromptCount) {
-        setStatus(
-          els.storyCustomStatus,
-          `角色已切换，已清除上一角色保留的 ${clearedPromptCount} 个 Prompt / 预设；请在第 4 步按当前角色重新选择。`,
-          'ok'
-        );
+      if (preferredPromptIds.length) {
+        setStatus(els.storyCustomStatus, `已按角色游玩配方自动挂载 ${preferredPromptIds.length} 个绑定预设。`, 'ok');
+      } else if (clearedPromptCount) {
+        setStatus(els.storyCustomStatus, `角色已切换，已清除上一角色保留的 ${clearedPromptCount} 个 Prompt / 预设；请在第 4 步按当前角色重新选择。`, 'ok');
       }
     });
     els.storyCustomCharacterBackground?.addEventListener('change', () => {
@@ -1437,29 +1436,17 @@ export function createCustomStoryBuilderController({
     if (!resolvedChar) throw new Error('未找到指定的角色卡');
 
     const companionWorldBooks = getCompanionWorldBooks(resolvedChar, resources);
+    const { promptIds: boundPromptIds, worldBookIds: extraWbIds } = resolvePlaybookBoundResources(resolvedChar, resources);
+    const companionIds = new Set(companionWorldBooks.map((item) => item.id));
+    const extraWorldBooks = extraWbIds.filter((id) => !companionIds.has(id)).map((id) => resources.find((item) => item.id === id)).filter(Boolean);
     const card = resolvedChar.payload || {};
     const charName = resolvedChar.title || card.name || '角色';
-    const title = `${charName}之卷`;
-
-    // Quick launch must not silently combine unrelated library presets.
-    const selectedIds = new Set(collectSelectedPromptResourceIds());
+    const selectedIds = new Set([...collectSelectedPromptResourceIds(), ...boundPromptIds]);
     const prompts = resources.filter(resource => isPromptLibraryResource(resource) && selectedIds.has(resource.id));
-    const preview = {
-      kind: 'character-card',
-      summary: {
-        characterName: charName,
-        declaredGenre: card.genre || (Array.isArray(card.tags) ? card.tags.join(' · ') : '') || '角色专属原创故事'
-      }
-    };
-
     return await createStoryFromCommittedImport({
-      libraryResources: [resolvedChar, ...companionWorldBooks, ...prompts],
-      preview
-    }, {
-      basePackId,
-      disposition: STORY_IMPORT_MODES.INDEPENDENT,
-      source: { fileName: charName }
-    });
+      libraryResources: [resolvedChar, ...companionWorldBooks, ...extraWorldBooks, ...prompts],
+      preview: { kind: 'character-card', summary: { characterName: charName, declaredGenre: card.genre || (Array.isArray(card.tags) ? card.tags.join(' · ') : '') || '角色专属原创故事' } }
+    }, { basePackId, disposition: STORY_IMPORT_MODES.INDEPENDENT, source: { fileName: charName } });
   }
 
   return {

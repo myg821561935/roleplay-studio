@@ -9,7 +9,7 @@ import { createTurnClosureViewNode, resolveCommittedTurnMessage } from './turnCl
 import { createMessageReasoningNode } from './messageReasoningView.js';
 import { appendAssistantDirectorTools } from './directorMessageTools.js';
 import { buildUsageBadgePresentation } from './usageInspector.js';
-import { renderStatusHudBody } from './statusHudView.js';
+import { createCommunityPanelsViewNode } from './statusHudView.js';
 import { createTurnDeltaStripNode } from './turnDeltaStripView.js';
 import { createSceneIllustrationNode } from './sceneIllustrationAndGreetings.js';
 
@@ -260,44 +260,7 @@ export function createMessagePresentationController({
   }
 
   function createCommunityPanelsNode(panels = {}) {
-    const definitions = [
-      { key: 'sceneStatus', label: '场景信息', icon: '◷' },
-      { key: 'runtimeNotice', label: '运行提示', icon: '△' },
-      { key: 'communityComment', label: '咪咪点评', icon: '🐱' },
-      { key: 'toolActivity', label: '检索记录', icon: '⌕' },
-      {
-        key: 'directorNotes',
-        label: '生成记录',
-        icon: '◇',
-        displayContent: '模型生成前的规划内容已从故事正文中分离。详细记录仅在右侧“导演注记”中按需审阅。'
-      }
-    ];
-    const available = definitions
-      .map((definition) => {
-        const source = String(panels?.[definition.key] || '').trim();
-        return {
-          ...definition,
-          content: source ? (definition.displayContent || source) : ''
-        };
-      })
-      .filter((definition) => definition.content);
-    if (!available.length) return null;
-
-    const wrap = documentObject.createElement('div');
-    wrap.className = 'message-community-panels';
-    available.forEach(({ key, label, icon, content }) => {
-      const details = documentObject.createElement('details');
-      details.className = `message-community-panel message-community-panel-${key}`;
-      const summary = documentObject.createElement('summary');
-      summary.textContent = `${icon} ${label}`;
-      const body = documentObject.createElement('div');
-      body.className = 'message-community-panel-content';
-      if (key === 'sceneStatus') renderStatusHudBody(body, content, documentObject);
-      else body.textContent = content;
-      details.append(summary, body);
-      wrap.append(details);
-    });
-    return wrap;
+    return createCommunityPanelsViewNode(panels, documentObject);
   }
 
   return { createMessageNode, createMessageTools, createCommunityPanelsNode, createRecommendedActionsNode, createSwipeSwitcher, createUsageBadge };

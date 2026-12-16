@@ -49,9 +49,33 @@ test('asset center builds a unified catalog for resources and content packs', ()
   assert.equal(catalog[0].favorite, true);
   assert.equal(catalog[0].revisionCount, 2);
   assert.equal(catalog[0].securityReviewRequired, true);
+  assert.equal(catalog[1].securityReviewRequired, false);
   assert.equal(catalog[2].diagnostics.stats.entryCount, 48);
   assert.equal(catalog[2].diagnostics.stats.characterCount, 4);
   assert.equal(catalog[2].compatibilityAudit.status, 'native');
+
+  const stateCatalog = buildAssetCatalog([
+    {
+      id: 'char-sandbox',
+      kind: 'character',
+      title: '沙箱兼容卡',
+      diagnostics: { score: 78 },
+      revision: { securityReview: { required: false, status: 'sandbox-managed', sandboxManaged: true } }
+    },
+    {
+      id: 'char-acked',
+      kind: 'character',
+      title: '已确认外联卡',
+      diagnostics: { score: 84 },
+      revision: { securityReview: { required: false, status: 'acknowledged', sandboxManaged: true, reasons: ['remote-script'] } }
+    }
+  ]);
+  assert.equal(stateCatalog[0].securityReviewRequired, false);
+  assert.equal(stateCatalog[0].sandboxManaged, true);
+  assert.equal(stateCatalog[0].securityReviewAcknowledged, false);
+  assert.equal(stateCatalog[1].securityReviewRequired, false);
+  assert.equal(stateCatalog[1].securityReviewAcknowledged, true);
+  assert.deepEqual(stateCatalog[1].securityReviewReasons, ['remote-script']);
 });
 
 test('asset center reads authoritative content-pack counts used by the bookshelf', () => {

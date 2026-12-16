@@ -68,10 +68,11 @@ export function evaluateResourceCandidate(candidate, {
       - Math.min(48, communityCompatibility.counts.missing * 18)
       - Math.min(24, communityCompatibility.counts.degraded * 8)
   );
+  const highRiskFlags = riskFlags.filter((item) => item?.severity === 'high');
   scores.consistency = clampScore(
     Number(scores.consistency || 0)
       - Math.min(36, sameTitles * 18)
-      - Math.min(30, riskFlags.length * 15)
+      - Math.min(30, highRiskFlags.length * 15)
   );
   scores.provenance = scoreProvenance(source, adapter);
 
@@ -138,16 +139,127 @@ export function aggregateResourceEvaluations(evaluations = []) {
 }
 
 export function detectExecutionRisks(payload) {
-  const text = JSON.stringify(payload || {}).toLowerCase();
-  const patterns = [
-    ['script-tag', '<script', '包含脚本标签；只会作为文本保存，不会执行。'],
-    ['process-command', 'child_process', '包含进程执行描述；不会获得本机执行权限。'],
-    ['mcp-command', 'mcpservers', '包含 MCP 配置片段；不会自动注册或连接。'],
-    ['shell-command', 'shell_command', '包含 Shell 命令字段；不会自动执行。']
-  ];
-  return patterns
-    .filter(([, marker]) => text.includes(marker))
-    .map(([code, , message]) => ({ code, message }));
+  const { strings, keys } = collectPayloadStringsAndKeys(payload);
+  const fullText = strings.join('\n');
+  const fullLower = fullText.toLowerCase();
+  const keyText = keys.join('\n').toLowerCase();
+  const risks = [];
+
+  const remoteHosts = extractRemoteScriptHosts(fullText);
+  if (remoteHosts !== null) {
+    risks.push({
+      code: 'remote-script',
+      severity: 'high',
+      message: remoteHosts.length
+        ? `包含外链远程脚本（${remoteHosts.join('、')}）；默认仅在无宿主权限的隔离沙箱内受限加载。`
+        : '包含外链远程脚本；默认仅在无宿主权限的隔离沙箱内受限加载。'
+    });
+  }
+
+  if (/\b(?:window\.)?fetch\s*\(|\bnew\s+XMLHttpRequest\s*\(|\bnew\s+WebSocket\s*\(|\bnavigator\.sendBeacon\s*\(/i.test(fullText)) {
+    risks.push({
+      code: 'network-request',
+      severity: 'high',
+      message: '包含外部网络请求调用（fetch / XHR / WebSocket）；沙箱已阻断读取本机密钥与跨源宿主数据。'
+    });
+  }
+
+  if (/\bdocument\.cookie\b|\b(?:window\.)?(?:parent|top)\s*\.\s*(?:localStorage|sessionStorage|indexedDB|fetch|eval|Function)\b/i.test(fullText)) {
+    risks.push({
+      code: 'host-escape',
+      severity: 'high',
+      message: '包含读取 Cookie 或父窗口存储/执行接口的代码特征；已被跨源沙箱策略硬性拦截。'
+    });
+  }
+
+  if (fullLower.includes('child_process') || keyText.includes('child_process')) {
+    risks.push({
+      code: 'process-command',
+      severity: 'high',
+      message: '包含进程执行描述；不会获得本机执行权限。'
+    });
+  }
+
+  if (fullLower.includes('mcpservers') || keyText.includes('mcpservers')) {
+    risks.push({
+      code: 'mcp-command',
+      severity: 'high',
+      message: '包含 MCP 配置片段；不会自动注册或连接。'
+    });
+  }
+
+  if (fullLower.includes('shell_command') || keyText.includes('shell_command')) {
+    risks.push({
+      code: 'shell-command',
+      severity: 'high',
+      message: '包含 Shell 命令字段；不会自动执行。'
+    });
+  }
+
+  if (/<script\b/i.test(fullText)) {
+    risks.push({
+      code: 'script-tag',
+      severity: 'sandboxed',
+      message: '包含脚本标签；只会作为文本保存或在隔离沙箱内受限渲染，不会在宿主环境直接执行。'
+    });
+  }
+
+  return risks;
+}
+
+function collectPayloadStringsAndKeys(root) {
+  const strings = [];
+  const keys = [];
+  const stack = [{ value: root, depth: 0 }];
+  const seen = new Set();
+  let nodes = 0;
+
+  while (stack.length && nodes < 5000) {
+    const { value, depth } = stack.pop();
+    if (value === null || value === undefined) continue;
+    nodes += 1;
+    if (typeof value === 'string') {
+      if (value) strings.push(value);
+      continue;
+    }
+    if (typeof value !== 'object' || depth >= 24 || seen.has(value)) continue;
+    seen.add(value);
+    if (Array.isArray(value)) {
+      for (let i = value.length - 1; i >= 0; i -= 1) {
+        stack.push({ value: value[i], depth: depth + 1 });
+      }
+      continue;
+    }
+    for (const [key, child] of Object.entries(value)) {
+      if (key) keys.push(key);
+      stack.push({ value: child, depth: depth + 1 });
+    }
+  }
+  return { strings, keys };
+}
+
+function extractRemoteScriptHosts(text) {
+  const urls = [];
+  for (const match of text.matchAll(/<script\b[^>]*?\bsrc\s*=\s*["']?\s*((?:https?:)?\/\/[^\s"'<>]+)/gi)) {
+    if (match[1]) urls.push(match[1]);
+  }
+  for (const match of text.matchAll(/\bimport\s*\(\s*["'`](https?:\/\/[^\s"'`)]+)/gi)) {
+    if (match[1]) urls.push(match[1]);
+  }
+  if (!urls.length) return null;
+  const hosts = [];
+  for (const rawUrl of urls) {
+    try {
+      const parsed = new URL(rawUrl.startsWith('//') ? `https:${rawUrl}` : rawUrl);
+      if (parsed.hostname && !hosts.includes(parsed.hostname)) {
+        hosts.push(parsed.hostname);
+      }
+    } catch {
+      // Ignore malformed host
+    }
+    if (hosts.length >= 2) break;
+  }
+  return hosts;
 }
 
 export function estimateResourceTokens(payload, { kind = '' } = {}) {

@@ -187,6 +187,7 @@ function inspectResourceCompatibility({ currentPack, primaryPackId }) {
           : executionMode === 'local-observe'
             ? '测试阶段可继续观察本地审计记录；需要完整网页、DOM 或宿主交互时改走受控重前端。'
             : '需要完整网页、DOM 或宿主交互时改走受控重前端；当前会话只依赖保留下来的角色卡、世界书、Prompt 与已批准沙箱能力。',
+        requiresAttention: false,
         metrics: {
           contractVersion,
           executionMode,
@@ -362,10 +363,12 @@ function inspectPromptStack(session) {
         metrics: { moduleCount: modules.length, enabledCount: enabled.length, tokenEstimate, maxPromptTokens }
       });
   }
+  const requiresAttention = status === 'error' || duplicates.length > 0;
   return check('prompt-stack', 'Prompt 栈', status,
     status === 'error' ? 'Prompt 栈存在同 ID 内容冲突' : 'Prompt 栈可运行，但需要整理',
     issues.join('；'), {
       evidence: issues,
+      requiresAttention,
       metrics: { moduleCount: modules.length, enabledCount: enabled.length, tokenEstimate, maxPromptTokens },
       recommendation: '优先处理同 ID 冲突并精简启用模块；超过维护阈值会更频繁触发记忆整理，但不等于导入失败。'
     });
@@ -404,6 +407,7 @@ function inspectScriptGovernance(session) {
         ? `${rejected} 个当前版本已被明确拒绝；其余脚本可在隔离 iframe 内加载外部资源、使用网络、表单、嵌套页面与 Worker，所有启动、加载和错误会审计。`
         : '脚本可在隔离 iframe 内加载外部资源、使用网络、表单、嵌套页面与 Worker，所有启动、加载和错误会审计；不会获得主页面、存档、Provider 密钥或本机命令权限。', {
         evidence,
+        requiresAttention: false,
         recommendation: '仅用于本地角色卡兼容调试。查看审计中的网络/加载/错误后，完成验证请切回本地探索或严格逐项确认。',
         action: {
           kind: 'open-script-audit',
@@ -434,6 +438,7 @@ function inspectScriptGovernance(session) {
         ? `${rejected} 个当前版本已被明确拒绝；其余可隔离脚本只在无网络、无父页面权限的沙箱中运行并记录。`
         : '可隔离脚本只在无网络、无父页面权限的沙箱中运行并记录；可随时切换为严格逐项确认。', {
         evidence,
+        requiresAttention: false,
         recommendation: '测试阶段关注启动、错误和异常行为审计；需要收敛时切换为严格逐项确认。',
         action: {
           kind: 'open-script-audit',
@@ -616,7 +621,16 @@ function recommendationText(value) {
 }
 
 function check(id, category, status, title, detail, extras = {}) {
-  return { id, category, status, title, detail, ...extras };
+  const defaultAttention = status === 'error' || status === 'warning';
+  return {
+    id,
+    category,
+    status,
+    requiresAttention: typeof extras.requiresAttention === 'boolean' ? extras.requiresAttention : defaultAttention,
+    title,
+    detail,
+    ...extras
+  };
 }
 
 function isRecord(value) {

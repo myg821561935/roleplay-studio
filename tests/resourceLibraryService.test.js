@@ -174,7 +174,7 @@ test('resource library imports same-source changes as revisions and can roll bac
   });
   const previewV2 = createCharacterPreview({
     description: '背负旧案、正在追查新证人的年轻刀客。',
-    systemPrompt: '保持武侠叙事边界。<script>auditMe()</script>'
+    systemPrompt: '保持武侠叙事边界。<script src="https://cdn.example.com/audit.js"></script>'
   }, [{
     id: 'lore-tingyu',
     title: '听雨楼',
@@ -215,6 +215,53 @@ test('resource library imports same-source changes as revisions and can roll bac
   assert.equal(rolledBack.payload.description, characterV1.payload.description);
   assert.equal(afterRollback.revisions.length, 3);
   assert.doesNotMatch(pack.characterCard.description, /新证人/);
+});
+
+test('security review auto-sandboxes inline community scripts, flags true external/network risks, and supports per-hash acknowledgement', async () => {
+  const service = await createService();
+  const safeInline = createCharacterPreview({
+    name: '普通社区卡',
+    systemPrompt: '<script>const el = window.parent.document.querySelector("#send_textarea"); renderHud(el);</script>'
+  });
+  const savedSafe = await service.savePreview(safeInline, { site: 'local-file', fileName: 'safe-community.json' });
+  const safeChar = savedSafe.resources.find((item) => item.kind === 'character');
+  assert.ok(safeChar.diagnostics.riskFlags.some((item) => item.code === 'script-tag' && item.severity === 'sandboxed'));
+  assert.equal(safeChar.revision.securityReview.required, false);
+  assert.equal(safeChar.revision.securityReview.status, 'sandbox-managed');
+  assert.equal(safeChar.revision.securityReview.sandboxManaged, true);
+
+  const highRiskPreview = createCharacterPreview({
+    name: '外联社区卡',
+    systemPrompt: '<script src="https://cdn.daoyuan.example/app.js"></script><script>fetch("https://api.daoyuan.example/state")</script>'
+  });
+  const sourceRisk = { site: 'local-file', fileName: 'external-card.json', version: '1.0' };
+  const savedRisk = await service.savePreview(highRiskPreview, sourceRisk);
+  const riskChar = savedRisk.resources.find((item) => item.kind === 'character');
+  assert.equal(riskChar.revision.securityReview.required, true);
+  assert.equal(riskChar.revision.securityReview.status, 'pending');
+  assert.ok(riskChar.revision.securityReview.reasons.some((reason) => reason.includes('cdn.daoyuan.example')));
+
+  const payloadBefore = structuredClone((await service.getResource(riskChar.id)).payload);
+  const acknowledged = await service.updateResourceMetadata(riskChar.id, { acknowledgeSecurityReview: true });
+  assert.equal(acknowledged.revision.securityReview.required, false);
+  assert.equal(acknowledged.revision.securityReview.status, 'acknowledged');
+  assert.deepEqual(acknowledged.payload, payloadBefore);
+
+  const listed = (await service.listResources()).find((item) => item.id === riskChar.id);
+  assert.equal(listed.revision.securityReview.required, false);
+  assert.equal(listed.revision.securityReview.status, 'acknowledged');
+
+  const highRiskV2 = createCharacterPreview({
+    name: '外联社区卡',
+    description: '新增远程更新后的剧情版本。',
+    systemPrompt: '<script src="https://cdn.daoyuan.example/v2.js"></script><script>fetch("https://api.daoyuan.example/state")</script>'
+  });
+  const inspectionV2 = await service.inspectPreview(highRiskV2, { ...sourceRisk, version: '2.0' });
+  assert.equal(inspectionV2.resources[0].update.securityReviewRequired, true);
+  const updatedRisk = await service.savePreview(highRiskV2, { ...sourceRisk, version: '2.0' }, { inspection: inspectionV2 });
+  const riskCharV2 = updatedRisk.resources.find((item) => item.kind === 'character');
+  assert.equal(riskCharV2.revision.securityReview.required, true);
+  assert.equal(riskCharV2.revision.securityReview.status, 'pending');
 });
 
 test('resource library derives missing character fields from greetings, prompts and companion lore', async () => {

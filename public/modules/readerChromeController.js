@@ -67,8 +67,17 @@ export function createReaderChromeController({
     const healthBtn = documentObject.getElementById('topbar-health-shortcut');
     if (healthBtn) {
       const checks = Array.isArray(state.sessionHealth?.checks) ? state.sessionHealth.checks : [];
-      const hasAlert = checks.some((item) => item?.status && item.status !== 'ok' && item.status !== 'healthy');
+      const hasAlert = checks.some((item) => (
+        item?.status === 'error'
+        || (item?.status === 'warning' && item.requiresAttention !== false)
+      ));
+      const hasNoticeOnly = !hasAlert && checks.some((item) => item?.status === 'warning');
       healthBtn.classList.toggle('has-alert', hasAlert);
+      healthBtn.title = hasAlert
+        ? '会话健康：存在待处理诊断项（点击查看）'
+        : hasNoticeOnly
+          ? '会话健康：本地兼容模式运行正常（点击查看详情）'
+          : '会话健康：全部检查通过';
     }
   }
 

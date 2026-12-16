@@ -9,6 +9,7 @@ import {
 } from './sceneIllustrationAndGreetings.js';
 import { createFateBranchDrawerController } from './fateBranchDrawer.js';
 import { createAmbientSoundscapeController, pickVoiceForSpeaker } from './ambientSoundscape.js';
+import { createPacingDirectorController, formatHudDraftAction } from './pacingDirector.js';
 
 export function enhanceDialogueSpeechButtons({
   messagesEl,
@@ -73,6 +74,11 @@ export function createTheaterStageEnhancementsController({
     documentObject,
     windowObject,
     storage
+  });
+
+  const pacingDirector = createPacingDirectorController({
+    state,
+    documentObject
   });
 
   function syncGreetingCarousel() {
@@ -159,6 +165,21 @@ export function createTheaterStageEnhancementsController({
       return;
     }
 
+    const hudChip = target.closest('[data-hud-chip-value], [data-hud-action-value]');
+    if (hudChip && els.chatInput) {
+      const key = hudChip.dataset.hudChipKey || hudChip.dataset.hudActionKey || '';
+      const val = hudChip.dataset.hudChipValue || hudChip.dataset.hudActionValue || '';
+      const draft = formatHudDraftAction(key, val);
+      if (draft) {
+        const existing = String(els.chatInput.value || '').trim();
+        els.chatInput.value = existing ? `${existing} ${draft}` : draft;
+        els.chatInput.dispatchEvent?.(new Event('input', { bubbles: true }));
+        els.chatInput.focus?.();
+        setStatus(els.composerStatus || els.sessionStatus, `已带入「${val}」到输入框，可编辑后发送`, 'ok');
+      }
+      return;
+    }
+
     const dialogueSpeakBtn = target.closest('.narrative-dialogue-speak');
     if (dialogueSpeakBtn) {
       const block = dialogueSpeakBtn.closest('blockquote.narrative-block--dialogue');
@@ -177,13 +198,23 @@ export function createTheaterStageEnhancementsController({
     }
   }
 
+  function handleMessageAreaKeyDown(event) {
+    if (event?.key !== 'Enter' && event?.key !== ' ') return;
+    const hudChip = event?.target?.closest?.('[data-hud-chip-value], [data-hud-action-value]');
+    if (!hudChip) return;
+    event.preventDefault?.();
+    handleMessageAreaClick(event);
+  }
+
   function bind() {
     if (bound) return;
     bound = true;
     vnStage.bind();
     branchDrawer.bind();
     soundscape.bind();
+    pacingDirector.bind();
     els.messages?.addEventListener?.('click', handleMessageAreaClick);
+    els.messages?.addEventListener?.('keydown', handleMessageAreaKeyDown);
   }
 
   function sync() {
@@ -196,7 +227,8 @@ export function createTheaterStageEnhancementsController({
     vnStage.sync();
     branchDrawer.sync();
     soundscape.sync();
+    pacingDirector.sync();
   }
 
-  return { bind, sync, vnStage, branchDrawer, soundscape };
+  return { bind, sync, vnStage, branchDrawer, soundscape, pacingDirector };
 }

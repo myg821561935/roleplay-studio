@@ -779,6 +779,243 @@ dialog.scene-illustration-lightbox img {
   padding-right: 4px;
 }
 
+/* ── v1.2.0 可交互状态玉简 HUD & 章节节拍器 ── */
+.status-hud-root .hud-chip-item[role="button"],
+.status-hud-root .hud-kv-cell.is-interactive {
+  cursor: pointer;
+  transition: border-color 0.16s ease, background 0.16s ease, transform 0.12s ease;
+}
+
+.status-hud-root .hud-chip-item[role="button"]:hover,
+.status-hud-root .hud-chip-item[role="button"]:focus-visible {
+  border-color: color-mix(in srgb, var(--gold) 65%, transparent);
+  background: color-mix(in srgb, var(--gold) 14%, var(--paper));
+  transform: translateY(-1px);
+  outline: none;
+}
+
+.status-hud-root .hud-kv-cell.is-interactive:hover,
+.status-hud-root .hud-kv-cell.is-interactive:focus-visible {
+  border-color: color-mix(in srgb, var(--gold) 60%, transparent);
+  background: color-mix(in srgb, var(--gold) 10%, var(--paper-soft));
+  outline: none;
+}
+
+.composer-menu-trigger.has-active-pacing,
+.pacing-director-badge.is-active {
+  color: var(--gold);
+}
+
+.composer-pacing-section .tool-button.active {
+  color: var(--gold);
+  border-color: color-mix(in srgb, var(--gold) 55%, transparent);
+  background: color-mix(in srgb, var(--gold) 12%, var(--paper));
+  font-weight: 600;
+}
+
+.hud-summary-note {
+  margin: 8px 0 0;
+  padding: 7px 10px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--paper) 92%, var(--gold));
+  border: 1px dashed color-mix(in srgb, var(--gold) 32%, transparent);
+  font-size: 12.5px;
+  line-height: 1.65;
+  color: var(--text);
+  white-space: pre-line;
+}
+
+/* ── Discord 角色卡「游玩配方」与推荐预设绑定面板 ── */
+.asset-card-playbook {
+  color: var(--gold);
+  font-weight: 500;
+}
+
+.asset-card-playbook.is-missing {
+  color: #c2782e;
+}
+
+.asset-playbook-status-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.playbook-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  border: 1px solid var(--line-soft);
+  background: var(--paper-soft);
+  color: var(--text);
+}
+
+.playbook-chip.is-model {
+  border-color: color-mix(in srgb, var(--teal) 40%, transparent);
+  color: var(--teal);
+}
+
+.playbook-chip.is-bound {
+  border-color: color-mix(in srgb, var(--gold) 55%, transparent);
+  background: color-mix(in srgb, var(--gold) 12%, var(--paper));
+  color: var(--gold);
+  font-weight: 600;
+}
+
+.playbook-chip.is-matched {
+  border-color: rgba(74, 158, 108, 0.45);
+  background: rgba(74, 158, 108, 0.1);
+  color: #2f7d51;
+}
+
+.playbook-chip.is-missing {
+  border-color: rgba(210, 130, 50, 0.5);
+  background: rgba(210, 130, 50, 0.1);
+  color: #a95f18;
+}
+
+.playbook-empty-hint {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.asset-playbook-extractor {
+  margin-bottom: 10px;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px dashed var(--line-soft);
+  background: color-mix(in srgb, var(--paper-soft) 72%, transparent);
+}
+
+.asset-playbook-extractor > summary {
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-soft);
+}
+
+.asset-playbook-extractor-body {
+  display: grid;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.asset-playbook-fields {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.asset-playbook-checklist {
+  margin-bottom: 10px;
+}
+
+.asset-playbook-checklist-title {
+  display: block;
+  font-size: 12px;
+  color: var(--text-soft);
+  margin-bottom: 6px;
+}
+
+.asset-playbook-check-items {
+  display: grid;
+  gap: 5px;
+  max-height: 165px;
+  overflow-y: auto;
+  padding: 6px 8px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--line-soft);
+  background: color-mix(in srgb, var(--paper) 70%, transparent);
+}
+
+.asset-playbook-check-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.dialog .asset-playbook-check-item input[type="checkbox"],
+.asset-playbook-check-item input[type="checkbox"] {
+  width: 15px;
+  height: 15px;
+  padding: 0;
+  margin: 0;
+  flex: 0 0 auto;
+  border-radius: 4px;
+  accent-color: #3b6b63;
+  cursor: pointer;
+}
+
+.asset-playbook-check-item > span {
+  flex: 1;
+  min-width: 0;
+  word-break: break-word;
+}
+
+.asset-playbook-check-item.is-recommended > span {
+  color: var(--gold);
+  font-weight: 600;
+}
+
+.import-playbook-box {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px dashed color-mix(in srgb, var(--gold) 38%, transparent);
+  background: color-mix(in srgb, var(--paper-soft) 75%, transparent);
+}
+
+.import-playbook-box > summary {
+  cursor: pointer;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.import-playbook-box-body {
+  display: grid;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.asset-security-boundary-panel.is-pending {
+  border-color: color-mix(in srgb, #c57f24 38%, transparent);
+  background: color-mix(in srgb, #c57f24 7%, var(--asset-card, #fcf9f2));
+}
+
+.asset-security-boundary-panel.is-acknowledged {
+  border-color: color-mix(in srgb, var(--jade, #3b6b63) 28%, transparent);
+  background: color-mix(in srgb, var(--jade, #3b6b63) 6%, var(--asset-card, #fcf9f2));
+}
+
+.asset-security-lead,
+.asset-sandbox-managed-note {
+  margin: 0 0 8px;
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--text-soft, #5b493a);
+}
+
+.asset-sandbox-managed-note {
+  padding: 6px 9px;
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--jade, #3b6b63) 8%, transparent);
+  color: #355e57;
+}
+
+.asset-ack-security-btn {
+  margin-top: 8px;
+  border-color: color-mix(in srgb, #3b6b63 42%, transparent);
+  color: #2f5b54;
+  font-weight: 650;
+}
+
 @media (max-width: 900px) {
   .ambient-sound-control,
   .chapter-scrubber-rail {

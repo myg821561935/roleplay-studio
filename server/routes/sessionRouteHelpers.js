@@ -117,6 +117,7 @@ export function normalizeSessionSettings(settings = {}) {
     roleplayMode: normalizeSessionSettingChoice(settings.roleplayMode, ['dialogue', 'dm', 'protagonist', 'director', 'commentary']) || 'dm',
     agentEnhancements: normalizeEnhancements(settings.agentEnhancements),
     promptExecutionMode: normalizeSessionSettingChoice(settings.promptExecutionMode, ['auto', 'faithful', 'enhanced']) || 'auto',
+    smartLoreDiet: normalizeSessionSettingChoice(settings.smartLoreDiet, ['auto', 'aggressive', 'off']) || 'auto',
     responseLength: normalizeSessionSettingChoice(settings.responseLength, ['compact', 'balanced', 'long']) || 'balanced',
     cardRuntimeEnabled: settings.cardRuntimeEnabled !== false,
     worldBookIncludeNames: settings.worldBookIncludeNames !== false,

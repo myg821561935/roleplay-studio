@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Roleplay Studio · 角色剧场</title>
     <link rel="icon" href="data:,">
-    <link rel="stylesheet" href="/styles.css?v=20261216-2">
+    <link rel="stylesheet" href="/styles.css?v=20261216-4">
   </head>
   <body>
     <div class="app-shell">
@@ -229,11 +229,11 @@
                   <strong id="asset-metric-all" class="stat-num">0</strong>
                 </div>
                 <div class="asset-stat-item">
-                  <span class="stat-lbl">原生适配</span>
+                  <span class="stat-lbl">兼容可用</span>
                   <strong id="asset-metric-adapted" class="stat-num">0</strong>
                 </div>
                 <div class="asset-stat-item">
-                  <span class="stat-lbl">待审查</span>
+                  <span class="stat-lbl">高危待认</span>
                   <strong id="asset-metric-pending" class="stat-num is-pending">0</strong>
                 </div>
               </div>
@@ -1120,6 +1120,7 @@
                   <label title="控制离场人物自动推演与模拟提示">幕后人物 <select id="enhancement-npc-simulation" aria-label="幕后人物"><option value="auto">跟随默认</option><option value="true">开启</option><option value="false">关闭</option></select></label>
                   <label title="控制系统导演提示与剧情节点自动推进">剧情引导 <select id="enhancement-plot-guidance" aria-label="剧情引导"><option value="auto">跟随默认</option><option value="true">开启</option><option value="false">关闭</option></select></label>
                   <label title="控制系统补充的选项；原卡自行输出的选项仍保留">行动建议 <select id="enhancement-action-suggestions" aria-label="行动建议"><option value="auto">跟随默认</option><option value="true">开启</option><option value="false">关闭</option></select></label>
+                  <label title="针对百条级常驻世界书自动按场景相关性分级并压缩远景百科">世界书瘦身 <select id="session-smart-lore-diet" aria-label="世界书瘦身"><option value="auto">智能省流</option><option value="aggressive">强力瘦身</option><option value="off">原文全开</option></select></label>
                 </details>
                 <output id="session-prompt-integrity" class="session-prompt-integrity" aria-live="polite" title="社区预设完整性状态">预设完整</output>
                 <label class="session-runtime-toggle" title="从当前角色卡、世界书和已声明人物生成可审阅的会话运行蓝图；不改写原始资源。">
@@ -1173,6 +1174,16 @@
                         <button id="impersonate-chat-input" class="tool-button" type="button" title="按当前玩家人设与局势代写下一句行动草稿">代写行动</button>
                         <button id="rewrite-chat-input" class="tool-button" type="button" data-help-key="rewrite">润色</button>
                         <button class="tool-button" type="button" data-help-key="format" data-action-template="请修复上一轮回复的格式，保持剧情不倒退。">修复格式</button>
+                      </div>
+                    </section>
+                    <section class="composer-menu-section composer-pacing-section" aria-label="章节节拍器">
+                      <span class="composer-menu-section-label">章节节拍 <small id="pacing-director-trigger" class="pacing-director-badge">顺其自然</small></span>
+                      <div class="composer-menu-actions" role="group" aria-label="章节节拍选择">
+                        <button class="tool-button active" type="button" data-pacing-beat="auto" aria-pressed="true">顺其自然</button>
+                        <button class="tool-button" type="button" data-pacing-beat="buildup" aria-pressed="false">蓄力铺垫</button>
+                        <button class="tool-button" type="button" data-pacing-beat="tension" aria-pressed="false">悬念升温</button>
+                        <button class="tool-button" type="button" data-pacing-beat="climax" aria-pressed="false">高潮交锋</button>
+                        <button class="tool-button" type="button" data-pacing-beat="aftermath" aria-pressed="false">余韵收束</button>
                       </div>
                     </section>
                   </div>
@@ -2140,6 +2151,6 @@
         });
       })();
     </script>
-    <script type="module" src="/app.js?v=20261216-3"></script>
+    <script type="module" src="/app.js?v=20261216-9"></script>
   </body>
 </html>

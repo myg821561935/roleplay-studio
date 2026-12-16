@@ -42,6 +42,7 @@ export function buildUsageSnapshot({ provider, assembled = {}, messages = [], co
       promptTokens + completionTokens
     ),
     injectedCards: Array.isArray(assembled.injectedCards) ? assembled.injectedCards.length : 0,
+    worldBookSavedTokens: normalizeTokenCount(assembled.sections?.worldBookBudget?.smartDiet?.savedTokens, 0),
     promptModules: Array.isArray(assembled.sections?.retainedPromptModuleIds)
       ? assembled.sections.retainedPromptModuleIds.length
       : 0,

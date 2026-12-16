@@ -172,7 +172,8 @@ export function createConversationStreamController({
         sessionId: requestSessionId,
         content,
         targetSpeaker,
-        hideUserMessage
+        hideUserMessage,
+        ...(state.pacingBeat && state.pacingBeat !== 'auto' ? { pacingBeat: state.pacingBeat } : {})
       }, (token) => updateStreamingPreview(preview, token), (phase) => {
         if (phase === 'finalizing' && isCurrentSession(requestSessionId)) {
           renderStreamingActionPreview({ preview, documentObject });

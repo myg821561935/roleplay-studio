@@ -92,7 +92,7 @@ const RUNTIME_RULES = [
     category: 'template',
     status: 'degraded',
     pathPatterns: [/(?:^|\.)(?:ejs|template|display[_-]?template)(?:\.|$)/i],
-    textPatterns: [/<%[=-]?[\s\S]*?%>/],
+    textPatterns: [/<%[=_-]?[\s\S]*?%>/],
     impact: '只运行变量插值和只读条件分支；赋值、循环、函数调用与任意 JavaScript 不会执行。',
     recommendation: '将复杂模板逻辑改写为声明式 MVU 状态、显示规则或原生侧栏。'
   },
@@ -412,6 +412,19 @@ function resolveLightFrontendRule(rule, runtime, evidence, templateReport) {
         recommendation: '观察脚本来源、运行结果和本地审计；需要收敛时逐条确认内容哈希。'
       };
     }
+    const hasDeclarativeMvuOnly = runtime.adapters?.some((item) => item.declarativeMvuScriptsOnly === true);
+    const onlyHelperScriptsEvidence = evidence.length > 0 && evidence.every((item) => (
+      /(?:^|\.)(?:tavern[._-]?helper|tavernHelper)\.scripts\b/i.test(item)
+    ));
+    if (hasDeclarativeMvuOnly && onlyHelperScriptsEvidence) {
+      return {
+        ...rule,
+        status: 'degraded',
+        evidence,
+        impact: '已从 MagVarUpdate 变量结构脚本中静态提取 MVU 初始状态树（stat_data），无需执行外部脚本。',
+        recommendation: '初始变量已映射至本地状态引擎；外部脚本包与网络依赖保持隔离不执行。'
+      };
+    }
   }
   if (rule.id === 'regex-scripts' && runtime.regexTransforms.length) {
     const sandboxCount = runtime.regexTransforms.filter((item) => item.requiresSandbox && item.enabled !== false).length;
@@ -496,14 +509,29 @@ function resolveLightFrontendRule(rule, runtime, evidence, templateReport) {
       };
     }
   }
-  if (rule.id === 'custom-html-ui' && runtime.panels.length && !evidence.some((item) => /iframe/i.test(item))) {
-    return {
-      ...rule,
-      status: 'degraded',
-      evidence,
-      impact: `静态内容已转换为 ${runtime.panels.length} 个原生侧栏面板；原 CSS、DOM 事件和表单行为被禁用。`,
-      recommendation: '对照原卡复核信息层级；需要交互的部分改写为声明式快捷动作。'
-    };
+  if (rule.id === 'custom-html-ui' && !evidence.some((item) => /iframe|<form/i.test(item))) {
+    const hasHeavyCustomPath = evidence.some((item) => /(?:^|\.)(?:custom[_-]?html|custom[_-]?css|display[_-]?panel)(?:\.|$|:)/i.test(item));
+    if (runtime.panels.length) {
+      return {
+        ...rule,
+        status: 'degraded',
+        evidence,
+        impact: `静态内容已转换为 ${runtime.panels.length} 个原生侧栏面板；原 CSS、DOM 事件和表单行为被禁用。`,
+        recommendation: '对照原卡复核信息层级；需要交互的部分改写为声明式快捷动作。'
+      };
+    }
+    if (!hasHeavyCustomPath) {
+      const hasSandboxRegex = runtime.regexTransforms.some((item) => item.requiresSandbox && item.enabled !== false);
+      return {
+        ...rule,
+        status: hasSandboxRegex ? 'review' : 'degraded',
+        evidence,
+        impact: hasSandboxRegex
+          ? '开场白或正则中的内联样式与按钮不会直接注入宿主页面；静态美化已自动净化，含脚本正则由隔离沙箱受控托管。'
+          : '开场白或显示规则中的内联样式与按钮不会直接注入宿主页面，展示时已自动净化为安全排版。',
+        recommendation: '核心剧情与世界书设定完全不受影响；状态栏与交互已由原生状态玉简面板承接。'
+      };
+    }
   }
   if (rule.id === 'prompt-preset-order' && evidence.some((item) => /sillyTavernPreset|promptLayout/.test(item))) {
     return {

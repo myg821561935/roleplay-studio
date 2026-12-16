@@ -1,11 +1,16 @@
 import crypto from 'node:crypto';
+import { detectExecutionRisks } from '../../resources/resourceEvaluator.js';
 
 const REVISION_SCHEMA = 'local-roleplay-agent.resource-revision/v1';
-const REVIEW_REQUIREMENT_IDS = new Set([
+const SANDBOX_CAPABILITY_IDS = new Set([
   'executable-extension',
   'regex-scripts',
   'stscript',
-  'tavern-helper'
+  'tavern-helper',
+  'xiaobai-x',
+  'mvu-state',
+  'safe-ejs-template',
+  'custom-html-ui'
 ]);
 const MAX_DIFF_CHANGES = 80;
 
@@ -15,18 +20,44 @@ export class ResourceRevisionService {
   }
 
   withRevisionSummary(resource = {}) {
-    if (resource.revision?.headId) return structuredClone(resource);
+    const copy = structuredClone(resource);
+    if (copy.revision?.headId) {
+      copy.revision = {
+        ...copy.revision,
+        securityReview: securityReviewFor(copy, copy.revision.securityReview)
+      };
+      return copy;
+    }
     return {
-      ...structuredClone(resource),
+      ...copy,
       revision: {
         schema: REVISION_SCHEMA,
         headId: '',
         number: 1,
         count: 1,
         changeType: 'legacy-import',
-        changedAt: String(resource.updatedAt || resource.createdAt || ''),
-        sourceVersion: String(resource.source?.version || ''),
-        securityReview: securityReviewFor(resource)
+        changedAt: String(copy.updatedAt || copy.createdAt || ''),
+        sourceVersion: String(copy.source?.version || ''),
+        securityReview: securityReviewFor(copy, copy.revision?.securityReview)
+      }
+    };
+  }
+
+  acknowledgeSecurityReview(resource = {}) {
+    const summary = this.withRevisionSummary(resource);
+    const currentReview = summary.revision?.securityReview || {};
+    const contentHash = String(summary.fingerprint || currentReview.contentHash || '');
+    const acknowledgedAt = this.now().toISOString();
+    return {
+      ...(summary.revision || {}),
+      securityReview: {
+        ...currentReview,
+        required: false,
+        status: 'acknowledged',
+        sandboxManaged: true,
+        contentHash,
+        acknowledgedHash: contentHash,
+        acknowledgedAt
       }
     };
   }
@@ -40,13 +71,24 @@ export class ResourceRevisionService {
     }
 
     const fileName = normalizeSourcePart(source.fileName);
+    const site = normalizeSourcePart(source.site || source.sourceId || 'local-file');
     if (fileName) {
-      const site = normalizeSourcePart(source.site || source.sourceId || 'local-file');
       const byFile = matchingKind.filter((item) => (
         normalizeSourcePart(item.source?.fileName) === fileName
         && normalizeSourcePart(item.source?.site || 'local-file') === site
       ));
       if (byFile.length) return newestResource(byFile);
+    }
+
+    const incomingSeries = extractVersionedSeriesInfo(source.fileName, candidate.title);
+    if (incomingSeries.key) {
+      const bySeries = matchingKind.filter((item) => {
+        if (normalizeSourcePart(item.source?.site || 'local-file') !== site) return false;
+        const itemSeries = extractVersionedSeriesInfo(item.source?.fileName, item.title);
+        return itemSeries.key === incomingSeries.key
+          && (incomingSeries.hasVersionMarker || itemSeries.hasVersionMarker);
+      });
+      if (bySeries.length) return newestResource(bySeries);
     }
     return null;
   }
@@ -142,6 +184,7 @@ export class ResourceRevisionService {
       tags: structuredClone(current.tags || []),
       collections: structuredClone(current.collections || []),
       favorite: current.favorite === true,
+      ...(current.playbook ? { playbook: structuredClone(current.playbook) } : {}),
       createdAt: current.createdAt
     };
     return this.advance(current, incoming, {
@@ -326,23 +369,58 @@ function createRevisionRecord(resource, {
   };
 }
 
-function securityReviewFor(resource = {}) {
+function securityReviewFor(resource = {}, previous = null) {
   const diagnostics = resource.diagnostics || {};
+  const liveRisks = resource.payload ? detectExecutionRisks(resource.payload) : [];
+  const storedRisks = Array.isArray(diagnostics.riskFlags) ? diagnostics.riskFlags : [];
+  const combinedByCode = new Map();
+  for (const flag of storedRisks) {
+    if (flag?.code && flag?.severity === 'high') combinedByCode.set(flag.code, flag);
+  }
+  for (const flag of liveRisks) {
+    if (flag?.code) combinedByCode.set(flag.code, flag);
+  }
+  const combinedRisks = [...combinedByCode.values()];
+  const highRisks = combinedRisks.filter((item) => item?.severity === 'high');
   const requirements = diagnostics.communityCompatibility?.requirements || [];
-  const matched = requirements.filter((item) => (
-    REVIEW_REQUIREMENT_IDS.has(String(item.id || ''))
-    && item.status !== 'supported'
-  ));
-  const riskFlags = Array.isArray(diagnostics.riskFlags) ? diagnostics.riskFlags : [];
-  const required = matched.length > 0 || riskFlags.length > 0;
+  const sandboxManaged = highRisks.length > 0
+    || combinedRisks.some((item) => item?.code === 'script-tag')
+    || storedRisks.some((item) => item?.code === 'script-tag')
+    || requirements.some((item) => SANDBOX_CAPABILITY_IDS.has(String(item?.id || '')));
+  const contentHash = String(resource.fingerprint || previous?.contentHash || '');
+
+  if (highRisks.length === 0) {
+    return {
+      required: false,
+      status: sandboxManaged ? 'sandbox-managed' : 'not-required',
+      sandboxManaged,
+      contentHash,
+      reasons: []
+    };
+  }
+
+  const reasons = highRisks
+    .map((item) => String(item.message || item.code || ''))
+    .filter(Boolean)
+    .slice(0, 8);
+  if (previous?.status === 'acknowledged' && (!contentHash || previous?.acknowledgedHash === contentHash)) {
+    return {
+      required: false,
+      status: 'acknowledged',
+      sandboxManaged: true,
+      contentHash,
+      acknowledgedHash: contentHash,
+      acknowledgedAt: String(previous.acknowledgedAt || ''),
+      reasons
+    };
+  }
+
   return {
-    required,
-    status: required ? 'pending' : 'not-required',
-    contentHash: String(resource.fingerprint || ''),
-    reasons: [
-      ...matched.map((item) => String(item.label || item.id || '')).filter(Boolean),
-      ...riskFlags.map((item) => String(item.message || item.code || '')).filter(Boolean)
-    ].slice(0, 8)
+    required: true,
+    status: 'pending',
+    sandboxManaged: true,
+    contentHash,
+    reasons
   };
 }
 
@@ -358,6 +436,25 @@ function sourceMatchLabel(current = {}, incoming = {}) {
 
 function newestResource(resources) {
   return [...resources].sort((left, right) => String(right.updatedAt || '').localeCompare(String(left.updatedAt || '')))[0] || null;
+}
+
+const GENERIC_SERIES_KEYS = new Set(['导入的世界书', '未命名素材', '未命名角色', 'character', 'worldbook', 'preset']);
+const EXPLICIT_VERSION_SUFFIX_REGEX = /(?:[_\s.-]*v(?:er)?\s*\d+(?:[._-]\d+)*|[_\s.-]*-\d{3,6}|[_\s]+(?:\d+|v\d+[^\s]*)|\(\d+\)|[_\s.-]*(?:修复版|更新版|精修版|正式版|测试版))+$/iu;
+
+function extractVersionedSeriesInfo(fileName = '', title = '') {
+  const fileBase = String(fileName || '').replace(/\.(?:json|png|ya?ml|txt)$/i, '').trim();
+  const candidates = [fileBase, title]
+    .map((v) => String(v || '').replace(/[《》「」【】]/g, '').trim())
+    .filter(Boolean);
+  if (!candidates.length) return { key: '', hasVersionMarker: false };
+  const hasVersionMarker = candidates.some((raw) => EXPLICIT_VERSION_SUFFIX_REGEX.test(raw));
+  for (const raw of candidates) {
+    const core = raw.replace(EXPLICIT_VERSION_SUFFIX_REGEX, '').replace(/[_\s.-]+$/g, '').trim().toLowerCase();
+    if (core.length >= 2 && !GENERIC_SERIES_KEYS.has(core)) {
+      return { key: core, hasVersionMarker };
+    }
+  }
+  return { key: '', hasVersionMarker: false };
 }
 
 function normalizeSourceUrl(value) {

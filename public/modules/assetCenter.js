@@ -4,6 +4,10 @@ import {
   compatibilityActionLabel,
   getPackCompatibilityAudit
 } from './packCompatibility.js';
+import {
+  createCharacterPlaybookPanel,
+  summarizeCardPlaybookStatus
+} from './cardPlaybookView.js';
 
 const KIND_LABELS = {
   character: '角色卡',
@@ -318,12 +322,18 @@ export function createAssetCenterController({
 
   function renderMetrics(catalog) {
     const total = catalog.length;
-    const goodCount = catalog.filter((item) => !item.securityReviewRequired && Number(item.score || 0) >= 80).length;
-    const reviewCount = catalog.filter((item) => item.securityReviewRequired || Number(item.score || 0) < 80).length;
+    const readyCount = catalog.filter((item) => (
+      !item.securityReviewRequired
+      && (item.kind === 'pack' ? item.compatibilityAudit?.tone !== 'blocked' : Number(item.score || 0) >= 50)
+    )).length;
+    const reviewCount = catalog.filter((item) => item.securityReviewRequired).length;
 
     if (ui.metricAll) ui.metricAll.textContent = String(total);
-    if (ui.metricAdapted) ui.metricAdapted.textContent = String(goodCount);
-    if (ui.metricPending) ui.metricPending.textContent = String(reviewCount);
+    if (ui.metricAdapted) ui.metricAdapted.textContent = String(readyCount);
+    if (ui.metricPending) {
+      ui.metricPending.textContent = String(reviewCount);
+      ui.metricPending.classList?.toggle('is-pending', reviewCount > 0);
+    }
     if (ui.metricCharacters) ui.metricCharacters.textContent = String(catalog.filter((item) => item.kind === 'character').length);
     if (ui.metricWorldbooks) ui.metricWorldbooks.textContent = String(catalog.filter((item) => item.kind === 'worldbook').length);
     if (ui.metricPrompts) ui.metricPrompts.textContent = String(catalog.filter((item) => item.kind === 'prompt').length);
@@ -457,10 +467,12 @@ export function createAssetCenterController({
       return;
     }
 
+    const catalog = getCatalog();
     const fragment = document.createDocumentFragment();
     items.forEach((item) => fragment.append(createAssetCard(item, item.key === localState.selectedKey, {
       organizeMode: localState.organizeMode,
-      batchSelected: localState.selectedKeys.has(item.key)
+      batchSelected: localState.selectedKeys.has(item.key),
+      catalog
     })));
     ui.grid.append(fragment);
   }
@@ -536,6 +548,13 @@ export function createAssetCenterController({
     header.append(heroWrap);
 
     const catalog = getCatalog();
+    const securityPanel = item.kind !== 'pack' ? createSecurityBoundaryPanel(item) : null;
+    const playbookPanel = item.kind === 'character'
+      ? createCharacterPlaybookPanel(item, catalog, {
+          onSavePlaybook: (playbook) => saveMetadata(item, { playbook }),
+          setStatus
+        })
+      : null;
     const typeManagement = item.kind === 'worldbook'
       ? createWorldbookManagementPanel(item)
       : item.kind === 'prompt'
@@ -556,7 +575,9 @@ export function createAssetCenterController({
 
     [
       header,
+      securityPanel,
       createEvaluationPanel(item),
+      playbookPanel,
       createMetricsPanel(item),
       createPreviewPanel(item),
       typeManagement,
@@ -698,6 +719,10 @@ export function createAssetCenterController({
       });
       return;
     }
+    if (action === 'acknowledge-security' && item.kind !== 'pack') {
+      await saveMetadata(item, { acknowledgeSecurityReview: true }, '已确认外联特征并保持本地沙箱隔离');
+      return;
+    }
     if (action === 'save' && item.kind !== 'pack') {
       const title = ui.detail.querySelector('[data-asset-field="title"]')?.value || item.title;
       const summary = ui.detail.querySelector('[data-asset-field="summary"]')?.value || '';
@@ -825,12 +850,12 @@ export function createAssetCenterController({
     });
   }
 
-  async function saveMetadata(item, updates) {
+  async function saveMetadata(item, updates, successMessage = '素材资料已保存') {
     try {
       setStatus(`正在保存：${item.title}`);
       await onSaveMetadata?.(item, updates);
       await refresh({ announce: false });
-      setStatus('素材资料已保存', 'ok');
+      setStatus(successMessage, 'ok');
     } catch (error) {
       setStatus(`保存失败：${error.message}`, 'error');
     }
@@ -1001,8 +1026,16 @@ function normalizeCatalogResource(resource = {}) {
     author: resource.source?.author || '',
     revision: resource.revision || {},
     revisionCount: Math.max(1, Number(resource.revision?.count || 1)),
-    securityReviewRequired: resource.revision?.securityReview?.required === true,
+    securityReviewRequired: resource.revision?.securityReview?.required === true
+      && resource.revision?.securityReview?.status !== 'acknowledged',
+    securityReviewAcknowledged: resource.revision?.securityReview?.status === 'acknowledged',
+    sandboxManaged: resource.revision?.securityReview?.sandboxManaged === true
+      || ['sandbox-managed', 'acknowledged'].includes(String(resource.revision?.securityReview?.status || '')),
+    securityReviewReasons: Array.isArray(resource.revision?.securityReview?.reasons)
+      ? resource.revision.securityReview.reasons
+      : [],
     updatedAt: resource.updatedAt || resource.createdAt || '',
+    playbook: resource.playbook && typeof resource.playbook === 'object' ? resource.playbook : null,
     raw: resource,
     resourceIds: Array.isArray(resource.resourceIds) ? resource.resourceIds : [resource.id]
   };
@@ -1039,7 +1072,7 @@ function normalizeCatalogPack(pack = {}) {
   };
 }
 
-function createAssetCard(item, selected, { organizeMode = false, batchSelected = false } = {}) {
+function createAssetCard(item, selected, { organizeMode = false, batchSelected = false, catalog = [] } = {}) {
   const card = document.createElement('button');
   card.type = 'button';
   card.className = `asset-center-card asset-kind-${item.kind}${selected && !organizeMode ? ' is-selected' : ''}${batchSelected ? ' is-batch-selected' : ''}${organizeMode && item.kind === 'pack' ? ' is-batch-disabled' : ''}`;
@@ -1119,7 +1152,22 @@ function createAssetCard(item, selected, { organizeMode = false, batchSelected =
   const tagList = item.tags && item.tags.length ? item.tags : [];
   metaTags.textContent = tagList.length ? `标签：${tagList.slice(0, 3).join(' · ')}` : '标签：未整理';
 
+  const playbookStatus = item.kind === 'character' ? summarizeCardPlaybookStatus(item, catalog) : null;
   body.append(heading, nativeRow, metaSource, metaVersion, metaTags);
+  if (playbookStatus) {
+    const pbLine = document.createElement('div');
+    pbLine.className = `asset-card-meta-line asset-card-playbook${playbookStatus.missingPresetNames.length ? ' is-missing' : ''}`;
+    if (playbookStatus.boundPrompts.length) {
+      pbLine.textContent = `🎛 已绑预设：${playbookStatus.boundPrompts.map((p) => p.title).slice(0, 2).join('、')}`;
+    } else if (playbookStatus.missingPresetNames.length) {
+      pbLine.textContent = `📥 待下预设：${playbookStatus.missingPresetNames.slice(0, 2).join('、')}`;
+    } else if (playbookStatus.matchedPrompts.length) {
+      pbLine.textContent = `★ 可配预设：${playbookStatus.matchedPrompts[0].title}`;
+    } else if (playbookStatus.playbook.recommendedModel) {
+      pbLine.textContent = `🤖 推荐模型：${playbookStatus.playbook.recommendedModel}`;
+    }
+    if (pbLine.textContent) body.append(pbLine);
+  }
   card.append(cover, body);
   return card;
 }
@@ -1404,7 +1452,7 @@ function createRevisionHistoryPanel(item, history, loading = false) {
   if (item.securityReviewRequired) {
     const warning = document.createElement('div');
     warning.className = 'asset-revision-review';
-    warning.textContent = '当前版本包含脚本、正则或运行时扩展；内容哈希变化后需要重新审核。';
+    warning.textContent = '当前版本包含外联或高危执行特征；可在上方「安全边界」确认知悉，内容哈希变化后将自动重新提醒。';
     section.append(warning);
   }
 
@@ -1520,6 +1568,16 @@ function createEvaluationPanel(item) {
     });
     section.append(list);
   }
+
+  const sandboxManagedNote = item.kind !== 'pack' && item.sandboxManaged && !item.securityReviewRequired && !item.securityReviewAcknowledged
+    ? (() => {
+        const note = document.createElement('p');
+        note.className = 'asset-sandbox-managed-note';
+        note.textContent = '🛡️ 含社区正则或轻前端脚本，已由本地隔离沙箱自动接管，无需额外审查即可直接开玩。';
+        return note;
+      })()
+    : null;
+  if (sandboxManagedNote) section.append(sandboxManagedNote);
 
   const warnings = Array.isArray(diagnostics.warnings) ? diagnostics.warnings : [];
   if (warnings.length) {
@@ -1728,6 +1786,38 @@ function scoreClass(score) {
   return 'asset-score is-warning';
 }
 
+function createSecurityBoundaryPanel(item) {
+  if (!item.securityReviewRequired && !item.securityReviewAcknowledged) return null;
+  const section = createDetailSection(
+    item.securityReviewRequired ? '安全边界 · 外联与高危提醒' : '安全边界 · 已保持沙箱隔离'
+  );
+  section.classList.add('asset-security-boundary-panel', item.securityReviewRequired ? 'is-pending' : 'is-acknowledged');
+  const lead = document.createElement('p');
+  lead.className = 'asset-security-lead';
+  lead.textContent = item.securityReviewRequired
+    ? '系统默认在隔离沙箱内运行此素材（不会泄露 API 密钥或穿透宿主权限）；仅检测到以下外联 / 高危代码特征供确认：'
+    : '你已确认当前内容哈希的风险提示，系统将继续保持沙箱拦截；未来版本更新且内容变更时会自动重新提醒。';
+  section.append(lead);
+
+  const reasons = Array.isArray(item.securityReviewReasons) ? item.securityReviewReasons : [];
+  if (reasons.length) {
+    const list = document.createElement('ul');
+    list.className = 'asset-warning-list';
+    reasons.slice(0, 6).forEach((reason) => {
+      const li = document.createElement('li');
+      li.textContent = reason;
+      list.append(li);
+    });
+    section.append(list);
+  }
+
+  if (item.securityReviewRequired) {
+    const btn = createActionButton('✓ 已知悉（保持沙箱隔离）', 'acknowledge-security', 'asset-secondary-button asset-ack-security-btn');
+    section.append(btn);
+  }
+  return section;
+}
+
 function getAssetFit(item) {
   if (item.kind === 'pack' && item.compatibilityAudit) {
     return {
@@ -1735,11 +1825,13 @@ function getAssetFit(item) {
       tone: item.compatibilityAudit.tone || 'unknown'
     };
   }
-  if (item.securityReviewRequired) return { label: '待安全审查', tone: 'review' };
   const score = Number(item.score || 0);
-  if (score >= 90) return { label: `高度适配 ${score}%`, tone: 'excellent' };
-  if (score >= 80) return { label: `适配 ${score}%`, tone: 'good' };
-  if (score > 0) return { label: `需检查 ${score}%`, tone: 'review' };
+  if (item.securityReviewRequired) return { label: '含外联特征 · 待确认', tone: 'review' };
+  if (item.securityReviewAcknowledged) return { label: score > 0 ? `沙箱已隔离 ${score}%` : '沙箱已隔离', tone: 'good' };
+  if (item.sandboxManaged) return { label: score > 0 ? `沙箱兼容 ${score}%` : '沙箱兼容', tone: 'good' };
+  if (score >= 90) return { label: `原生适配 ${score}%`, tone: 'excellent' };
+  if (score >= 70) return { label: `原生兼容 ${score}%`, tone: 'good' };
+  if (score > 0) return { label: `基础可用 ${score}%`, tone: 'good' };
   return { label: '尚未评定', tone: 'unknown' };
 }
 

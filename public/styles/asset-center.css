@@ -1998,8 +1998,9 @@ body.asset-center-open {
 }
 
 .asset-detail-actions {
-  padding: 14px 0 3px;
-  background: linear-gradient(180deg, transparent, var(--asset-paper) 22%);
+  bottom: -8px;
+  padding: 14px 0 11px;
+  background: linear-gradient(180deg, transparent, var(--asset-paper) 20%);
 }
 
 .asset-bottom-primary-btn {

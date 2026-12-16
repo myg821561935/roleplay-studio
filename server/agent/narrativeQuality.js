@@ -6,7 +6,7 @@ export function inspectNarrativeQuality({ content = '', userMessage = '', messag
   const issues = [];
   const user = String(userMessage?.content ?? userMessage);
   const actor = ['你', ...(!['', '用户', '玩家'].includes(playerName) ? [playerName] : [])].map(escape).join('|');
-  const pattern = new RegExp(`(?:${actor})(?:的心里|心里|心中|暗自|已经|终于|便|于是)?(?:决定|答应|承诺|发誓|爱上|相信|信任|感到|认为|意识到|不由得|伸手|走向|跟着|点头)[^。！？\\n]{0,65}`, 'g');
+  const pattern = new RegExp(`(?:${actor})(?:的心里|心里|心中|暗自|已经|终于|便|于是)?(?:决定|答应|承诺|发誓|爱上|相信|信任|认为|伸手|走向|跟着|点头)[^。！？\\n]{0,65}`, 'g');
   for (const match of prose(content).matchAll(pattern)) {
     const evidence = match[0];
     const action = evidence.replace(new RegExp(`^(?:${actor})(?:的心里|心里|心中|暗自|已经|终于|便|于是)?`), '');
@@ -31,12 +31,24 @@ export function renderQualityGuidance(audit) {
     return `${rule}。待核查片段：${JSON.stringify(i.evidence)}`;
   }).join('\n');
 }
-export function attachNarrativeQuality(message, context) {
+export function attachNarrativeQuality(message, context = {}) {
   const heading = '写作检查（疑似问题，需人工判断；重新生成会参考这些片段）：';
   const previous = new Set([heading, ...(message.narrativeQuality?.issues || []).map(i => i.message)]);
-  if (message.roleplayPanels?.runtimeNotice) message.roleplayPanels.runtimeNotice = message.roleplayPanels.runtimeNotice.split('\n').filter(line => !previous.has(line)).join('\n');
+  if (message.roleplayPanels?.runtimeNotice) {
+    message.roleplayPanels.runtimeNotice = message.roleplayPanels.runtimeNotice
+      .split('\n')
+      .filter(line => !previous.has(line))
+      .join('\n')
+      .trim();
+    if (!message.roleplayPanels.runtimeNotice) delete message.roleplayPanels.runtimeNotice;
+  }
   const audit = inspectNarrativeQuality({ ...context, content: message.content });
   message.narrativeQuality = audit;
-  if (audit.issues.length) message.roleplayPanels = { ...message.roleplayPanels, runtimeNotice: [message.roleplayPanels?.runtimeNotice, heading, ...audit.issues.map(i => i.message)].filter(Boolean).join('\n') };
+  if (audit.issues.length && context.surfaceRuntimeNotice !== false) {
+    message.roleplayPanels = {
+      ...message.roleplayPanels,
+      runtimeNotice: [message.roleplayPanels?.runtimeNotice, heading, ...audit.issues.map(i => i.message)].filter(Boolean).join('\n')
+    };
+  }
   return audit;
 }

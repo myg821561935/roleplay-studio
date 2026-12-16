@@ -65,8 +65,24 @@ export function createAssetLibraryController({
     }
 
     if (item.kind === 'character') {
+      const resources = Array.isArray(state.resourceLibrary) ? state.resourceLibrary : [];
+      const promptIdSet = new Set(
+        resources.filter((entry) => entry && ['prompt', 'prompt-bundle'].includes(entry.kind)).map((entry) => entry.id)
+      );
+      const wbIdSet = new Set(
+        resources.filter((entry) => entry && entry.kind === 'worldbook').map((entry) => entry.id)
+      );
+      const playbook = item.playbook || item.raw?.playbook || {};
+      const boundPrompts = (Array.isArray(playbook.preferredPromptIds) ? playbook.preferredPromptIds : [])
+        .filter((id) => promptIdSet.has(id));
+      const boundWbs = (Array.isArray(playbook.preferredWorldBookIds) ? playbook.preferredWorldBookIds : [])
+        .filter((id) => wbIdSet.has(id));
       state.customStoryDraft.characterResourceId = item.id;
       state.customStoryDraft.useCharacterPortraitAsBackground = Boolean(getCharacterPortraitUrl(item.payload));
+      if (boundPrompts.length) {
+        state.customStoryDraft.promptResourceIds = Array.from(new Set(boundPrompts));
+        state.customStoryDraft.promptSelectionConfirmed = true;
+      }
       if (!state.customStoryDraft.titleCustomized) {
         state.customStoryDraft.title = `${item.title || '新角色'} · 新卷`;
       }
@@ -74,7 +90,8 @@ export function createAssetLibraryController({
         .map((resource) => resource.id);
       state.customStoryDraft.worldBookResourceIds = Array.from(new Set([
         ...state.customStoryDraft.worldBookResourceIds,
-        ...companions
+        ...companions,
+        ...boundWbs
       ]));
     } else if (item.kind === 'worldbook') {
       state.customStoryDraft.worldBookResourceIds = Array.from(new Set([

@@ -61,6 +61,12 @@ import {
 } from '../security/scriptGovernance.js';
 import { TAVERN_COMPATIBILITY_CONTRACT_VERSION } from '../compat/compatibilityPolicy.js';
 import { buildInteractionConflictReport } from '../agent/interactionContract.js';
+import {
+  hasPlaybookContent,
+  matchPlaybookPresets,
+  mergeCardPlaybooks,
+  normalizeCardPlaybook
+} from '../resources/cardPlaybook.js';
 
 const RESOURCE_KINDS = new Set(['character', 'worldbook', 'prompt', PROMPT_BUNDLE_KIND]);
 
@@ -360,6 +366,9 @@ export class ResourceLibraryService {
     const current = await this.getResource(id);
     if (!current) return null;
     const timestamp = this.now().toISOString();
+    const nextRevision = input.acknowledgeSecurityReview === true
+      ? this.revisionService.acknowledgeSecurityReview(current)
+      : current.revision;
     const next = {
       ...current,
       title: normalizeLibraryText(input.title, current.title, 120),
@@ -369,10 +378,14 @@ export class ResourceLibraryService {
         ? uniqueStrings(current.collections)
         : uniqueStrings(input.collections).slice(0, 20),
       favorite: input.favorite === undefined ? current.favorite === true : input.favorite === true,
+      ...(nextRevision ? { revision: nextRevision } : {}),
+      ...(input.playbook !== undefined
+        ? { playbook: normalizeCardPlaybook(input.playbook, current.playbook) }
+        : (current.playbook ? { playbook: current.playbook } : {})),
       updatedAt: timestamp
     };
     await this.repository.writeResource(id, next);
-    return structuredClone(next);
+    return this.revisionService.withRevisionSummary(next);
   }
 
   async updateResourcePayload(resourceId, input = {}, { changeType = 'local-edit' } = {}) {
@@ -759,6 +772,7 @@ export class ResourceLibraryService {
           batchSource,
           importedAt
         );
+        const mergedPlaybook = mergeCardPlaybooks(updateTarget.playbook || {}, imported.playbook || {});
         const incoming = {
           ...imported,
           id: updateTarget.id,
@@ -767,6 +781,7 @@ export class ResourceLibraryService {
           tags: uniqueStrings([...(updateTarget.tags || []), ...(imported.tags || [])]),
           collections: uniqueStrings(updateTarget.collections),
           favorite: updateTarget.favorite === true,
+          ...(hasPlaybookContent(mergedPlaybook) ? { playbook: mergedPlaybook } : {}),
           createdAt: updateTarget.createdAt || imported.createdAt
         };
         const update = this.revisionService.describeUpdate(updateTarget, incoming);
@@ -794,6 +809,18 @@ export class ResourceLibraryService {
         batchSource,
         importedAt
       );
+      if (resource.kind === 'character' && resource.playbook?.recommendedPresetNames?.length) {
+        const matched = matchPlaybookPresets(resource.playbook, existing);
+        if (matched.matchedPrompts.length) {
+          resource.playbook = {
+            ...resource.playbook,
+            preferredPromptIds: uniqueStrings([
+              ...(resource.playbook.preferredPromptIds || []),
+              ...matched.matchedPrompts.map((item) => item.id)
+            ]).slice(0, 16)
+          };
+        }
+      }
       const versioned = await this.persistInitialResource(resource);
       existing.push(versioned);
       resources.push({ ...versioned, importStatus: 'created' });

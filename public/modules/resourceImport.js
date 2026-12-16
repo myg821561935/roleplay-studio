@@ -5,6 +5,7 @@ import {
   createCustomStoryCompatibilityReview
 } from './customStoryCompatibilityReview.js';
 import { truncateText } from './utils.js';
+import { createImportPlaybookSection } from './cardPlaybookView.js';
 
 const PACKAGE_IMPORT_KINDS = new Set([
   'plugin-manifest',
@@ -257,19 +258,13 @@ export function createResourceImportController({
     setStatus(statusTarget, importIntent === 'create-story' ? '正在入库并准备自定义剧本...' : '正在写入导入内容...', 'busy');
     setImportButtonsDisabled(true);
     try {
+      const pasted = String(els.importPreview?.querySelector?.('[data-import-playbook-note]')?.value || '').trim();
+      const effectiveSource = pasted ? { ...importSource, playbookNote: pasted } : importSource;
       const isPackageImport = isPackageImportKind(pendingImportKind);
       const applyToActiveConfig = importIntent !== 'create-story' && !isPackageImport && els.importApplyCurrent?.checked === true;
       const payload = await apiRequest('/api/import/commit', {
         method: 'POST',
-        body: {
-          payload: pendingImportPayload,
-          source: importSource,
-          sessionId: getCurrentSessionId(),
-          applyToActiveConfig,
-          compatibilityReview: pendingImportKind === 'content-pack'
-            ? pendingImportCompatibilityDecision
-            : undefined
-        }
+        body: { payload: pendingImportPayload, source: effectiveSource, sessionId: getCurrentSessionId(), applyToActiveConfig, compatibilityReview: pendingImportKind === 'content-pack' ? pendingImportCompatibilityDecision : undefined }
       });
       if (importIntent === 'create-story') {
         if (pendingImportKind === 'content-pack') {
@@ -573,9 +568,8 @@ export function createResourceImportController({
     els.importPreview.append(overview);
 
     const updates = resources.filter((resource) => resource.update?.available);
-    if (updates.length) {
-      els.importPreview.append(createImportUpdateSection(updates));
-    }
+    if (updates.length) els.importPreview.append(createImportUpdateSection(updates));
+    if (preview.kind === 'character-card') els.importPreview.append(createImportPlaybookSection(preview, state.resourceLibrary));
 
     if (resources.length) {
       const resourceReports = document.createElement('section');
@@ -617,9 +611,12 @@ export function createResourceImportController({
     const blocking = resources.flatMap((resource) => resource.diagnostics?.blockingIssues || []);
     const warnings = resources.flatMap((resource) => resource.diagnostics?.warnings || []);
     const risks = resources.flatMap((resource) => resource.diagnostics?.riskFlags || []);
+    const highRisks = risks.filter((flag) => flag?.severity === 'high');
+    const sandboxRisks = risks.filter((flag) => flag?.severity !== 'high');
     appendImportNoticeSection(els.importPreview, '必须处理', blocking, 'danger');
+    appendImportNoticeSection(els.importPreview, '外联与高危特征（默认沙箱拦截）', highRisks, 'warning');
     appendImportNoticeSection(els.importPreview, '建议审阅', warnings, 'warning');
-    appendImportNoticeSection(els.importPreview, '执行隔离', risks, 'neutral');
+    appendImportNoticeSection(els.importPreview, '社区脚本隔离（自动沙箱接管）', sandboxRisks, 'neutral');
     if (isStoryImport && preview.kind === 'plugin-manifest') {
       appendImportNoticeSection(els.importPreview, '不能创建剧本', [{
         code: 'story-import-plugin-manifest',
@@ -744,7 +741,7 @@ export function createResourceImportController({
       if (update.securityReviewRequired) {
         const warning = document.createElement('div');
         warning.className = 'import-update-review';
-        warning.textContent = '脚本、正则或运行时内容发生变更，旧审核不会沿用。';
+        warning.textContent = '新版本包含外联或高危执行特征，旧安全确认不会沿用。';
         body.append(warning);
       }
       const changes = Array.isArray(diff.changes) ? diff.changes : [];

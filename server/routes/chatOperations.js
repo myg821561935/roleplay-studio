@@ -20,7 +20,9 @@ async function sendChat({ agentService, body }) {
   try {
     return await agentService.sendMessage({
       sessionId: body.sessionId || 'main',
-      content: body.content
+      content: body.content,
+      targetSpeaker: body.targetSpeaker,
+      pacingBeat: body.pacingBeat
     });
   } catch (error) {
     throw wrapProviderError(error);
@@ -69,6 +71,7 @@ async function streamChat({ agentService, body, res }) {
       content: body.content,
       targetSpeaker: body.targetSpeaker,
       hideUserMessage: body.hideUserMessage === true,
+      pacingBeat: body.pacingBeat,
       onToken: async (content) => writeSse(res, 'token', { content }),
       onReasoning: async (content) => writeSse(res, 'reasoning', { content }),
       onPhase: async (phase) => writeSse(res, 'phase', { phase }),

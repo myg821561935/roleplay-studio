@@ -176,12 +176,12 @@ function normalizeAction(input, index) {
     const grounded = { ...base, evidence: { source: evidence.source, quote: requiredText(evidence.quote, 'LEDGER_EVIDENCE_REQUIRED', 1000) } };
     if (type === 'commitment.update') {
       if (!['proposed', 'committed', 'executed', 'rejected'].includes(input.status)) throw new ActionProtocolError('LEDGER_STATUS_INVALID');
-      return { ...grounded, commitmentId: requiredId(input.commitmentId), status: input.status,
+      return { ...grounded, commitmentId: requiredId(input.commitmentId || input.commitment || input.id || input.title), status: input.status,
         title: normalizeText(input.title, 80), terms: normalizeText(input.terms, 600), counterparty: normalizeOptionalId(input.counterparty) };
     }
     const quantity = Number(input.quantity);
     if (!Number.isSafeInteger(quantity) || quantity < 1 || quantity > 1000000) throw new ActionProtocolError('LEDGER_QUANTITY_INVALID');
-    return { ...grounded, itemId: requiredId(input.itemId), quantity,
+    return { ...grounded, itemId: requiredId(input.itemId || input.item || input.id || input.name), quantity,
       name: normalizeText(input.name, 80), unit: normalizeText(input.unit, 8), actor: normalizeOptionalId(input.actor),
       owner: normalizeOptionalId(input.owner), holder: normalizeOptionalId(input.holder), location: normalizeText(input.location, 160), container: normalizeText(input.container, 40) };
   }
@@ -189,7 +189,7 @@ function normalizeAction(input, index) {
   if (type.startsWith('state.')) {
     base.path = normalizePath(input.path);
     if (type === 'state.increment') {
-      const delta = Number(input.delta ?? input.value);
+      const delta = parseFiniteNumericDelta(input.delta ?? input.amount ?? input.value);
       if (!Number.isFinite(delta) || Math.abs(delta) > 1_000_000) {
         throw new ActionProtocolError('ACTION_DELTA_INVALID', base.path);
       }
@@ -201,23 +201,23 @@ function normalizeAction(input, index) {
   }
 
   if (type === 'actor.move') {
-    return { ...base, actorId: requiredId(input.actorId || input.actor), location: requiredText(input.location, 'ACTION_LOCATION_REQUIRED', 160) };
+    return { ...base, actorId: requiredActorId(input), location: requiredText(input.location || input.to || input.value, 'ACTION_LOCATION_REQUIRED', 160) };
   }
   if (type === 'actor.status') {
-    return { ...base, actorId: requiredId(input.actorId || input.actor), status: requiredText(input.status, 'ACTION_STATUS_REQUIRED', 240) };
+    return { ...base, actorId: requiredActorId(input), status: requiredText(input.status || input.value, 'ACTION_STATUS_REQUIRED', 240) };
   }
   if (type === 'actor.knowledge.add') {
-    return { ...base, actorId: requiredId(input.actorId || input.actor), fact: requiredText(input.fact || input.value, 'ACTION_FACT_REQUIRED', 500) };
+    return { ...base, actorId: requiredActorId(input), fact: requiredText(input.fact || input.value || input.knowledge || input.content || input.text || input.note, 'ACTION_FACT_REQUIRED', 500) };
   }
   if (type === 'actor.relationship.adjust') {
-    const delta = Number(input.delta);
+    const delta = parseFiniteNumericDelta(input.delta ?? input.amount ?? input.value);
     if (!Number.isFinite(delta) || delta < -100 || delta > 100) {
       throw new ActionProtocolError('ACTION_RELATIONSHIP_DELTA_INVALID');
     }
     return {
       ...base,
-      actorId: requiredId(input.actorId || input.actor),
-      targetId: requiredId(input.targetId || input.target),
+      actorId: requiredActorId(input),
+      targetId: requiredTargetId(input),
       delta
     };
   }
@@ -228,7 +228,7 @@ function normalizeAction(input, index) {
     }
     return {
       ...base,
-      questId: requiredId(input.questId || input.quest),
+      questId: requiredId(input.questId || input.quest || input.id || input.title),
       title: normalizeText(input.title, 160),
       status: normalizeQuestStatus(input.status),
       progress,
@@ -236,7 +236,7 @@ function normalizeAction(input, index) {
     };
   }
 
-  const minutes = Number(input.minutes ?? input.value);
+  const minutes = parseClockMinutes(input.minutes ?? input.duration ?? input.amount ?? input.value);
   if (!Number.isSafeInteger(minutes) || minutes < 1 || minutes > 10080) {
     throw new ActionProtocolError('ACTION_CLOCK_MINUTES_INVALID');
   }
@@ -259,13 +259,54 @@ function normalizeConditions(input) {
 }
 
 function normalizePath(value) {
-  const path = String(value || '').trim();
-  const segments = path.split('.').filter(Boolean);
-  if (!segments.length || segments.length > 8) throw new ActionProtocolError('ACTION_PATH_INVALID', path);
-  if (segments.some((segment) => !/^[A-Za-z][A-Za-z0-9_-]{0,63}$/.test(segment) || ['__proto__', 'prototype', 'constructor'].includes(segment))) {
-    throw new ActionProtocolError('ACTION_PATH_INVALID', path);
+  let raw = String(value || '').trim();
+  raw = raw
+    .replace(/^\$\.?/, '')
+    .replace(/^(?:worldState|state)\./, '')
+    .replace(/\[([^\]]+)\]/g, '.$1')
+    .replace(/\//g, '.');
+  const segments = raw.split('.').map((s) => s.trim()).filter(Boolean);
+  if (!segments.length || segments.length > 8) throw new ActionProtocolError('ACTION_PATH_INVALID', String(value || ''));
+  if (segments.some((segment) => (
+    !/^[\p{L}_][\p{L}\p{N}_-]{0,63}$/u.test(segment)
+    || ['__proto__', 'prototype', 'constructor'].includes(segment)
+  ))) {
+    throw new ActionProtocolError('ACTION_PATH_INVALID', String(value || ''));
   }
   return segments.join('.');
+}
+
+function requiredActorId(input = {}) {
+  return requiredId(
+    input.actorId ?? input.actor ?? input.characterId ?? input.character ?? input.npcId ?? input.npc ?? input.from ?? input.speaker ?? input.name
+  );
+}
+
+function requiredTargetId(input = {}) {
+  return requiredId(input.targetId ?? input.target ?? input.to ?? input.targetName ?? input.otherId);
+}
+
+function parseFiniteNumericDelta(raw) {
+  if (typeof raw === 'number') return Number.isFinite(raw) ? raw : NaN;
+  if (typeof raw !== 'string') return NaN;
+  const trimmed = raw.trim();
+  if (!/^[+-]?\d+(?:\.\d+)?$/.test(trimmed)) return NaN;
+  return Number(trimmed);
+}
+
+function parseClockMinutes(raw) {
+  if (typeof raw === 'number') return Number.isFinite(raw) ? Math.round(raw) : NaN;
+  if (typeof raw !== 'string') return NaN;
+  const trimmed = raw.trim();
+  if (/^[+-]?\d+(?:\.\d+)?$/.test(trimmed)) return Math.round(Number(trimmed));
+  const unitMatch = trimmed.match(/^([+-]?\d+(?:\.\d+)?)\s*(?:m|min|mins|minute|minutes|分|分钟|h|hr|hrs|hour|hours|小时|个?时辰|d|day|days|天|日)$/iu);
+  if (!unitMatch) return NaN;
+  const num = Number(unitMatch[1]);
+  const unitText = trimmed.slice(unitMatch[1].length).trim().toLowerCase();
+  if (/^(?:h|hr|hrs|hour|hours|小时)$/.test(unitText)) return Math.round(num * 60);
+  if (/^个?时辰$/.test(unitText)) return Math.round(num * 120);
+  if (/^(?:d|day|days|天|日)$/.test(unitText)) return Math.round(num * 1440);
+  return Math.round(num);
 }
 
 function normalizeQuestStatus(value) {

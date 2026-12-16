@@ -15,7 +15,7 @@ const TRANSPARENT_WRAPPERS = ['ai_last_output', 'dream_plot', 'StatusBlock'];
 const CONTENT_BLOCKS = ['content', '正文', 'msg', 'dream_body'];
 const TOOL_ACTIVITY_BLOCKS = ['web_search', 'web_search_results', 'search_results', 'tool_result', 'tool_results'];
 const COMMUNITY_PANEL_BLOCKS = ['bginfor', 'catsay', 'dream_scene', 'dream_summary', 'dream_discuss', 'dream_big_discuss'];
-const STATUS_PANEL_BLOCKS = ['CharacterStatus'];
+const STATUS_PANEL_BLOCKS = ['CharacterStatus', 'status_bar', 'statusbar'];
 const COMMUNITY_ACTION_BLOCKS = ['w2g', 'dream_option'];
 // Historical messages can still contain Tavern Helper / MVU state envelopes.
 // They must be re-parsed as hidden control data before display regex rules run,
@@ -360,12 +360,15 @@ export function resolveMessageSpeakerPresentation(viewMessage = {}, basePresenta
   return { presentation, displaySpeaker: '' };
 }
 
+const TRAILING_CHOICE_STUB_PATTERN = /(?:^|\r?\n|(?<=[。！？!?…”」』]))\s*(?:>\s*)?(?:#{1,6}\s*)?(?:\*\*|__)?\s*(?:选项说明|行动选项|可选行动|下一步选项|抉择说明)\s*[：:]?\s*(?:\*\*|__)?\s*$/u;
+
 function cleanVisibleText(value) {
   let content = String(value || '')
     .replace(/<!--[\s\S]*?-->/g, '')
     .replace(/<br\s*\/?\s*>/gi, '\n')
     .replace(/^\s*(?:正文内容|故事正文|正文)\s*[:：]\s*/i, '')
     .replace(/<\/?(?:plot|details|summary)\b[^>]*>/gi, '')
+    .replace(TRAILING_CHOICE_STUB_PATTERN, '')
     .trim();
   const speakerMatch = content.match(/^【([^】\n]{1,30})】\s*/);
   const candidate = speakerMatch ? speakerMatch[1].trim() : '';
@@ -386,6 +389,7 @@ function cleanPanelText(value) {
     .replace(/^```(?:ya?ml|json|markdown|md)?\s*$/gim, '')
     .replace(/^```\s*$/gim, '')
     .replace(new RegExp(`<\\/?(?:${panelTags})(?=[\\s>/])[^>]*>`, 'gi'), '')
+    .replace(TRAILING_CHOICE_STUB_PATTERN, '')
     .trim();
 }
 
