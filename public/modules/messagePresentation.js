@@ -1,4 +1,4 @@
-import { extractRoleplayPresentation } from './roleplayResponse.js';
+import { extractRoleplayPresentation, resolveMessageSpeakerPresentation } from './roleplayResponse.js';
 import { buildSpeakerPortraitMap, resolveSpeakerCharacter } from './characterPresentation.js';
 import { renderAgentActionCards } from './agentActionCards.js';
 import { filterLegacyRuntimeFallbackActions } from './recommendedActionFilters.js';
@@ -6,6 +6,12 @@ import { chooseRecommendedActionPresentation } from './recommendedActionPresenta
 import { createRecommendedActionsViewNode } from './recommendedActionsView.js';
 import { normalizeRoleplayPanelsForPresentation } from './roleplayPanelsPresentation.js';
 import { createTurnClosureViewNode, resolveCommittedTurnMessage } from './turnClosureView.js';
+import { createMessageReasoningNode } from './messageReasoningView.js';
+import { appendAssistantDirectorTools } from './directorMessageTools.js';
+import { buildUsageBadgePresentation } from './usageInspector.js';
+import { renderStatusHudBody } from './statusHudView.js';
+import { createTurnDeltaStripNode } from './turnDeltaStripView.js';
+import { createSceneIllustrationNode } from './sceneIllustrationAndGreetings.js';
 
 const WEB_SEARCH_TOOL_NAMES = new Set(['websearch', 'visitlinks', 'web search', 'visit links']);
 
@@ -45,6 +51,7 @@ export function createMessagePresentationController({
   renderMessageContent = () => {},
   extractPresentation = extractRoleplayPresentation,
   canSpeakMessages = () => false,
+  canIllustrateMessages = () => false,
   isMessageSpeaking = () => false,
   documentObject = globalThis.document
   } = {}) {
@@ -59,10 +66,8 @@ export function createMessagePresentationController({
     const toolActivity = getWebSearchToolActivity(viewMessage);
     if (toolActivity) article.classList.add('message-auxiliary');
 
-    const presentation = role === 'assistant'
-      ? extractPresentation(viewMessage.content)
-      : null;
-    const displaySpeaker = toolActivity ? '检索工具' : (viewMessage.speaker || presentation?.speaker);
+    const basePresentation = role === 'assistant' ? extractPresentation(viewMessage.content) : null;
+    const { presentation, displaySpeaker } = resolveMessageSpeakerPresentation(viewMessage, basePresentation, toolActivity);
     if (displaySpeaker && role === 'assistant') {
       article.classList.add('has-speaker');
     }
@@ -85,23 +90,19 @@ export function createMessagePresentationController({
       messageId: viewMessage.id
     });
 
-    article.append(meta, content);
+    const reasoningDrawer = role === 'assistant' ? createMessageReasoningNode(viewMessage, documentObject) : null;
+    const illustrationNode = role === 'assistant' ? createSceneIllustrationNode(viewMessage, documentObject) : null;
+    const deltaStripNode = role === 'assistant' ? createTurnDeltaStripNode(viewMessage, documentObject) : null;
+    article.append(meta, ...(reasoningDrawer ? [reasoningDrawer] : []), content, ...(illustrationNode ? [illustrationNode] : []), ...(deltaStripNode ? [deltaStripNode] : []));
     const mergedRoleplayPanels = normalizeRoleplayPanelsForPresentation({
       ...(presentation?.panels || {}),
       ...(viewMessage.roleplayPanels || {}),
       ...(toolActivity ? { toolActivity } : {})
     }, { message: viewMessage, presentation });
-    const communityPanels = role === 'assistant'
-      ? createCommunityPanelsNode(mergedRoleplayPanels)
-      : null;
+    const communityPanels = role === 'assistant' ? createCommunityPanelsNode(mergedRoleplayPanels) : null;
     const presentationActions = presentation?.recommendedActions;
     const recommendation = chooseRecommendedActionPresentation(viewMessage, { ...presentation, recommendedActions: presentationActions });
-    const actions = createRecommendedActionsNode(
-      filterLegacyRuntimeFallbackActions(recommendation.actions),
-      recommendation.presentation,
-      viewMessage,
-      mergedRoleplayPanels
-    );
+    const actions = createRecommendedActionsNode(filterLegacyRuntimeFallbackActions(recommendation.actions), recommendation.presentation, viewMessage, mergedRoleplayPanels, recommendation.actionOptions);
     const turnClosure = role === 'assistant'
       ? createTurnClosureViewNode({
         message: viewMessage,
@@ -205,17 +206,12 @@ export function createMessagePresentationController({
   function createUsageBadge(usage) {
     const badge = documentObject.createElement('span');
     badge.className = 'usage-badge';
-    if (!usage || typeof usage !== 'object') {
-      badge.hidden = true;
-      return badge;
-    }
-    badge.textContent = `${usage.estimated === false ? '' : '约 '}${formatTokenCount(usage.totalTokens)} tokens`;
-    badge.title = [
-      usage.providerId ? `Provider: ${usage.providerId}` : '',
-      usage.model ? `Model: ${usage.model}` : '',
-      `Prompt: ${formatTokenCount(usage.promptTokens)}`,
-      `Completion: ${formatTokenCount(usage.completionTokens)}`
-    ].filter(Boolean).join('\n');
+    const info = buildUsageBadgePresentation(usage, formatTokenCount);
+    if (!info) { badge.hidden = true; return badge; }
+    if (info.isHeavy) badge.classList.add('usage-badge--heavy');
+    if (info.hasCache) badge.classList.add('usage-badge--cached');
+    badge.textContent = info.text;
+    badge.title = info.title;
     return badge;
   }
 
@@ -226,6 +222,7 @@ export function createMessagePresentationController({
 
     if (role === 'assistant') {
       wrap.append(createToolButton('regenerateMessage', message.id, '重生成'));
+      appendAssistantDirectorTools({ wrap, messageId: message.id, createToolButton });
     }
     wrap.append(
       createToolButton('toggleVisibility', message.id, message.excluded ? '包含' : '排除'),
@@ -240,6 +237,9 @@ export function createMessagePresentationController({
       if (speaking) speakButton.classList.add('is-speaking');
       wrap.append(speakButton);
     }
+    if (role === 'assistant' && canIllustrateMessages()) {
+      wrap.append(createToolButton('illustrateMessage', message.id, message.sceneIllustration?.url ? '重绘插画' : '🎨 绘卷'));
+    }
     return wrap;
   }
 
@@ -252,15 +252,10 @@ export function createMessagePresentationController({
     return button;
   }
 
-  function createRecommendedActionsNode(actions, actionPresentation = null, message = {}, roleplayPanels = {}) {
+  function createRecommendedActionsNode(actions, actionPresentation = null, message = {}, roleplayPanels = {}, actionOptions = []) {
     return createRecommendedActionsViewNode({
-      actions,
-      actionPresentation,
-      message,
-      roleplayPanels,
-      characterCard: state.config?.characterCard,
-      session: state.session,
-      documentObject
+      actions, actionOptions, actionPresentation, message, roleplayPanels,
+      characterCard: state.config?.characterCard, session: state.session, documentObject
     });
   }
 
@@ -297,19 +292,13 @@ export function createMessagePresentationController({
       summary.textContent = `${icon} ${label}`;
       const body = documentObject.createElement('div');
       body.className = 'message-community-panel-content';
-      body.textContent = content;
+      if (key === 'sceneStatus') renderStatusHudBody(body, content, documentObject);
+      else body.textContent = content;
       details.append(summary, body);
       wrap.append(details);
     });
     return wrap;
   }
 
-  return {
-    createMessageNode,
-    createMessageTools,
-    createCommunityPanelsNode,
-    createRecommendedActionsNode,
-    createSwipeSwitcher,
-    createUsageBadge
-  };
+  return { createMessageNode, createMessageTools, createCommunityPanelsNode, createRecommendedActionsNode, createSwipeSwitcher, createUsageBadge };
 }

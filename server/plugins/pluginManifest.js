@@ -2,7 +2,7 @@ import { compareSemver, normalizeSemver, satisfiesSemver } from '../lib/semver.j
 import { APP_VERSION } from '../releaseInfo.js';
 
 export const PLUGIN_SPEC = 'lra.plugin/v1';
-export const DEFAULT_PLUGIN_ENGINE_RANGE = '>=0.2.2 <1.0.0';
+export const DEFAULT_PLUGIN_ENGINE_RANGE = '>=0.2.2 <2.0.0';
 export const SUPPORTED_DECLARATIVE_CAPABILITIES = Object.freeze([
   'safe-macros',
   'regex-triggers',

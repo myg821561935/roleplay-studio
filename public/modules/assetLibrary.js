@@ -23,7 +23,9 @@ export function createAssetLibraryController({
     try {
       getAssetCenterController()?.close();
       if (typeof quickLaunchCharacterStory === 'function') {
-        return await quickLaunchCharacterStory(item.id);
+        const result = await quickLaunchCharacterStory(item.id);
+        if (result?.redirectedToReview) return result;
+        return result;
       }
     } catch (error) {
       console.error('Quick launch failed:', error);

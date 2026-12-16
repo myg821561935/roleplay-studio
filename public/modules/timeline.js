@@ -4,6 +4,7 @@
 // - 切换分支后由调用方 replaceSession + renderMessages 刷新对话区
 
 import { humanizeApiError } from './utils.js';
+import { renderTimelineTopologyCanvas } from './storyTopologyCanvas.js';
 
 export function createTimelineController({
   state,
@@ -49,6 +50,7 @@ export function createTimelineController({
   // —— 分支树渲染（缩进 = 层级深度） ——
 
   function renderBranchList(branches, activeBranchId) {
+    renderTimelineTopologyCanvas({ container: els.timelineTopologyCanvas, branches, activeBranchId, onSelectBranch: switchBranch, documentObject });
     const list = els.timelineBranchList;
     list.innerHTML = '';
     if (!branches.length) {

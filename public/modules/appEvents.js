@@ -52,7 +52,8 @@ export function createAppEventsController({
       bindings.providerSettings,
       bindings.sessionSettings,
       bindings.releaseData,
-      bindings.mediaGeneration
+      bindings.mediaGeneration,
+      bindings.dataBankWorkspace
     ].forEach(call);
   }
   function bindConversationFeatureEvents() {

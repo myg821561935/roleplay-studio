@@ -1,9 +1,13 @@
-import { inflateSync } from 'node:zlib';
+import { inflateRawSync, inflateSync } from 'node:zlib';
 import { normalizeWorldBookPosition } from '../agent/worldBookPosition.js';
 
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
-// ZIP 本地文件头签名（PK\x03\x04）。CharX 角色卡本质上是包含 card.json 与 assets/ 的 ZIP 包。
+// ZIP 本地文件头签名（PK\x03\x04）与中央目录/尾记录签名。
 const ZIP_LOCAL_HEADER = Buffer.from([0x50, 0x4b, 0x03, 0x04]);
+const ZIP_CENTRAL_HEADER = Buffer.from([0x50, 0x4b, 0x01, 0x02]);
+const ZIP_EOCD_HEADER = Buffer.from([0x50, 0x4b, 0x05, 0x06]);
+const MAX_CHARX_ASSETS = 48;
+const MAX_SINGLE_ASSET_BYTES = 12 * 1024 * 1024;
 
 export function importCharacterCardFromPayload(payload = {}) {
   const rawCard = readCardJson(payload);
@@ -29,17 +33,100 @@ export function importCharacterCardFromPayload(payload = {}) {
 
 export function extractCharacterCardImage(payload = {}) {
   const bytes = decodePayloadBytes(payload);
-  // CharX 压缩包：尝试从 assets/ 提取头像图片（PNG 优先）。
+  // CharX 压缩包：尝试从 assets/ 提取头像图片。
   const charxImage = readCharxPortrait(bytes);
   if (charxImage) return charxImage;
-  if (!PNG_SIGNATURE.equals(bytes.subarray(0, PNG_SIGNATURE.length))) return null;
+  const detected = detectRasterImage(bytes);
+  if (!detected) return null;
 
-  const dimensions = readPngDimensions(bytes);
   return {
-    bytes: stripCharacterCardMetadata(bytes),
-    mimeType: 'image/png',
-    width: dimensions.width,
-    height: dimensions.height
+    bytes: detected.ext === 'png' ? stripCharacterCardMetadata(bytes) : bytes,
+    mimeType: detected.mimeType,
+    ext: detected.ext,
+    width: detected.width,
+    height: detected.height
+  };
+}
+
+export function extractCharacterCardAssets(payload = {}) {
+  const bytes = decodePayloadBytes(payload);
+  if (isZipBytes(bytes)) {
+    const entries = parseZipEntries(bytes);
+    const cardJson = readCharxCardJsonFromEntries(bytes, entries);
+    const declaredAssets = Array.isArray(cardJson?.data?.assets) ? cardJson.data.assets : [];
+    const byPath = new Map(entries.map((e) => [normalizeZipPath(e.name).toLowerCase(), e]));
+    let portrait = null;
+    const expressions = {};
+    const backgrounds = [];
+    const consumedPaths = new Set();
+
+    const extractEntryImage = (entry) => {
+      if (!entry) return null;
+      const data = extractZipEntryData(bytes, entry);
+      if (!data.length || data.length > MAX_SINGLE_ASSET_BYTES) return null;
+      const detected = detectRasterImage(data);
+      if (!detected) return null;
+      return {
+        bytes: detected.ext === 'png' ? stripCharacterCardMetadata(data) : data,
+        mimeType: detected.mimeType,
+        ext: detected.ext,
+        width: detected.width,
+        height: detected.height
+      };
+    };
+
+    for (const item of declaredAssets) {
+      if (consumedPaths.size >= MAX_CHARX_ASSETS) break;
+      const uri = String(item?.uri || '').trim();
+      const normalizedUri = normalizeZipPath(uri.replace(/^embedd?ed:\/\//i, '')).toLowerCase();
+      const entry = byPath.get(normalizedUri) || entries.find((e) => normalizeZipPath(e.name).toLowerCase().endsWith(`/${normalizedUri}`));
+      if (!entry) continue;
+      const img = extractEntryImage(entry);
+      if (!img) continue;
+      consumedPaths.add(normalizeZipPath(entry.name).toLowerCase());
+      const assetType = String(item?.type || '').toLowerCase();
+      const rawName = String(item?.name || pathBasenameWithoutExt(entry.name)).trim().toLowerCase();
+      if (assetType === 'icon' || (!portrait && (rawName === 'main' || rawName.includes('avatar') || rawName.includes('portrait')))) {
+        if (!portrait) portrait = img;
+      } else if (assetType === 'background' || assetType === 'x_risu_background') {
+        backgrounds.push({ name: rawName || '场景背景', ...img });
+      } else if ((assetType === 'emotion' || assetType.includes('sprite') || assetType.includes('emotion')) && rawName) {
+        if (!expressions[rawName]) expressions[rawName] = img;
+      }
+    }
+
+    for (const entry of entries) {
+      if (consumedPaths.size >= MAX_CHARX_ASSETS) break;
+      const norm = normalizeZipPath(entry.name).toLowerCase();
+      if (consumedPaths.has(norm) || norm.endsWith('/')) continue;
+      if (!/^(?:assets|emotions|sprites|backgrounds)\//i.test(norm) && !/\.(png|jpe?g|webp|gif)$/i.test(norm)) continue;
+      if (!/\.(png|jpe?g|webp|gif)$/i.test(norm)) continue;
+      const img = extractEntryImage(entry);
+      if (!img) continue;
+      consumedPaths.add(norm);
+      const base = pathBasenameWithoutExt(norm).toLowerCase();
+      if (!portrait && /(avatar|portrait|icon|main)/i.test(base) && !/(emotion|sprite|bg|background)/i.test(norm)) {
+        portrait = img;
+      } else if (/^(?:assets\/)?backgrounds?\//i.test(norm) || /^bg[_-]/i.test(base)) {
+        backgrounds.push({ name: base.replace(/^bg[_-]/i, '') || '背景', ...img });
+      } else if (/(?:emotion|sprite)/i.test(norm) || (norm.startsWith('assets/') && portrait)) {
+        const key = base.replace(/^\d+[_-]?/, '').trim();
+        if (key && !expressions[key]) expressions[key] = img;
+      } else if (!portrait) {
+        portrait = img;
+      }
+    }
+    return {
+      portrait: portrait || readCharxPortrait(bytes),
+      expressions,
+      backgrounds
+    };
+  }
+
+  return {
+    portrait: extractCharacterCardImage(payload),
+    expressions: {},
+    backgrounds: []
   };
 }
 
@@ -69,8 +156,11 @@ function readCardJson(payload) {
 // 本读取器实现最小化的 ZIP 本地文件头解析，仅提取 card.json 与首张 PNG 头像。
 function readCharxCardJson(bytes) {
   if (!isZipBytes(bytes)) return null;
-  const entries = parseZipEntries(bytes);
-  const cardEntry = entries.find((entry) => normalizeZipPath(entry.name) === 'card.json');
+  return readCharxCardJsonFromEntries(bytes, parseZipEntries(bytes));
+}
+
+function readCharxCardJsonFromEntries(bytes, entries) {
+  const cardEntry = entries.find((entry) => normalizeZipPath(entry.name).toLowerCase() === 'card.json');
   if (!cardEntry) return null;
   const cardText = extractZipEntryData(bytes, cardEntry).toString('utf8');
   try {
@@ -83,13 +173,12 @@ function readCharxCardJson(bytes) {
 function readCharxPortrait(bytes) {
   if (!isZipBytes(bytes)) return null;
   const entries = parseZipEntries(bytes);
-  // 头像候选：assets/ 下的 png，文件名含 avatar/portrait/icon 优先。
-  const pngCandidates = entries.filter((entry) => {
+  const candidates = entries.filter((entry) => {
     const name = normalizeZipPath(entry.name).toLowerCase();
-    return name.startsWith('assets/') && name.endsWith('.png');
+    return name.startsWith('assets/') && /\.(png|jpe?g|webp|gif)$/i.test(name);
   });
-  if (!pngCandidates.length) return null;
-  const ranked = [...pngCandidates].sort((a, b) => {
+  if (!candidates.length) return null;
+  const ranked = [...candidates].sort((a, b) => {
     const score = (entry) => {
       const name = normalizeZipPath(entry.name).toLowerCase();
       if (name.includes('avatar')) return 0;
@@ -99,14 +188,20 @@ function readCharxPortrait(bytes) {
     };
     return score(a) - score(b);
   });
-  const portraitBytes = extractZipEntryData(bytes, ranked[0]);
-  const dimensions = readPngDimensions(portraitBytes);
-  return {
-    bytes: portraitBytes,
-    mimeType: 'image/png',
-    width: dimensions.width,
-    height: dimensions.height
-  };
+  for (const candidate of ranked) {
+    const portraitBytes = extractZipEntryData(bytes, candidate);
+    const detected = detectRasterImage(portraitBytes);
+    if (detected) {
+      return {
+        bytes: detected.ext === 'png' ? stripCharacterCardMetadata(portraitBytes) : portraitBytes,
+        mimeType: detected.mimeType,
+        ext: detected.ext,
+        width: detected.width,
+        height: detected.height
+      };
+    }
+  }
+  return null;
 }
 
 function isZipBytes(bytes) {
@@ -114,9 +209,11 @@ function isZipBytes(bytes) {
 }
 
 function parseZipEntries(bytes) {
+  const central = parseZipCentralDirectory(bytes);
+  if (central.length) return central;
+
   const entries = [];
   let offset = 0;
-  // 仅扫描本地文件头；不解析中央目录。对常规 CharX 足够。
   while (offset + 30 <= bytes.length) {
     if (!bytes.subarray(offset, offset + 4).equals(ZIP_LOCAL_HEADER)) break;
     const compressionMethod = bytes.readUInt16LE(offset + 8);
@@ -138,11 +235,97 @@ function parseZipEntries(bytes) {
   return entries;
 }
 
+function parseZipCentralDirectory(bytes) {
+  const minScan = Math.max(0, bytes.length - 65558);
+  let eocdOffset = -1;
+  for (let i = bytes.length - 22; i >= minScan; i -= 1) {
+    if (bytes.subarray(i, i + 4).equals(ZIP_EOCD_HEADER)) {
+      eocdOffset = i;
+      break;
+    }
+  }
+  if (eocdOffset < 0) return [];
+  const totalEntries = bytes.readUInt16LE(eocdOffset + 10);
+  const cdOffset = bytes.readUInt32LE(eocdOffset + 16);
+  if (cdOffset + 46 > bytes.length) return [];
+
+  const entries = [];
+  let offset = cdOffset;
+  for (let i = 0; i < totalEntries && offset + 46 <= bytes.length; i += 1) {
+    if (!bytes.subarray(offset, offset + 4).equals(ZIP_CENTRAL_HEADER)) break;
+    const compressionMethod = bytes.readUInt16LE(offset + 10);
+    const compressedSize = bytes.readUInt32LE(offset + 20);
+    const uncompressedSize = bytes.readUInt32LE(offset + 24);
+    const fileNameLength = bytes.readUInt16LE(offset + 28);
+    const extraLength = bytes.readUInt16LE(offset + 30);
+    const commentLength = bytes.readUInt16LE(offset + 32);
+    const localHeaderOffset = bytes.readUInt32LE(offset + 42);
+    const name = bytes.subarray(offset + 46, offset + 46 + fileNameLength).toString('utf8');
+    offset += 46 + fileNameLength + extraLength + commentLength;
+    if (localHeaderOffset + 30 > bytes.length || !bytes.subarray(localHeaderOffset, localHeaderOffset + 4).equals(ZIP_LOCAL_HEADER)) {
+      continue;
+    }
+    const localNameLen = bytes.readUInt16LE(localHeaderOffset + 26);
+    const localExtraLen = bytes.readUInt16LE(localHeaderOffset + 28);
+    const dataOffset = localHeaderOffset + 30 + localNameLen + localExtraLen;
+    entries.push({
+      name,
+      compressionMethod,
+      compressedSize,
+      uncompressedSize,
+      dataOffset
+    });
+  }
+  return entries;
+}
+
+function pathBasenameWithoutExt(filePath) {
+  const fileName = normalizeZipPath(filePath).split('/').pop() || '';
+  return fileName.replace(/\.[a-z0-9]+$/i, '');
+}
+
+function detectRasterImage(buffer) {
+  if (!Buffer.isBuffer(buffer) || buffer.length < 12) return null;
+  if (PNG_SIGNATURE.equals(buffer.subarray(0, PNG_SIGNATURE.length))) {
+    const dim = readPngDimensions(buffer);
+    return { mimeType: 'image/png', ext: 'png', ...dim };
+  }
+  if (buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) {
+    return { mimeType: 'image/jpeg', ext: 'jpg', ...readJpegDimensions(buffer) };
+  }
+  if (buffer.subarray(0, 4).toString('ascii') === 'RIFF' && buffer.subarray(8, 12).toString('ascii') === 'WEBP') {
+    return { mimeType: 'image/webp', ext: 'webp', width: 0, height: 0 };
+  }
+  const gifSig = buffer.subarray(0, 6).toString('ascii');
+  if (gifSig === 'GIF87a' || gifSig === 'GIF89a') {
+    return { mimeType: 'image/gif', ext: 'gif', width: buffer.readUInt16LE(6), height: buffer.readUInt16LE(8) };
+  }
+  return null;
+}
+
+function readJpegDimensions(buffer) {
+  let offset = 2;
+  while (offset + 9 <= buffer.length) {
+    if (buffer[offset] !== 0xff) break;
+    const marker = buffer[offset + 1];
+    if (marker === 0xc0 || marker === 0xc2) {
+      return { height: buffer.readUInt16BE(offset + 5), width: buffer.readUInt16BE(offset + 7) };
+    }
+    if (marker === 0xd9 || marker === 0xda) break;
+    const length = buffer.readUInt16BE(offset + 2);
+    if (length < 2) break;
+    offset += 2 + length;
+  }
+  return { width: 0, height: 0 };
+}
+
 function extractZipEntryData(bytes, entry) {
   const { compressionMethod, compressedSize, uncompressedSize, dataOffset } = entry;
   const compressed = bytes.subarray(dataOffset, dataOffset + compressedSize);
   if (compressionMethod === 0) return Buffer.from(compressed); // stored
-  if (compressionMethod === 8) return inflateSync(compressed); // deflate
+  if (compressionMethod === 8) {
+    try { return inflateRawSync(compressed); } catch { return inflateSync(compressed); }
+  }
   // 不支持的压缩方式：返回空，调用方按缺失处理。
   return Buffer.alloc(0);
 }

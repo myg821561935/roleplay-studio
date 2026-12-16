@@ -1,4 +1,5 @@
 import { isPlainObject, normalizeProviderReasoningMode } from './utils.js';
+import { readAdvancedProviderFields, renderAdvancedProviderFields } from './providerAdvancedParams.js';
 export const CUSTOM_MODEL_VALUE = '__custom_model__';
 export const MASKED_PROVIDER_SECRET = '********';
 
@@ -314,6 +315,7 @@ export function createProviderSettingsController({
       temperature: Number(els.providerTemperature?.value || 0.9),
       maxTokens: Number(els.providerMaxTokens?.value || 2000),
       reasoningMode: normalizeProviderReasoningMode(els.providerReasoningMode?.value),
+      ...readAdvancedProviderFields(els),
       headers: parseProviderHeaders(els.providerHeaders?.value)
     };
   }
@@ -347,6 +349,7 @@ export function createProviderSettingsController({
     if (els.providerTtsModel) els.providerTtsModel.value = String(provider.ttsModel || '');
     if (els.providerSttModel) els.providerSttModel.value = String(provider.sttModel || '');
     if (els.providerReasoningMode) els.providerReasoningMode.value = normalizeProviderReasoningMode(provider.reasoningMode);
+    renderAdvancedProviderFields(els, provider);
     els.providerHeaders.value = prettyJson(provider.headers || {});
     renderProviderModelOptions(els.providerPreset.value, provider.model);
 

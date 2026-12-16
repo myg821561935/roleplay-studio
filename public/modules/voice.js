@@ -352,13 +352,14 @@ export function createMessagePlaybackController({
     return true;
   }
 
-  async function speakMessage(message) {
+  async function speakMessage(message, { voiceOverride = '' } = {}) {
     const messageId = String(message?.id || '');
     const text = String(
       (typeof resolveMessageSpeechText === 'function' ? resolveMessageSpeechText(message) : '')
       || message?.content
       || ''
     ).trim();
+    const resolvedVoice = String(voiceOverride || voice || 'alloy').trim();
     if (!messageId || !text) {
       setStatus(els.sessionStatus, '请先选择有正文的消息再朗读', 'error');
       return false;
@@ -382,7 +383,7 @@ export function createMessagePlaybackController({
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({
           text,
-          voice,
+          voice: resolvedVoice,
           format,
           providerId
         })
@@ -416,13 +417,13 @@ export function createMessagePlaybackController({
     }
   }
 
-  async function toggleMessage(message) {
+  async function toggleMessage(message, options = {}) {
     if (isSpeaking(String(message?.id || ''))) {
       stop();
       setStatus(els.sessionStatus, '已停止朗读', 'ok');
       return false;
     }
-    return speakMessage(message);
+    return speakMessage(message, options);
   }
 
   return { isSpeaking, speakMessage, stop, toggleMessage };

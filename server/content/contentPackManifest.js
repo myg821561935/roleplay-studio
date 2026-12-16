@@ -373,7 +373,8 @@ function normalizeStageBackground(value, characterCard = {}) {
   const portrait = isPlainObject(characterCard?.portrait) ? characterCard.portrait : {};
   const assetId = String(portrait.assetId || '').trim().toLowerCase();
   const url = String(portrait.url || '').trim();
-  if (!/^[a-f0-9]{64}$/.test(assetId) || url !== `/api/character-images/${assetId}.png`) return null;
+  if (!/^[a-f0-9]{64}$/.test(assetId)) return null;
+  if (!new RegExp(`^/api/character-images/${assetId}\\.(?:png|jpg|webp|gif)$`).test(url)) return null;
   return {
     url,
     assetId,

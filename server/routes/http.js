@@ -63,9 +63,36 @@ export function isAllowedOrigin(req) {
 
   try {
     const { hostname } = new URL(origin);
-    return LOCAL_ORIGIN_HOSTS.has(hostname);
+    return LOCAL_ORIGIN_HOSTS.has(hostname.toLowerCase());
   } catch {
     return false;
+  }
+}
+
+export function isAllowedHost(req) {
+  const rawHost = getHeader(req, 'host').trim();
+  if (!rawHost) return true;
+  try {
+    const parsed = new URL(`http://${rawHost}`);
+    const hostname = parsed.hostname.toLowerCase();
+    return LOCAL_ORIGIN_HOSTS.has(hostname) || LOCAL_ORIGIN_HOSTS.has(hostname.replace(/^\[|]$/g, ''));
+  } catch {
+    return false;
+  }
+}
+
+export function assertLocalRequestBoundary(req, { isApi = true } = {}) {
+  if (!isAllowedHost(req)) {
+    throw new ApiError(403, 'FORBIDDEN_HOST');
+  }
+  if (!isAllowedOrigin(req)) {
+    throw new ApiError(403, 'FORBIDDEN_ORIGIN');
+  }
+  if (isApi) {
+    const secFetchSite = getHeader(req, 'sec-fetch-site').trim().toLowerCase();
+    if (secFetchSite === 'cross-site') {
+      throw new ApiError(403, 'FORBIDDEN_CROSS_SITE');
+    }
   }
 }
 

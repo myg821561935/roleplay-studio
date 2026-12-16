@@ -31,7 +31,10 @@ export function chooseRecommendedActionPresentation(message = {}, presentation =
       ? presentation.recommendedActionPresentation
       : suppressedLegacyActions
         ? null
-        : storedPresentation
+        : storedPresentation,
+    actionOptions: suppressedLegacyActions
+      ? []
+      : (Array.isArray(message?.recommendedActionOptions) ? message.recommendedActionOptions : [])
   };
 }
 

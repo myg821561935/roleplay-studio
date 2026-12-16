@@ -358,19 +358,43 @@ export function createResourceWorkbenchController({
     event.preventDefault();
     const submit = els.resourcePackForm?.querySelector('button[type="submit"]');
     if (submit) submit.disabled = true;
-    setStatus(els.resourcePackStatus, '正在组合剧本...', 'busy');
+    setStatus(els.resourcePackStatus, '正在预检并组合剧本...', 'busy');
     try {
+      const requestBody = {
+        title: els.resourcePackTitle.value.trim(),
+        description: els.resourcePackDescription.value.trim(),
+        basePackId: els.resourcePackBase.value,
+        characterResourceId: els.resourcePackCharacter.value,
+        worldBookResourceIds: checkedResourceIds(els.resourcePackWorldbooks),
+        promptResourceIds: checkedResourceIds(els.resourcePackPrompts),
+        includeBaseContent: els.resourcePackIncludeBase.checked
+      };
+      const inspectPayload = await apiRequest('/api/resource-library/packs/inspect', {
+        method: 'POST',
+        body: requestBody
+      });
+      const review = inspectPayload?.composition?.compatibilityReview || null;
+      if (review?.fingerprint) {
+        if (review.requiresCompatibilityAcknowledgement) {
+          const missing = Number(review.counts?.missing || 0);
+          const notice = missing > 0
+            ? `原素材包含 ${missing} 项当前引擎不支持的扩展能力，将生成安全派生版（保留角色、世界书与预设并明确禁用不兼容扩展）。确认继续生成？`
+            : '检测到可安全降级的社区兼容差异。确认按安全兼容策略生成剧本？';
+          if (!confirmAction(notice)) {
+            setStatus(els.resourcePackStatus, '已取消生成；可在“创建自定义剧本”向导中详细查看兼容差异。', '');
+            return;
+          }
+        }
+        requestBody.compatibilityReview = {
+          fingerprint: review.fingerprint,
+          scriptReviews: [],
+          executionMode: 'local-observe',
+          acknowledgeCompatibility: review.requiresCompatibilityAcknowledgement === true
+        };
+      }
       const payload = await apiRequest('/api/resource-library/packs', {
         method: 'POST',
-        body: {
-          title: els.resourcePackTitle.value.trim(),
-          description: els.resourcePackDescription.value.trim(),
-          basePackId: els.resourcePackBase.value,
-          characterResourceId: els.resourcePackCharacter.value,
-          worldBookResourceIds: checkedResourceIds(els.resourcePackWorldbooks),
-          promptResourceIds: checkedResourceIds(els.resourcePackPrompts),
-          includeBaseContent: els.resourcePackIncludeBase.checked
-        }
+        body: requestBody
       });
       await loadResourceLibrary();
       if (els.contentPackSelect) {

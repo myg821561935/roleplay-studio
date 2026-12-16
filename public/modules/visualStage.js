@@ -1,3 +1,5 @@
+import { collectCardStagePresets } from './emotionSprites.js';
+
 export const BACKGROUND_PRESETS = [
   { label: '神荒·落雁北关', url: '/assets/xuanhuan-luoyan-stage.png' },
   { label: '灵异·永安筒子楼', url: '/assets/lingyi-yongan-stage.png' },
@@ -170,8 +172,14 @@ export function createVisualStageController({
   function renderBackgroundPresets() {
     if (!els.backgroundPresets) return;
     els.backgroundPresets.innerHTML = '';
+    const card = state.session?.config?.characterCard || state.config?.characterCard || {};
     const characterPreset = getActiveCharacterBackgroundPreset();
-    const presets = characterPreset ? [characterPreset, ...BACKGROUND_PRESETS] : BACKGROUND_PRESETS;
+    const cardPresets = collectCardStagePresets(card);
+    const presets = [
+      ...(characterPreset ? [characterPreset] : []),
+      ...cardPresets,
+      ...BACKGROUND_PRESETS
+    ];
     for (const preset of presets) {
       const img = document.createElement('img');
       img.className = 'background-preset-thumb';

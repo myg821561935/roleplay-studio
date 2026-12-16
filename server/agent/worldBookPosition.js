@@ -13,10 +13,10 @@ export function normalizeWorldBookPosition(position) {
   if (numericPosition === 4) return 'at_depth';
   if (numericPosition === 5) return 'before_eff';
   if (numericPosition === 6) return 'after_eff';
-  // Author's Note / outlet 当前没有对应的可执行插槽。保留文本，并由
-  // Prompt Studio 公开显示降级信息，不能伪装成已完整兼容。
+  // Author's Note 目前保留兼容降级；outlet（7 / 'outlet'）作为命名插槽类型保留，
+  // 若预设中包含对应的 {{outlet::name}} 则按插槽实时渲染，否则安全降级至 after_eff。
   if (numericPosition === 2 || numericPosition === 3) return 'after_character';
-  if (numericPosition === 7) return 'after_eff';
+  if (numericPosition === 7 || value === 'outlet') return 'outlet';
 
   if (value === 'before_char' || value === 'before_character' || value === 'before') {
     return 'before_character';
@@ -31,20 +31,36 @@ export function normalizeWorldBookPosition(position) {
   return 'after_character';
 }
 
-export function describeWorldBookPositionCompatibility(card = {}) {
-  const value = String(card?.position ?? '').trim();
+export function resolveWorldBookOutletName(card = {}) {
+  return String(
+    card?.outletName
+    ?? card?.outlet_name
+    ?? card?.extensions?.outlet_name
+    ?? card?.extensions?.outletName
+    ?? ''
+  ).trim();
+}
+
+export function describeWorldBookPositionCompatibility(card = {}, options = {}) {
+  const value = String(card?.position ?? '').trim().toLowerCase();
   const position = /^\d+$/u.test(value) ? Number(value) : Number.NaN;
-  if (!Number.isInteger(position) || ![2, 3, 7].includes(position)) return null;
+  const isOutlet = position === 7 || value === 'outlet';
+  if (!isOutlet && (!Number.isInteger(position) || ![2, 3].includes(position))) return null;
+  if (isOutlet) {
+    const outletName = resolveWorldBookOutletName(card).toLowerCase();
+    if (outletName && options?.consumedOutlets?.has?.(outletName)) return null;
+  }
+  const effectivePosition = isOutlet ? 7 : position;
   const details = {
     2: ['author-note-top', '当前运行时未实现酒馆 Author’s Note 顶部插槽，已安全降级到角色定义之后。'],
     3: ['author-note-bottom', '当前运行时未实现酒馆 Author’s Note 底部插槽，已安全降级到角色定义之后。'],
     7: ['outlet', '当前运行时不执行酒馆 outlet 扩展语义，已仅作为预设后系统文本保留。']
-  }[position];
+  }[effectivePosition];
   return {
     id: String(card.id || ''),
     title: String(card.title || card.name || '未命名世界书'),
-    sourcePosition: position,
-    normalizedPosition: normalizeWorldBookPosition(position),
+    sourcePosition: effectivePosition,
+    normalizedPosition: isOutlet ? 'after_eff' : normalizeWorldBookPosition(effectivePosition),
     status: 'degraded',
     capability: details[0],
     reason: details[1]

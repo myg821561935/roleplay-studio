@@ -1,4 +1,5 @@
 import { resolveActorReference } from './actorReferences.js';
+import { resolveDomainLexicon } from './domainLexicon.js';
 // Referential resolution operates on existing item lots, never on invented assets.
 // Names, custody and locations narrow candidates before pronouns are considered.
 const list = value => Array.isArray(value) ? value : [];
@@ -24,19 +25,25 @@ const locationKey = value => text(value).replace(/木匣|铁匣/g,'匣').replace
 
 // Discussion can refer to an item without moving it. Unlike physical custody
 // resolution, answering a question must not require the speaker to hold it.
-export function mentionedItemNames({ items = [], content = '', question = '' } = {}) {
+export function mentionedItemNames({ items = [], content = '', question = '', memory = null } = {}) {
+  const lexicon = resolveDomainLexicon(memory);
   const names = new Set(items.filter(item => text(content).includes(item.name)).map(item => item.name));
-  for (const [suffix, pattern] of kinds) {
+  for (const kindEntry of lexicon.itemKinds) {
+    const suffix = kindEntry.suffix;
+    const pattern = kindEntry.pattern;
     if (!pattern.test(text(content))) continue;
     const candidates = [...new Set(items.filter(item => item.name.endsWith(suffix)).map(item => item.name))];
     if (candidates.length === 1) names.add(candidates[0]);
   }
-  // Count-only replies ("三枚都在") answer an identified object only when
-  // that classifier has a unique tracked item kind. Do not infer new assets,
-  // use the requested count to break ties, or treat this as movement evidence.
   if (question) {
-    const units = item => item.unit || (item.name.endsWith('丹') ? '枚颗' : item.name.endsWith('信') ? '封张' : item.name.endsWith('剑') ? '把' : item.name.endsWith('灯') ? '盏' : item.name.endsWith('玉牌') ? '枚块' : '');
-    for (const match of text(content).matchAll(/(?:^|[，,。！？”」\s*])([一二两三四五六七八九十\d]+)(枚|颗|封|张|把|盏|块)[，,\s*]*(?:都(?:还)?在|全在|一(?:枚|颗|封|张|把|盏|块)不(?:多|少))/gu)) {
+    const units = (item) => {
+      if (item.unit) return item.unit;
+      const matchedKind = lexicon.itemKinds.find((entry) => item.name.endsWith(entry.suffix));
+      return matchedKind?.units || '';
+    };
+    const allUnits = Array.from(new Set([...lexicon.itemKinds.map((entry) => entry.units).join(''), '枚', '颗', '封', '张', '把', '盏', '块', '支', '个'])).map(escape).join('');
+    const countRe = new RegExp(`(?:^|[，,。！？”」\\s*])([一二两三四五六七八九十\\d]+)([${allUnits}])[，,\\s*]*(?:都(?:还)?在|全在|一(?:[${allUnits}])不(?:多|少))`, 'gu');
+    for (const match of text(content).matchAll(countRe)) {
       const candidates = [...new Set(items.filter(item => units(item).includes(match[2])).map(item => item.name))];
       if (candidates.length === 1 && question.includes(candidates[0])) names.add(candidates[0]);
     }
@@ -48,20 +55,20 @@ export function isItemReceipt(quote,name) {
   return new RegExp(`(?:接过|接住|接下)(?:了)?(?:这|那)?(?:一)?(?:枚|封|个|把|张)?${escape(name)}`,'u').test(quote);
 }
 
-export function resolveItemReferences({items=[],quote='',content='',actors=[],player='',actor='',source='user',messageId=''}={}) {
+export function resolveItemReferences({items=[],quote='',content='',actors=[],player='',actor='',source='user',messageId='',memory=null}={}) {
+  const lexicon = resolveDomainLexicon(memory);
+  const itemKinds = lexicon.itemKinds;
   content=text(content);quote=text(quote);
   const at=content.indexOf(quote);
   const prior=physicalContext(at<0?'':content.slice(0,at)).slice(-500);
-  const knownContainers=[...new Set(items.flatMap(item=>item.container?[item.container]:[['青瓷匣','瓷匣','竹匣','铜匣','玉匣','木匣','铁匣'].find(c=>text(item.location).includes(c))]).filter(Boolean))];
-  // A nested fixture is more specific than the surface it is underneath.
-  // A table is not a counter, even if both are flat surfaces.
+  const knownContainers=[...new Set(items.flatMap(item=>item.container?[item.container]:[lexicon.containers.find(c=>text(item.location).includes(c))]).filter(Boolean))];
   const placeOf = value=>{
     const s=text(value);
-    const nested=s.match(/抽屉|空屉|木屉|药柜|窄柜|书柜|石柜|木柜|矮架|前堂|后堂|地上|地面|地板/u)?.[0];
+    const nested=s.match(lexicon.fixturesPattern)?.[0];
     if(nested)return nested.replace(/地上|地板/u,'地面').replace(/空屉/u,'抽屉');
     if(/(?:柜台|柜面|台面|桌面)(?:的)?(?:下|下方|下面)/u.test(s))return s.match(/桌面/u)?'桌面下':'柜台下';
     if(/(?:柜台|柜面|台面|桌面)(?:的)?(?:旁边|旁|附近)/u.test(s))return s.match(/桌面/u)?'桌面旁':'柜台旁';
-    return s.match(/柜台|柜面|台面|桌面/u)?.[0]?.replace(/柜面|台面/u,'柜台') || '';
+    return s.match(lexicon.surfacesPattern)?.[0]?.replace(/柜面|台面/u,'柜台') || '';
   };
   const woodenLabel=woodenContainerIn(quote);
   const compatibleContainers=woodenLabel?knownContainers.filter(c=>containersEquivalent(c,woodenLabel)):[];
@@ -107,7 +114,7 @@ export function resolveItemReferences({items=[],quote='',content='',actors=[],pl
   const wholeContainer=selected?.container || (closedBoxAnaphor||bareBox?knownContainers[0]:'') || (source==='assistant' && knownContainers.length===1 && /(?:把|将)(?:那只|这只|整只|整个|那|这)?匣子(?:(?:往|向)(?:柜台|柜面|台面)(?:里侧|内侧|外侧|中间|正中)(?:挪|推)|放|移|搬|端|取|挪|推|停在)/u.test(quote)?knownContainers[0]:'');
   if(containerSourceConflict && !wholeContainer)return {matches:[],ambiguous:true,basis:'container-source-conflict',wholeContainer:''};
   const named=items.filter(x=>quote.includes(x.name));
-  let candidates=named.length?named:items.filter(x=>kinds.some(([suffix,re])=>x.name.endsWith(suffix)&&re.test(quote)));
+  let candidates=named.length?named:items.filter(x=>itemKinds.some(({suffix,pattern})=>x.name.endsWith(suffix)&&pattern.test(quote)));
   let basis=named.length?'name':candidates.length?'kind':'';
   if(wholeContainer){candidates=items.filter(x=>(x.container===wholeContainer || (!x.container && text(x.location).includes(wholeContainer))) && (!selected?.sourcePlace || !placeOf(x.location) || placeOf(x.location)===selected.sourcePlace));basis='container-move';}
   const containers=[...new Set(items.map(x=>x.container).filter(Boolean))];
@@ -121,7 +128,7 @@ export function resolveItemReferences({items=[],quote='',content='',actors=[],pl
       const sentences=prior.split(/[。！？\n]/u).map(x=>x.trim()).filter(Boolean);
       const anchor=sentences.findLast(s=>s.includes(carrier));
       if(anchor && /托住|垫着|包住|裹住|装着|盛着|放进|收进|捏起|取下来/u.test(anchor)) {
-        const matched=items.filter(x=>anchor.includes(x.name)||kinds.some(([suffix,re])=>x.name.endsWith(suffix)&&re.test(anchor)));
+        const matched=items.filter(x=>anchor.includes(x.name)||itemKinds.some(({suffix,pattern})=>x.name.endsWith(suffix)&&pattern.test(anchor)));
         if(new Set(matched.map(x=>x.name)).size===1){candidates=matched;basis='carrier';}
       }
     }

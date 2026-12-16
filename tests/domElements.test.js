@@ -27,10 +27,10 @@ test('DOM registry preserves the complete explicit element contract', () => {
 
   const elements = createDomElements(documentObject);
 
-  assert.equal(DOM_ELEMENT_IDS.length, 405);
+  assert.equal(DOM_ELEMENT_IDS.length, 426);
   assert.equal(new Set(DOM_ELEMENT_IDS).size, DOM_ELEMENT_IDS.length);
-  assert.equal(Object.keys(elements).length, 421);
-  assert.equal(singleQueries.length, 409);
+  assert.equal(Object.keys(elements).length, 442);
+  assert.equal(singleQueries.length, 430);
   assert.equal(collectionQueries.length, 12);
   assert.deepEqual(elements.assetCenter, { selector: '#asset-center' });
   assert.deepEqual(elements.heavyFrontendManager, { selector: '#heavy-frontend-manager' });

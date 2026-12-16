@@ -99,6 +99,7 @@ export function createConversationActionsController({
       if (busy) button.setAttribute?.('aria-busy', 'true');
       else button.removeAttribute?.('aria-busy');
     });
+    if (els.impersonateChatInput) els.impersonateChatInput.disabled = mutationBusy;
     return mutationBusy;
   }
 
@@ -364,6 +365,33 @@ export function createConversationActionsController({
     }
   }
 
+  async function impersonateChatInput() {
+    if (isConversationBusy()) {
+      reportBusy();
+      return null;
+    }
+    setActionPending(true);
+    setStatus(els.sessionStatus, '正在结合玩家人设与局势代写行动...', 'busy');
+    try {
+      const draftHint = String(els.chatInput?.value || '').trim();
+      const payload = await apiRequest('/api/chat/impersonate', {
+        method: 'POST',
+        body: { sessionId: getSessionId(), draftHint }
+      });
+      if (payload.text) {
+        setComposerInputValue(payload.text, { focus: false });
+        setStatus(els.sessionStatus, '已生成行动草稿，可修改后发送', 'ok');
+      }
+      return payload;
+    } catch (error) {
+      setStatus(els.sessionStatus, `代写失败：${humanizeApiError(error)}`, 'error');
+      return null;
+    } finally {
+      setActionPending(false);
+      els.chatInput?.focus?.();
+    }
+  }
+
   function handleQuickReplyEditorClick(event) {
     const remove = event.target?.closest?.('[data-qr-field="delete"]');
     if (!remove) return;
@@ -382,6 +410,7 @@ export function createConversationActionsController({
     els.addQuickReply?.addEventListener('click', addQuickReplyRow);
     els.saveQuickReplies?.addEventListener('click', () => { void saveQuickReplies(); });
     els.quickRepliesEditor?.addEventListener('click', handleQuickReplyEditorClick);
+    els.impersonateChatInput?.addEventListener('click', () => { void impersonateChatInput(); });
     syncActionState();
   }
 
@@ -393,6 +422,7 @@ export function createConversationActionsController({
     createQuickReplyRow,
     decodeImmersiveAction: (value) => decodeImmersiveAction(value, documentObject),
     getLightFrontendContext,
+    impersonateChatInput,
     isConversationBusy,
     renderQuickReplies,
     renderQuickRepliesBar,

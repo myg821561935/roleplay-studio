@@ -35,6 +35,8 @@ import {
   createVisualStageController,
   loadThemePreference
 } from './modules/visualStage.js';
+import { syncStageExpressionPortrait } from './modules/emotionSprites.js';
+import { createDataBankWorkspaceController } from './modules/dataBankWorkspace.js';
 import { createWorkspaceController } from './modules/workspace.js';
 import { createSessionController, getSessionDisplayTitle } from './modules/session.js';
 import { createAssetLibraryController } from './modules/assetLibrary.js';
@@ -114,6 +116,7 @@ import {
   setStatus
 } from './modules/uiPrimitives.js';
 import { createDisplayPreferencesController } from './modules/displayPreferences.js';
+import { createTheaterStageEnhancementsController } from './modules/theaterStageEnhancements.js';
 
 const {
   canRandomizeSetupField,
@@ -573,13 +576,7 @@ const providerSettingsController = createProviderSettingsController({
   humanizeApiError,
   documentObject: document
 });
-const {
-  bindEvents: bindProviderSettingsEvents,
-  renderProviderForm,
-  renderProviderRoutingOptions,
-  renderProviderModelOptions,
-  renderProviderPresetOptions
-} = providerSettingsController;
+const { bindEvents: bindProviderSettingsEvents, renderProviderForm, renderProviderRoutingOptions, renderProviderModelOptions, renderProviderPresetOptions } = providerSettingsController;
 const sessionSettingsController = createSessionSettingsController({
   state,
   els,
@@ -590,11 +587,7 @@ const sessionSettingsController = createSessionSettingsController({
   humanizeApiError,
   documentObject: document
 });
-const {
-  bindEvents: bindSessionSettingsEvents,
-  renderSessionSettings,
-  saveSettingsPatch
-} = sessionSettingsController;
+const { bindEvents: bindSessionSettingsEvents, renderSessionSettings, saveSettingsPatch } = sessionSettingsController;
 const authorNoteWorkspaceController = createAuthorNoteWorkspaceController({
   state,
   els,
@@ -603,19 +596,12 @@ const authorNoteWorkspaceController = createAuthorNoteWorkspaceController({
   setStatus,
   humanizeApiError
 });
-const {
-  bindEvents: bindAuthorNoteWorkspaceEvents,
-  renderAuthorNoteSettings,
-  toggleAuthorNotePanel
-} = authorNoteWorkspaceController;
+const { bindEvents: bindAuthorNoteWorkspaceEvents, renderAuthorNoteSettings, toggleAuthorNotePanel } = authorNoteWorkspaceController;
 const moduleHelpController = createModuleHelpController({
   documentObject: document,
   windowObject: window
 });
-const {
-  bindEvents: bindModuleHelpEvents,
-  closeModuleHint
-} = moduleHelpController;
+const { bindEvents: bindModuleHelpEvents, closeModuleHint } = moduleHelpController;
 const releaseDataController = createReleaseDataController({
   els,
   apiRequest,
@@ -625,10 +611,7 @@ const releaseDataController = createReleaseDataController({
   confirmAction: (message) => confirm(message),
   documentObject: document
 });
-const {
-  bindEvents: bindReleaseDataEvents,
-  loadReleaseState
-} = releaseDataController;
+const { bindEvents: bindReleaseDataEvents, loadReleaseState } = releaseDataController;
 const visualStageController = createVisualStageController({
   state,
   els,
@@ -637,20 +620,7 @@ const visualStageController = createVisualStageController({
   setStatus,
   humanizeApiError
 });
-const {
-  applyBackgroundImage,
-  applyBackgroundUrl,
-  applyTheme,
-  backgroundUrlsMatch,
-  clearBackgroundImage,
-  getBackgroundLabelForUrl,
-  normalizeTheme,
-  renderBackgroundPresets,
-  saveReadingMode,
-  setBackgroundImage,
-  toggleBackgroundPanel,
-  updateBackgroundModeUi
-} = visualStageController;
+const { applyBackgroundImage, applyBackgroundUrl, applyTheme, backgroundUrlsMatch, clearBackgroundImage, getBackgroundLabelForUrl, normalizeTheme, renderBackgroundPresets, saveReadingMode, setBackgroundImage, toggleBackgroundPanel, updateBackgroundModeUi } = visualStageController;
 const openingWorkflowController = createOpeningWorkflowController({
   state,
   els,
@@ -676,18 +646,7 @@ const openingWorkflowController = createOpeningWorkflowController({
   backgroundUrlsMatch,
   documentObject: document
 });
-const {
-  createOpeningErrorPanel,
-  getBackgroundContentPackId,
-  getContentPackVisualPreset,
-  getCurrentStoryPresentation,
-  inferPrologueGenreFromTemplate,
-  linkContentPackVisuals,
-  renderOpeningWorkflow,
-  resolvePrologueTemplate,
-  startGuidedJourney,
-  startJourney
-} = openingWorkflowController;
+const { createOpeningErrorPanel, getBackgroundContentPackId, getContentPackVisualPreset, getCurrentStoryPresentation, inferPrologueGenreFromTemplate, linkContentPackVisuals, renderOpeningWorkflow, resolvePrologueTemplate, startGuidedJourney, startJourney } = openingWorkflowController;
 const mediaGenerationController = createMediaGenerationController({
   els,
   apiRequest,
@@ -696,9 +655,8 @@ const mediaGenerationController = createMediaGenerationController({
   humanizeApiError,
   documentObject: document
 });
-const {
-  bindEvents: bindMediaGenerationEvents
-} = mediaGenerationController;
+const { bindEvents: bindMediaGenerationEvents } = mediaGenerationController;
+const dataBankWorkspaceController = createDataBankWorkspaceController({ state, els, apiRequest, getCurrentSessionId: () => currentSessionId, setStatus, humanizeApiError, documentObject: document });
 const immersiveDossierToolkit = createImmersiveDossierToolkit({
   documentObject: document,
   extractRoleplayPresentation
@@ -739,11 +697,7 @@ const immersiveSidebarController = createImmersiveSidebarController({
   truncateText,
   documentObject: document
 });
-const {
-  bindEvents: bindImmersiveSidebarEvents,
-  renderImmersiveSidebar,
-  selectImmersiveSidebarTab
-} = immersiveSidebarController;
+const { bindEvents: bindImmersiveSidebarEvents, renderImmersiveSidebar, selectImmersiveSidebarTab } = immersiveSidebarController;
 let resourceImportController;
 let assetCenterController;
 contentPackController = createContentPackController({
@@ -766,16 +720,7 @@ contentPackController = createContentPackController({
   getBackgroundContentPackId,
   getBackgroundLabelForUrl
 });
-const {
-  applyContentPack,
-  bindEvents: bindContentPackEvents,
-  getAppliedContentPackId,
-  getContentPackTitle,
-  renderContentPackOptions,
-  renderContentStack,
-  setContentPackPreviewStatus,
-  setOpeningGenre
-} = contentPackController;
+const { applyContentPack, bindEvents: bindContentPackEvents, getAppliedContentPackId, getContentPackTitle, renderContentPackOptions, renderContentStack, setContentPackPreviewStatus, setOpeningGenre } = contentPackController;
 const pluginRegistryController = createPluginRegistryController({
   state,
   els,
@@ -785,11 +730,7 @@ const pluginRegistryController = createPluginRegistryController({
   refreshRegistry: (...args) => resourceWorkbenchController.loadResourceLibrary(...args),
   confirmAction: (message) => confirm(message)
 });
-const {
-  bindEvents: bindPluginRegistryEvents,
-  renderAdapterRegistry,
-  renderPluginRegistry
-} = pluginRegistryController;
+const { bindEvents: bindPluginRegistryEvents, renderAdapterRegistry, renderPluginRegistry } = pluginRegistryController;
 const resourceWorkbenchController = createResourceWorkbenchController({
   state,
   els,
@@ -808,17 +749,7 @@ const resourceWorkbenchController = createResourceWorkbenchController({
   previewImportSourceItem: (...args) => resourceImportController.previewImportSourceItem(...args),
   onReviewPackCompatibility: (...args) => packCompatibilityManager?.act(...args)
 });
-const {
-  activateResourceView,
-  bindEvents: bindResourceWorkbenchEvents,
-  loadImportSources,
-  loadResourceLibrary,
-  renderImportSourceOptions,
-  renderResourcePackBuilder,
-  renderResourceWorkbench,
-  setResourceFlowStep,
-  sourceLabel
-} = resourceWorkbenchController;
+const { activateResourceView, bindEvents: bindResourceWorkbenchEvents, loadImportSources, loadResourceLibrary, renderImportSourceOptions, renderResourcePackBuilder, renderResourceWorkbench, setResourceFlowStep, sourceLabel } = resourceWorkbenchController;
 const storyCatalogController = createStoryCatalogController({
   state,
   els,
@@ -845,17 +776,7 @@ const storyCatalogController = createStoryCatalogController({
   documentObject: document,
   setTimeoutImpl: window.setTimeout.bind(window)
 });
-const {
-  bindEvents: bindStoryCatalogEvents,
-  createAndOpenStoryProject,
-  getMostRecentSessionSummary,
-  getStoryPackVisualId,
-  renderStoryCatalogFilters,
-  renderStoryContinuePanel,
-  renderStoryPackGrid,
-  renderStoryProjects,
-  setStoryLauncherBackground
-} = storyCatalogController;
+const { bindEvents: bindStoryCatalogEvents, createAndOpenStoryProject, getMostRecentSessionSummary, getStoryPackVisualId, renderStoryCatalogFilters, renderStoryContinuePanel, renderStoryPackGrid, renderStoryProjects, setStoryLauncherBackground } = storyCatalogController;
 
 customStoryBuilderController = createCustomStoryBuilderController({
   state,
@@ -873,18 +794,7 @@ customStoryBuilderController = createCustomStoryBuilderController({
   importCharacterCardFile: (...args) => resourceImportController.importCharacterCardFile(...args),
   createAndOpenStoryProject
 });
-const {
-  bindEvents: bindCustomStoryBuilderEvents,
-  createStoryFromCommittedImport,
-  getCompanionWorldBooks,
-  invalidateCustomStoryInspection,
-  openCustomStoryDialog,
-  openDerivedStoryBuilder,
-  persistCustomStoryDraft,
-  renderCustomStoryBuilder,
-  renderStoryImportBaseOptions,
-  stageStoryResourcesFromCommittedImport
-} = customStoryBuilderController;
+const { bindEvents: bindCustomStoryBuilderEvents, createStoryFromCommittedImport, getCompanionWorldBooks, invalidateCustomStoryInspection, openCustomStoryDialog, openDerivedStoryBuilder, persistCustomStoryDraft, renderCustomStoryBuilder, renderStoryImportBaseOptions, stageStoryResourcesFromCommittedImport } = customStoryBuilderController;
 
 packCompatibilityManager = createPackCompatibilityManager({
   apiRequest,
@@ -911,12 +821,7 @@ storyOpeningController = createStoryOpeningController({
   getMostRecentSessionSummary,
   setStoryLauncherBackground
 });
-const {
-  closeStoryLauncher,
-  initializeStoryLauncherVisibility,
-  openStoryLauncher,
-  renderStoryLauncher
-} = storyOpeningController;
+const { closeStoryLauncher, initializeStoryLauncherVisibility, openStoryLauncher, renderStoryLauncher } = storyOpeningController;
 openStoryLauncherFn = openStoryLauncher;
 journeyDraftController = createJourneyDraftController({
   state,
@@ -926,11 +831,7 @@ journeyDraftController = createJourneyDraftController({
   renderMessages,
   documentObject: document
 });
-const {
-  buildJourneyDraft,
-  buildJourneyWorldbookSnapshot,
-  renderJourneyDraft
-} = journeyDraftController;
+const { buildJourneyDraft, buildJourneyWorldbookSnapshot, renderJourneyDraft } = journeyDraftController;
 const worldSimulationController = createWorldSimulationController({
   state,
   els,
@@ -940,14 +841,7 @@ const worldSimulationController = createWorldSimulationController({
   setStatus,
   documentObject: document
 });
-const {
-  advanceWorldSimulation,
-  applyDirectorSimulationSnapshot,
-  refreshWorldSimulation,
-  renderWorldSimulation,
-  saveSimulationActors,
-  selectSimulationView
-} = worldSimulationController;
+const { advanceWorldSimulation, applyDirectorSimulationSnapshot, refreshWorldSimulation, renderWorldSimulation, saveSimulationActors, selectSimulationView } = worldSimulationController;
 const factCardsController = createFactCardsController({
   state,
   els,
@@ -1112,6 +1006,7 @@ const messagePresentationController = createMessagePresentationController({
   getLightFrontendContext,
   renderMessageContent: (...args) => scriptGovernanceController.renderMessageContent(...args),
   canSpeakMessages: () => isProviderConfigured(state.config?.providers),
+  canIllustrateMessages: () => isProviderConfigured(state.config?.providers),
   isMessageSpeaking: (messageId) => messagePlaybackController.isSpeaking(messageId),
   documentObject: document
 });
@@ -1255,6 +1150,7 @@ const appEventsController = createAppEventsController({
     sessionSettings: bindSessionSettingsEvents,
     releaseData: bindReleaseDataEvents,
     mediaGeneration: bindMediaGenerationEvents,
+    dataBankWorkspace: () => dataBankWorkspaceController.bindEvents(),
     messageActions: bindMessageActionEvents,
     composer: bindComposerEvents,
     conversationActions: bindConversationActionEvents,
@@ -1320,6 +1216,7 @@ appStateController = createAppStateController({
     renderAuthorNoteSettings,
     () => scriptGovernanceController.renderAuditPanel(),
     renderVectorMemoryPanel,
+    () => dataBankWorkspaceController.loadDocuments(),
     () => mcpController.render(),
     () => voiceController.render(),
     renderImportSourceOptions,
@@ -1361,16 +1258,33 @@ const displayPreferencesController = createDisplayPreferencesController({
   storage: localStorage
 });
 
+const theaterStageEnhancements = createTheaterStageEnhancementsController({
+  state,
+  els,
+  apiRequest,
+  getCurrentSessionId: () => currentSessionId,
+  replaceSession: updateSession,
+  renderMessages,
+  setStatus,
+  humanizeApiError,
+  isProviderConfigured,
+  onSpeakLine: ({ id, content, voiceOverride }) => messagePlaybackController.toggleMessage({ id, content }, { voiceOverride }),
+  onInspectCharacters: () => selectImmersiveSidebarTab('角色档案')
+});
+
 document.addEventListener('DOMContentLoaded', () => {
   displayPreferencesController.init();
+  theaterStageEnhancements.bind();
   appStateController.initialize();
 });
 
 function renderMessages() {
   chatController.renderMessages();
+  syncStageExpressionPortrait({ state, applyBackgroundImage });
   syncComposerState();
   syncMessageActionState();
   readerChromeController.syncReaderChrome();
+  theaterStageEnhancements.sync();
 }
 
 document.addEventListener('DOMContentLoaded', () => {

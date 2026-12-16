@@ -1,4 +1,6 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import crypto from 'node:crypto';
+import { stat } from 'node:fs/promises';
 import { createDefaultMemory } from '../agent/memoryUpdater.js';
 import { enrichNarrativeState } from '../config/narrativeProfiles.js';
 import { createAuthoringLedger, normalizeAuthoringLedger } from '../authoring/authoringLedger.js';
@@ -17,6 +19,8 @@ export class SessionService {
   constructor(store, { knowledgeGraphService = null } = {}) {
     this.store = store;
     this.writeTails = new Map();
+    this.lockContext = new AsyncLocalStorage();
+    this.summaryCache = new Map();
     this.knowledgeGraphService = knowledgeGraphService;
     this.globalMvuStore = new GlobalMvuStore(store);
   }
@@ -32,12 +36,35 @@ export class SessionService {
     return hydrateKnowledgeGraph ? this.hydrateKnowledgeGraph(enriched) : enriched;
   }
 
-  withWriteLock(id, work) {
-    const run = (this.writeTails.get(id) || Promise.resolve()).then(work);
+  withSessionLock(sessionId = 'main', work) {
+    const id = validateSessionId(sessionId || 'main');
+    const held = this.lockContext.getStore();
+    if (held?.has(id)) return Promise.resolve().then(work);
+
+    const nextHeld = new Set(held || []);
+    nextHeld.add(id);
+    const run = (this.writeTails.get(id) || Promise.resolve()).then(() => (
+      this.lockContext.run(nextHeld, work)
+    ));
     const tail = run.catch(() => {});
     this.writeTails.set(id, tail);
     tail.finally(() => { if (this.writeTails.get(id) === tail) this.writeTails.delete(id); });
     return run;
+  }
+
+  withWriteLock(id, work) {
+    return this.withSessionLock(id, work);
+  }
+
+  async mutateSession(sessionId = 'main', mutator, { hydrateKnowledgeGraph = true } = {}) {
+    const id = validateSessionId(sessionId || 'main');
+    return this.withSessionLock(id, async () => {
+      const session = await this.getSession(id, { hydrateKnowledgeGraph });
+      const result = await mutator(session);
+      const target = result && typeof result === 'object' && result.id ? result : session;
+      await this.writeSession(target);
+      return target;
+    });
   }
 
   async saveSession(session) {
@@ -65,6 +92,7 @@ export class SessionService {
     // 同步回调用方持有的引用，保证同一会话对象多次 save 时增量事件持续积累
     session.eventLog = next.eventLog;
     await this.store.write(sessionPath(id), next);
+    this.summaryCache.delete(id);
     // 写传播：把会话内 global 根落盘（会话快照优先）；失败不阻塞会话保存
     try {
       await this.globalMvuStore.persistFromSession(next);
@@ -79,12 +107,52 @@ export class SessionService {
     return files.filter((file) => file.endsWith('.json')).map((file) => file.replace(/\.json$/, ''));
   }
 
-  async listSessionSummaries() {
-    const sessionIds = await this.listSessions();
-    const sessions = await Promise.all(sessionIds.map((sessionId) => this.getSession(sessionId)));
-    return sessions
-      .map(summarizeSession)
+  async readSessionForIndex(sessionId = 'main') {
+    const id = validateSessionId(sessionId);
+    const relativePath = sessionPath(id);
+    let fileStat = null;
+    try {
+      fileStat = await stat(this.store.resolve(relativePath));
+    } catch (error) {
+      if (error.code !== 'ENOENT') throw error;
+    }
+
+    if (fileStat) {
+      const cached = this.summaryCache.get(id);
+      if (cached && cached.mtimeMs === fileStat.mtimeMs && cached.size === fileStat.size) {
+        return cached;
+      }
+    }
+
+    const raw = await this.store.read(relativePath, createSession(id));
+    const entry = {
+      mtimeMs: fileStat?.mtimeMs ?? 0,
+      size: fileStat?.size ?? 0,
+      summary: summarizeSession(raw),
+      usageSession: {
+        id: raw.id || id,
+        messages: Array.isArray(raw.messages) ? raw.messages : [],
+        usageLedger: Array.isArray(raw.usageLedger) ? raw.usageLedger : []
+      }
+    };
+    if (fileStat) {
+      this.summaryCache.set(id, entry);
+    }
+    return entry;
+  }
+
+  async listSessionSummaries(sessionIdsOverride = null) {
+    const sessionIds = Array.isArray(sessionIdsOverride) ? sessionIdsOverride : await this.listSessions();
+    const entries = await Promise.all(sessionIds.map((sessionId) => this.readSessionForIndex(sessionId)));
+    return entries
+      .map((entry) => entry.summary)
       .sort((left, right) => String(right.updatedAt || '').localeCompare(String(left.updatedAt || '')));
+  }
+
+  async listSessionsForUsage() {
+    const sessionIds = Array.from(new Set(['main', ...(await this.listSessions())]));
+    const entries = await Promise.all(sessionIds.map((sessionId) => this.readSessionForIndex(sessionId)));
+    return entries.map((entry) => entry.usageSession);
   }
 
   async createSessionWithConfig({ id, title, config, memory, storyProjectId = '', basePackId = '' }) {
@@ -117,6 +185,7 @@ export class SessionService {
       const session = await this.store.read(sessionPath(id), null);
       if (!session) return null;
       await this.store.remove(sessionPath(id));
+      this.summaryCache.delete(id);
       return { id, storyProjectId: cleanSessionReference(session.storyProjectId) || '' };
     });
   }

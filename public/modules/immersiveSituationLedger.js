@@ -8,6 +8,7 @@ import {
 import { resolveImmersiveQuestRecords } from './immersiveStateProjection.js';
 import { getImmersiveRuntimeFeedback } from './immersiveRuntimeFeedback.js';
 import { buildImmersiveImmediateTurnRecords } from './immersiveTurnRecords.js';
+import { extractCommunitySceneSnapshot } from './turnDeltaStripView.js';
 
 export function createImmersiveSituationLedger({
   state = {},
@@ -35,23 +36,25 @@ export function createImmersiveSituationLedger({
       Array.isArray(state.session?.messages) ? state.session.messages : [],
       state.session?.turnViewSnapshot
     );
+    const communityScene = extractCommunitySceneSnapshot(state.session?.messages);
     const quests = filterCustomStoryRecords(
       normalizeImmersiveRecords(resolveImmersiveQuestRecords(memory), '待推进事项'),
       presentation
     );
-    const presentCharacters = turnFrame?.scene?.presentActors?.length
+    const frameActors = turnFrame?.scene?.presentActors?.length
       ? turnFrame.scene.presentActors.slice(0, 6)
       : (Array.isArray(worldState.characters) ? worldState.characters : [])
       .filter((character) => character?.encountered !== false)
       .map((character) => String(character?.name || '').trim())
       .filter(Boolean)
       .slice(0, 6);
+    const presentCharacters = frameActors.length ? frameActors : communityScene.speakers;
     const recentEvents = buildImmersiveImmediateTurnRecords(memory.eventLedger, { truncateText });
     const { records: runtimeFeedbackRecords, interactionRecords } = getImmersiveRuntimeFeedback(memory);
     const simulationTime = String(memory.simulation?.calendar?.label || memory.simulation?.clock?.label || '').trim();
     const facts = mergeImmersiveFacts([
-      ['地点', formatImmersiveLocation(worldState.location)],
-      ['时间', simulationTime || String(worldState.flags?.time || worldState.location?.time || '').trim()],
+      ['地点', formatImmersiveLocation(worldState.location) || communityScene.location],
+      ['时间', simulationTime || String(worldState.flags?.time || worldState.location?.time || '').trim() || communityScene.time],
       ['当前任务', quests[0]?.title],
       ['在场人物', presentCharacters],
       ['本轮状态', cleanImmersiveSidebarText(panels.sceneStatus)],

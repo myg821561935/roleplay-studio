@@ -5,6 +5,8 @@ import { renderStreamingActionPreview } from './streamingActionPreview.js';
 import { readSseResponse } from './streamingTransport.js';
 import { createStreamAbortManager, fetchRetainedSession, isAbortedError } from './streamAbort.js';
 import { originalOpeningStatus, parseSseEvent } from './sseProtocol.js';
+import { updateStreamingReasoningNode } from './messageReasoningView.js';
+import { consumePendingFateCheckPrefix } from './fateCheckRoller.js';
 
 export { readSseResponse, originalOpeningStatus, parseSseEvent };
 
@@ -95,14 +97,14 @@ export function createConversationStreamController({
     restoreScrollState(scrollState);
   }
 
-  async function requestStream(path, body, onToken, onPhase, signal = null, onTurnReady = () => {}) {
+  async function requestStream(path, body, onToken, onPhase, signal = null, onTurnReady = () => {}, onReasoning = () => {}) {
     const response = await fetchImpl(path, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify(body),
       signal
     });
-    return readSseResponse(response, { onToken, onPhase, onTurnReady });
+    return readSseResponse(response, { onToken, onReasoning, onPhase, onTurnReady });
   }
 
   function renderMemorySnapshot() {
@@ -142,17 +144,19 @@ export function createConversationStreamController({
       reportStreaming();
       return null;
     }
-    const content = String(els.chatInput?.value || '').trim();
-    if (!content) return null;
+    const rawInput = String(els.chatInput?.value || '').trim();
+    if (!rawInput) return null;
 
     const requestSessionId = String(getSessionId() || 'main');
     const targetSpeaker = state.targetSpeaker || undefined;
     const pendingQuickReply = state.pendingQuickReply;
     const hideUserMessage = Boolean(
       pendingQuickReply?.hiddenFromChat
-      && pendingQuickReply.content === content
+      && pendingQuickReply.content === rawInput
     );
     const originalDraft = state.pendingJourneyDraft;
+    const fatePrefix = (!originalDraft && !hideUserMessage) ? consumePendingFateCheckPrefix(state) : '';
+    const content = fatePrefix ? `${fatePrefix}${rawInput}` : rawInput;
     let committedTurnRendered = false;
     state.pendingQuickReply = null;
     setStreamingState(true, originalOpeningStatus(originalDraft));
@@ -186,7 +190,7 @@ export function createConversationStreamController({
         refreshInspector();
         renderTargetSpeakerIndicator();
         setStatus(els.sessionStatus, '下一步行动已就绪，正在整理长期记忆…', 'busy');
-      });
+      }, (chunk) => updateStreamingReasoningNode(preview, chunk, documentObject));
 
       if (!isCurrentSession(requestSessionId)) return payload;
       replaceSession(payload.session, {
@@ -261,7 +265,7 @@ export function createConversationStreamController({
         refreshInspector();
         renderTargetSpeakerIndicator();
         setStatus(els.sessionStatus, '下一步行动已就绪，正在整理长期记忆…', 'busy');
-      });
+      }, (chunk) => updateStreamingReasoningNode(preview, chunk, documentObject));
 
       if (!isCurrentSession(requestSessionId)) return payload;
       replaceSession(payload.session, {

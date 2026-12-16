@@ -1,6 +1,10 @@
+import { runGuidedRegenerateAction, runPartialRewriteAction } from './directorMessageTools.js';
+
 const MESSAGE_ACTION_SELECTOR = [
   '[data-edit-message]',
   '[data-regenerate-message]',
+  '[data-guided-regenerate]',
+  '[data-partial-rewrite]',
   '[data-toggle-visibility]',
   '[data-swipe-prev]',
   '[data-swipe-next]',
@@ -235,6 +239,8 @@ export function createMessageActionsController({
     const routes = [
       ['[data-edit-message]', 'editMessage', editMessage],
       ['[data-regenerate-message]', 'regenerateMessage', regenerateMessage],
+      ['[data-guided-regenerate]', 'guidedRegenerate', (id) => runGuidedRegenerateAction({ messageId: id, findMessage, isBusy, reportBusy, requestPrompt, runMutation })],
+      ['[data-partial-rewrite]', 'partialRewrite', (id, control) => runPartialRewriteAction({ messageId: id, control, findMessage, isBusy, reportBusy, requestPrompt, setStatus, els, runMutation })],
       ['[data-toggle-visibility]', 'toggleVisibility', toggleMessageVisibility],
       ['[data-swipe-prev]', 'swipePrev', (id) => switchMessageSwipe(id, -1)],
       ['[data-swipe-next]', 'swipeNext', (id) => switchMessageSwipe(id, 1)],
@@ -247,7 +253,7 @@ export function createMessageActionsController({
     for (const [selector, datasetKey, handler] of routes) {
       const control = event.target?.closest?.(selector);
       if (!control) continue;
-      void handler(control.dataset[datasetKey]);
+      void handler(control.dataset[datasetKey], control);
       return;
     }
   }

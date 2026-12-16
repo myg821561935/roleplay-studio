@@ -8,6 +8,7 @@ import { resolveActingPerson, movementRecipient } from '../simulation/actorRefer
 import { playerItemClauses, inheritsPlayerItemSubject } from '../simulation/itemMovementEvidence.js';
 import { continuityProse } from './sceneContinuity.js';
 import { inspectTurnGrounding, renderTurnGrounding } from './turnGrounding.js';
+import { resolveDomainLexicon } from '../simulation/domainLexicon.js';
 
 const rows = value => Array.isArray(value) ? value : [];
 const text = value => String(value?.content ?? value ?? '');
@@ -30,29 +31,37 @@ function linkedConditionMarkers(sentence, markers) {
   }));
 }
 
-function containerMention(value) {
-  const text=String(value||''),wood=woodenContainerIn(text),other=text.match(/青瓷匣|瓷匣|竹匣|铜匣|玉匣|铁匣/u)?.[0]||'';
+function containerMention(value, memory = null) {
+  const text=String(value||''),wood=woodenContainerIn(text);
+  const lexicon = resolveDomainLexicon(memory);
+  const extraMatch = lexicon.extraContainersPattern ? (text.match(lexicon.extraContainersPattern)?.[0] || '') : '';
+  const baseMatch = text.match(/青瓷匣|瓷匣|竹匣|铜匣|玉匣|铁匣/u)?.[0] || '';
+  const other = extraMatch && (!baseMatch || text.indexOf(extraMatch) <= text.indexOf(baseMatch)) ? extraMatch : baseMatch;
   if(!wood)return other;if(!other)return wood;
   return text.indexOf(wood)<text.indexOf(other)?wood:other;
 }
-function trackedContainer(item) {
-  return item?.container || containerMention(item?.location);
+function trackedContainer(item, memory = null) {
+  return item?.container || containerMention(item?.location, memory);
 }
 
-export function agreementScope(memory, userMessage) {
+export function agreementScope(memory, userMessage, options = {}) {
+  const narrativeMode = String(options?.narrativeMode || memory?.narrativeMode || '').trim();
+  if (narrativeMode === 'free') {
+    return { active: false, records: [], user: '' };
+  }
   const records = rows(memory?.worldState?.commitments).filter(x => ['committed', 'executed'].includes(x.status));
   const user = text(userMessage);
   const items=initialItemLedger(memory);
-  const userBox=containerMention(user);
-  const knownBox=!!userBox && items.some(item=>containersEquivalent(trackedContainer(item),userBox));
-  const mentioned=mentionedItemNames({items,content:user}).length>0 || /那封|这封|那枚|这枚|手里的|手中的/u.test(user) || knownBox;
+  const userBox=containerMention(user, memory);
+  const knownBox=!!userBox && items.some(item=>containersEquivalent(trackedContainer(item, memory),userBox));
+  const mentioned=mentionedItemNames({items,content:user,memory}).length>0 || /那封|这封|那枚|这枚|手里的|手中的/u.test(user) || knownBox;
   const movement=/交给|递给|转交|放回|放到|拿在手|取出|拿出|取到|托在|托着|掌心|手心|放在(?:她的|他的|自己(?:的)?)?(?:手里|手中)|不要移动|不动|别动|留在原处/u.test(user)
     || positiveSurfaceRequests(user).some(row=>/搬到|搬至|挪到|挪至|推到|移到/u.test(row));
   const itemRequest=items.length>0 && mentioned && movement;
   return { active: records.length > 0 || extraBoundary.test(user) || itemRequest, records, user };
 }
-export function renderAgreementGuard(memory, userMessage) {
-  const scope = agreementScope(memory, userMessage);
+export function renderAgreementGuard(memory, userMessage, options = {}) {
+  const scope = agreementScope(memory, userMessage, options);
   if (!scope.active) return '';
   return ['# 已确认约定的执行边界',
     '下列为已同意的原条件；执行阶段不能擅自新增费用、抵押、凭证、担保、赔偿、代领限制、截止时间或其他门槛，也不能把NPC新说法写成玩家已答应。收存、归还、取回本身不触发重新议价。',

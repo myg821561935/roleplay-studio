@@ -1,4 +1,5 @@
 import { isContinuationSignal } from './interactionContract.js';
+import { resolveDomainLexicon } from '../simulation/domainLexicon.js';
 import {
   buildSceneAffordanceSnapshot,
   resolveAffordanceAnchors,
@@ -144,7 +145,7 @@ export function buildDecisionContext({
     actor = '';
   }
   const location = String(acceptedFrame?.scene?.location || '').trim() || resolveCurrentLocation(memory);
-  const clauses = extractDecisionClauses(closing);
+  const clauses = extractDecisionClauses(closing, memory);
   const recentUserText = resolveRecentUserText(recentMessages, userText);
   const charTraits = resolveCharTraits(characterCard, groupMembers, actor);
   const affordances = buildSceneAffordanceSnapshot({
@@ -201,7 +202,7 @@ export function buildDecisionContext({
       requiresPlayerResponse: true,
       urgency: 'high'
     }));
-    if (hasInvestigationCue(closing, clauses)) nodes.push(decisionNode('investigation', 'new-discovery', 50, clauses.at(-1) || compactFocus(closing)));
+    if (hasInvestigationCue(closing, clauses, memory)) nodes.push(decisionNode('investigation', 'new-discovery', 50, clauses.at(-1) || compactFocus(closing)));
     if (hasNavigationCue(closing)) nodes.push(decisionNode('navigation', 'navigation', 40, clauses.at(-1) || compactFocus(closing)));
   }
   // A continuation signal is not an answer. Keep the previous blocking
@@ -971,7 +972,7 @@ function isAwaitingPlayer(closing) {
   return /(?:看着你|望向你|等你|等待你的|等你回答|等你决定|没有继续说|把话停住|向你伸出|递到你面前|留给你决定|将选择交给你|(?:在等|只等|等着|等待|等候).{0,20}(?:回应|回答|答复|表态|开口|答案))/u.test(tail);
 }
 
-function hasInvestigationCue(closing, clauses) {
+function hasInvestigationCue(closing, clauses, memory = null) {
   if (!clauses.length) return false;
   const paragraphs = String(closing || '').split(/\n+/u).map((s) => s.trim()).filter(Boolean);
   const lastParagraph = paragraphs.at(-1) || '';
@@ -988,8 +989,9 @@ function hasInvestigationCue(closing, clauses) {
   }
 
   const tail = String(closing || '').slice(-680);
+  const lexicon = resolveDomainLexicon(memory);
   const physicalEvidence = /(?:痕迹|拖痕|压伏|倒伏|异样|异常|残留|残片|碎片|裂痕|血迹|脚印|湿痕|敲击|录音|印记|断口|破损|微光|绿光|亮点|光点|不明气味|不明声响|莫名变化|反常|凭空|突然.{0,18}(?:亮起|闪烁|闪过|熄灭|断裂|移动|响起|震动|开合))/u.test(tail);
-  const freshObjectDiscovery = DISCOVERY_OBJECT_PATTERN.test(tail)
+  const freshObjectDiscovery = lexicon.discoveryObjectPattern.test(tail)
     && DISCOVERY_EVENT_PATTERN.test(tail);
   const activeBodyChange = /(?:丹田|灵根|经脉|体内).{0,28}(?:跳|震|发热|发冷|刺痛|滞涩|紊乱|刺激|变化|反应)/u.test(tail)
     && !/(?:异动|变化).{0,12}(?:蛰伏|平息|散去|消失|恢复平静)/u.test(tail);
@@ -1001,7 +1003,8 @@ function hasNavigationCue(closing) {
   return /(?:出现.{0,12}(?:出口|入口|岔路|通道|楼梯|走廊)|(?:出口|入口|岔路|通道|楼梯|走廊|去路).{0,18}(?:打开|封闭|通往|延伸|分开|出现)|通往|无路可走|可以折返|继续深入|门(?:被|已|忽然|正在)?(?:打开|关上|封死|合拢))/u.test(tail);
 }
 
-function extractDecisionClauses(closing) {
+function extractDecisionClauses(closing, memory = null) {
+  const lexicon = resolveDomainLexicon(memory);
   const evidence = /(?:痕迹|拖痕|压伏|倒伏|异样|异常|残留|残片|碎片|裂痕|血迹|脚印|湿痕|敲击|录音|印记|断口|破损|微光|绿光|亮点|光点|不明气味|不明声响|反常|凭空|(?:丹田|灵根|经脉|体内).{0,28}(?:跳|震|热|冷|痛|滞|乱|刺激|异动|变化|反应)|突然)/u;
   const interaction = /(?:(?:只等|等着|等待).{0,18}(?:回应|回答|答复|表态|开口|答案)|递到你面前|将选择交给你|留给你决定|递到他面前)/u;
   return splitSentences(String(closing || '').slice(-420))
@@ -1011,7 +1014,7 @@ function extractDecisionClauses(closing) {
     .filter((clause) => (
       evidence.test(clause)
       || interaction.test(clause)
-      || (DISCOVERY_OBJECT_PATTERN.test(clause) && DISCOVERY_EVENT_PATTERN.test(clause))
+      || (lexicon.discoveryObjectPattern.test(clause) && DISCOVERY_EVENT_PATTERN.test(clause))
     ))
     .slice(-4)
     .map((clause) => trimFocus(clause, 48));

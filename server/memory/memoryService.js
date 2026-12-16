@@ -23,8 +23,9 @@ import { getNarrativeRepairContextExclusions } from './narrativeRepair.js';
 import { expandQueryWithGraph } from './graphGuidedRetrieval.js';
 
 export class MemoryService {
-  constructor({ vectorMemoryService = null, now = () => new Date() } = {}) {
+  constructor({ vectorMemoryService = null, dataBankService = null, now = () => new Date() } = {}) {
     this.vectorMemoryService = vectorMemoryService;
+    this.dataBankService = dataBankService;
     this.now = now;
   }
 
@@ -151,6 +152,15 @@ export class MemoryService {
       query: graphExpansion.expandedQuery,
       excludeMessageIds: retrievalExcludes
     });
+    const dataBankResult = this.dataBankService && query
+      ? await this.dataBankService.search({
+        query: graphExpansion.expandedQuery || query,
+        sessionId: session?.id || 'main',
+        storyId: resolveStoryIdForDataBank(session),
+        topK: 4
+      }).catch(() => ({ mode: 'bm25', hits: [] }))
+      : { mode: 'bm25', hits: [] };
+    const dataBankHits = Array.isArray(dataBankResult?.hits) ? dataBankResult.hits : [];
     session.memory.episodicMemory = appendRetrievalAudit(state, {
       query,
       episodeIds: episodicHits.map((item) => item.id),
@@ -164,6 +174,7 @@ export class MemoryService {
       episodicHits,
       summaryHits,
       vectorHits,
+      dataBankHits,
       vectorEnabled,
       graphRevision: Number(graph?.revision || 0),
       graphExpansion,
@@ -172,6 +183,7 @@ export class MemoryService {
         episodicCount: episodicHits.length,
         summaryCount: summaryHits.length,
         vectorCount: vectorHits.length,
+        ...(this.dataBankService ? { dataBankCount: dataBankHits.length } : {}),
         graphRevision: Number(graph?.revision || 0),
         graphRelatedEntities: graphExpansion.relatedEntities.length,
         graphActionableRelations: graphExpansion.actionableRelations.length
@@ -259,20 +271,41 @@ export class MemoryService {
     if (!this.vectorMemoryService) return { vectorHits: [], vectorEnabled: false };
     const vectorEnabled = await this.vectorMemoryService.isEnabled(session);
     if (!vectorEnabled) return { vectorHits: [], vectorEnabled: false };
+    const sessionId = session.id || 'main';
     await this.vectorMemoryService.indexMessages({
-      sessionId: session.id || 'main',
+      sessionId,
       messages: session.messages
     });
+    const summariesState = session?.memory?.episodicMemory?.summaries;
+    if (summariesState && typeof this.vectorMemoryService.indexSummaries === 'function') {
+      await this.vectorMemoryService.indexSummaries({
+        sessionId,
+        summaries: [
+          ...(Array.isArray(summariesState.scenes) ? summariesState.scenes : []),
+          ...(Array.isArray(summariesState.chapters) ? summariesState.chapters : []),
+          ...(Array.isArray(summariesState.arcs) ? summariesState.arcs : [])
+        ]
+      });
+    }
     if (!query) return { vectorHits: [], vectorEnabled: true };
     const topK = await this.vectorMemoryService.getTopK(session);
     const vectorHits = await this.vectorMemoryService.search({
-      sessionId: session.id || 'main',
+      sessionId,
       query,
       topK,
       excludeMessageIds
     });
     return { vectorHits, vectorEnabled: true };
   }
+}
+
+function resolveStoryIdForDataBank(session = {}) {
+  return String(
+    session?.settings?.contentPack
+    || session?.config?.characterCard?.extensions?.assetId
+    || session?.config?.characterCard?.name
+    || ''
+  ).trim();
 }
 
 function resolveActiveSceneAnchor(memory = {}) {

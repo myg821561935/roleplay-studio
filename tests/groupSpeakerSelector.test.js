@@ -142,7 +142,7 @@ test('invalid activation strategy falls back to talkativeness weighting', () => 
   assert.equal(result.reason, 'weighted');
   assert.equal(normalizeActivationStrategy('list-order'), 'list-order');
   assert.equal(normalizeActivationStrategy('random-ish'), 'talkativeness');
-  assert.deepEqual(SPEAKER_ACTIVATION_STRATEGIES, ['talkativeness', 'list-order', 'manual']);
+  assert.deepEqual(SPEAKER_ACTIVATION_STRATEGIES, ['talkativeness', 'list-order', 'natural', 'manual']);
 });
 
 test('readTalkativeness accepts top-level, extensions fallback, and clamps bad values', () => {

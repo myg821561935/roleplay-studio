@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { access } from 'node:fs/promises';
 import {
   ScriptGovernanceError,
   appendScriptExecutionAudit,
@@ -96,6 +97,11 @@ test('local observation executes hash-bound scripts until explicitly rejected, w
   );
 });
 
+test('legacy same-origin Web Worker pseudo-sandbox files remain removed', async () => {
+  await assert.rejects(() => access('public/modules/scriptExecutor.js'));
+  await assert.rejects(() => access('public/modules/scriptSandboxWorker.js'));
+});
+
 test('development compatibility probe requires explicit acknowledgement, audits its source, and still honors rejection', () => {
   const rule = createRule();
   const session = createSession(rule);
@@ -128,6 +134,11 @@ test('development compatibility probe requires explicit acknowledgement, audits 
     }),
     (error) => error instanceof ScriptGovernanceError && error.code === 'SCRIPT_EXECUTION_BLOCKED'
   );
+});
+
+test('legacy same-origin Web Worker pseudo-sandbox files remain removed', async () => {
+  await assert.rejects(() => access('public/modules/scriptExecutor.js'));
+  await assert.rejects(() => access('public/modules/scriptSandboxWorker.js'));
 });
 
 function createRule() {

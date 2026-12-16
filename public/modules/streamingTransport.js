@@ -9,6 +9,7 @@ async function assertStreamingResponse(response) {
 
 export async function readSseResponse(response, {
   onToken = () => {},
+  onReasoning = () => {},
   onPhase = () => {},
   onTurnReady = () => {},
   missingBodyMessage = '当前浏览器不支持流式响应',
@@ -29,6 +30,11 @@ export async function readSseResponse(response, {
     if (event.event === 'token') {
       const content = String(event.data?.content || '');
       if (content) await onToken(content);
+      return;
+    }
+    if (event.event === 'reasoning') {
+      const content = String(event.data?.content || '');
+      if (content) await onReasoning(content);
       return;
     }
     if (event.event === 'phase') {

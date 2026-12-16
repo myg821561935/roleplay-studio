@@ -1,3 +1,4 @@
+import { cleanJourneyOpening } from './journeyText.js';
 import { truncateText } from './utils.js';
 
 const EMPTY_WORLDBOOK_SNAPSHOT = Object.freeze({
@@ -176,7 +177,7 @@ export function buildJourneyPrompt(
 
 同时请把世界书摘要、当前 World Book 背景、主角锚点${destinyCards.length ? `和${choiceLabels.sectionLabel}` : ''}视为长期事实候选。）`;
 
-  return promptText;
+  return cleanJourneyOpening(promptText);
 }
 
 export function createJourneyDraftController({

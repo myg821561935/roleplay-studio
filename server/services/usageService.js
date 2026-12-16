@@ -51,6 +51,9 @@ function normalizeUsageRow({ sessionId, message, index }) {
     durationMs: normalizeTokenNumber(usage.durationMs),
     promptTokens,
     completionTokens,
+    cachedPromptTokens: normalizeTokenNumber(usage.cachedPromptTokens ?? usage.cached_tokens),
+    cacheWriteTokens: normalizeTokenNumber(usage.cacheWriteTokens ?? usage.cache_creation_input_tokens),
+    reasoningTokens: normalizeTokenNumber(usage.reasoningTokens ?? usage.reasoning_tokens),
     totalTokens,
     injectedCards: normalizeTokenNumber(usage.injectedCards),
     estimated: usage.estimated !== false
@@ -74,6 +77,9 @@ function normalizeLedgerRow({ sessionId, entry, index }) {
     durationMs: normalizeTokenNumber(entry.durationMs),
     promptTokens,
     completionTokens,
+    cachedPromptTokens: normalizeTokenNumber(entry.cachedPromptTokens ?? entry.cached_tokens),
+    cacheWriteTokens: normalizeTokenNumber(entry.cacheWriteTokens ?? entry.cache_creation_input_tokens),
+    reasoningTokens: normalizeTokenNumber(entry.reasoningTokens ?? entry.reasoning_tokens),
     totalTokens,
     injectedCards: normalizeTokenNumber(entry.injectedCards),
     estimated: entry.estimated !== false
@@ -85,6 +91,12 @@ function buildUsageSummary({ scope, sessionId, rows }) {
     acc.calls += 1;
     acc.promptTokens += row.promptTokens;
     acc.completionTokens += row.completionTokens;
+    if (row.cachedPromptTokens > 0) {
+      acc.cachedPromptTokens = (acc.cachedPromptTokens || 0) + row.cachedPromptTokens;
+    }
+    if (row.reasoningTokens > 0) {
+      acc.reasoningTokens = (acc.reasoningTokens || 0) + row.reasoningTokens;
+    }
     acc.totalTokens += row.totalTokens;
     if (row.estimated) acc.estimatedCalls += 1;
     else acc.providerReportedCalls += 1;

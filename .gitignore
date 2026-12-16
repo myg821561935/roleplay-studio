@@ -18,6 +18,7 @@ data/private-content/
 data/content-packs-local/
 data/heavy-frontends/
 data/knowledge-graph.sqlite*
+data/rag-memory.sqlite*
 private-content/
 local-content/
 .superpowers/
@@ -28,6 +29,4 @@ backups/
 .data-restore-*/
 .data-rollback-*/
 data/.schema.json
-
-# One-off local implementation helper; retained locally, not a release artifact.
-patchPlanner.cjs
+.codegraph/

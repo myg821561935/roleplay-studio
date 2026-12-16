@@ -19,11 +19,13 @@ export class BackupError extends Error {
 }
 
 export class BackupService {
-  constructor({ rootDir = process.cwd(), now = () => new Date() } = {}) {
+  constructor({ rootDir = process.cwd(), now = () => new Date(), onBeforeRestore = null, onAfterRestore = null } = {}) {
     this.rootDir = path.resolve(rootDir);
     this.dataDir = path.join(this.rootDir, 'data');
     this.backupDir = path.join(this.rootDir, 'backups');
     this.now = now;
+    this.onBeforeRestore = typeof onBeforeRestore === 'function' ? onBeforeRestore : null;
+    this.onAfterRestore = typeof onAfterRestore === 'function' ? onAfterRestore : null;
     this.busy = false;
   }
 
@@ -64,10 +66,16 @@ export class BackupService {
       const rollbackDir = path.join(this.rootDir, `.data-rollback-${restoreId}`);
       let currentMoved = false;
       let restoredMoved = false;
+      let lifecycleSuspended = false;
 
       try {
         await writeBackupFiles(stagingDataDir, payload.files);
         const migration = await migrateData({ rootDir: stagingRoot, now: this.now });
+
+        if (this.onBeforeRestore) {
+          await this.onBeforeRestore();
+          lifecycleSuspended = true;
+        }
 
         if (await pathExists(this.dataDir)) {
           await rename(this.dataDir, rollbackDir);
@@ -91,6 +99,10 @@ export class BackupService {
         await rm(stagingRoot, { recursive: true, force: true }).catch(() => {});
         if (error instanceof BackupError) throw error;
         throw new BackupError('BACKUP_RESTORE_FAILED', 500);
+      } finally {
+        if (lifecycleSuspended && this.onAfterRestore) {
+          await this.onAfterRestore();
+        }
       }
     });
   }
@@ -105,8 +117,13 @@ export class BackupService {
       includePaths: targetPaths
     });
     const rollback = await captureCurrentFiles(this.dataDir, targetPaths);
+    let lifecycleSuspended = false;
 
     try {
+      if (this.onBeforeRestore) {
+        await this.onBeforeRestore();
+        lifecycleSuspended = true;
+      }
       await applySelectedBackup(this.dataDir, payload);
       return {
         restored: summarizeBackup(payload),
@@ -118,6 +135,10 @@ export class BackupService {
       await restoreCapturedFiles(this.dataDir, rollback).catch(() => {});
       if (error instanceof BackupError) throw error;
       throw new BackupError('BACKUP_RESTORE_FAILED', 500);
+    } finally {
+      if (lifecycleSuspended && this.onAfterRestore) {
+        await this.onAfterRestore();
+      }
     }
   }
 
@@ -199,7 +220,7 @@ async function collectBackupFiles(dataDir, includePaths) {
   const files = [];
   const missingPaths = [];
   const collectFile = async (filePath) => {
-    if (filePath.endsWith('.tmp')) return;
+    if (/\.(?:tmp|pending)$/.test(filePath)) return;
     const content = await readFile(filePath);
     const relativePath = toPortablePath(path.relative(dataDir, filePath));
     files.push({

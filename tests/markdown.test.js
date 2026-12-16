@@ -24,3 +24,13 @@ test('renderSafeMarkdown turns immersive destiny options into actionable buttons
   assert.match(html, />追问旧案<\/button>/);
   assert.match(html, />暂避锋芒<\/button>/);
 });
+
+test('renderSafeMarkdown parses headings, horizontal rules, blockquotes, and list items', () => {
+  const html = renderSafeMarkdown('# 第一幕 · 古战场\n---\n> 灵舟停在赤虹之外。\n- 探查尸火\n- 静观其变');
+
+  assert.match(html, /<div class="md-heading md-heading-1">第一幕 · 古战场<\/div>/);
+  assert.match(html, /<hr class="md-hr">/);
+  assert.match(html, /<div class="md-blockquote">灵舟停在赤虹之外。<\/div>/);
+  assert.match(html, /<div class="md-list-item">探查尸火<\/div>/);
+  assert.doesNotMatch(html, /^#\s/);
+});

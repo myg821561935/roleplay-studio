@@ -375,7 +375,7 @@ export function createCustomStoryBuilderController({
   }
 
   function persistCustomStoryDraft() {
-    storage?.setItem(CUSTOM_STORY_DRAFT_KEY, JSON.stringify(state.customStoryDraft));
+    storage?.setItem?.(CUSTOM_STORY_DRAFT_KEY, JSON.stringify(state.customStoryDraft));
   }
 
   function getCustomStorySuggestedTitle() {
@@ -1326,24 +1326,51 @@ export function createCustomStoryBuilderController({
             fallbackBasePackId: ''
           })
         : null;
+      const packRequest = {
+        title,
+        sessionTitle: title,
+        description: isOriginal
+          ? '由导入素材创建的原创剧本。'
+          : `由本地素材创建，继承《${basePack.title || basePack.id}》的规则基线。`,
+        basePackId: isOriginal ? '' : resolvedBasePackId,
+        characterResourceId: character?.id || '',
+        worldBookResourceIds: worldBooks.map((resource) => resource.id),
+        promptResourceIds: prompts.map((resource) => resource.id),
+        includeBaseContent: !independentCopy,
+        worldBookMergeMode: independentCopy ? 'resources-only' : state.customStoryDraft.worldBookMergeMode,
+        creationMode: independentCopy ? STORY_IMPORT_MODES.INDEPENDENT : 'composed',
+        visualPackId: independentBaseline?.visualPackId || '',
+        customBaseline: independentBaseline
+      };
+      const inspectPayload = await apiRequest('/api/resource-library/packs/inspect', {
+        method: 'POST',
+        body: packRequest
+      });
+      const review = inspectPayload?.composition?.compatibilityReview || null;
+      if (review?.fingerprint) {
+        if (review.requiresCompatibilityAcknowledgement) {
+          const missing = Number(review.counts?.missing || 0);
+          const degraded = Number(review.counts?.degraded || 0);
+          const promptText = missing > 0
+            ? `《${title}》原资源依赖 ${missing} 项当前引擎不支持的扩展能力，将创建安全派生版（明确禁用这些能力，保留角色、世界书与预设）。确认直接创建？\n\n点击“取消”将进入向导第 5 步查看详细差异。`
+            : `《${title}》存在 ${degraded || review.counts?.review || 1} 项需要安全降级处理的兼容差异，可安全剥离/降级后创建。确认直接创建？\n\n点击“取消”将进入向导第 5 步查看详细差异。`;
+          if (!confirmAction(promptText)) {
+            stageStoryResourcesFromCommittedImport(payload, { basePackId, source, disposition });
+            await loadResourceLibrary();
+            await openCustomStoryDialog({ step: 'review', resetStatus: false });
+            setStatus(els.storyCustomStatus, '已载入素材并跳转至第 5 步，请在右侧确认兼容差异后创建剧本。', 'ok');
+            return { redirectedToReview: true };
+          }
+        }
+        packRequest.compatibilityReview = createCustomStoryCompatibilityReview({
+          fingerprint: review.fingerprint,
+          executionMode: 'local-observe',
+          acknowledgeCompatibility: review.requiresCompatibilityAcknowledgement === true
+        });
+      }
       const packPayload = await apiRequest('/api/resource-library/packs', {
         method: 'POST',
-        body: {
-          title,
-          sessionTitle: title,
-          description: isOriginal
-            ? '由导入素材创建的原创剧本。'
-            : `由本地素材创建，继承《${basePack.title || basePack.id}》的规则基线。`,
-          basePackId: isOriginal ? '' : resolvedBasePackId,
-          characterResourceId: character?.id || '',
-          worldBookResourceIds: worldBooks.map((resource) => resource.id),
-          promptResourceIds: prompts.map((resource) => resource.id),
-          includeBaseContent: !independentCopy,
-          worldBookMergeMode: independentCopy ? 'resources-only' : state.customStoryDraft.worldBookMergeMode,
-          creationMode: independentCopy ? STORY_IMPORT_MODES.INDEPENDENT : 'composed',
-          visualPackId: independentBaseline?.visualPackId || '',
-          customBaseline: independentBaseline
-        }
+        body: packRequest
       });
       pack = packPayload.pack;
     }

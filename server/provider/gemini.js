@@ -15,13 +15,30 @@ export function buildGeminiRequest({ provider, messages, stream = false }) {
       parts: [{ text: String(message.content || '') }]
     }));
 
-  const body = {
-    contents,
-    generationConfig: {
-      temperature: Number(provider.temperature ?? 0.9),
-      maxOutputTokens: Number(provider.maxTokens ?? 2000)
-    }
+  const generationConfig = {
+    temperature: Number(provider.temperature ?? 0.9),
+    maxOutputTokens: Number(provider.maxTokens ?? 2000)
   };
+  if (provider.topP !== undefined && provider.topP !== null && provider.topP !== '') {
+    generationConfig.topP = Number(provider.topP);
+  }
+  if (provider.topK !== undefined && provider.topK !== null && provider.topK !== '') {
+    generationConfig.topK = Math.trunc(Number(provider.topK));
+  }
+  if (Array.isArray(provider.stopSequences) && provider.stopSequences.length) {
+    generationConfig.stopSequences = provider.stopSequences.map(String).filter(Boolean).slice(0, 8);
+  }
+  const reasoningMode = String(provider.reasoningMode || 'auto').toLowerCase();
+  const hasBudget = provider.reasoningBudgetTokens !== undefined && provider.reasoningBudgetTokens !== null && provider.reasoningBudgetTokens !== '';
+  if (reasoningMode === 'disabled') {
+    generationConfig.thinkingConfig = { thinkingBudget: 0 };
+  } else if (reasoningMode === 'enabled' || hasBudget) {
+    generationConfig.thinkingConfig = {
+      includeThoughts: true,
+      ...(hasBudget ? { thinkingBudget: Math.trunc(Number(provider.reasoningBudgetTokens)) } : {})
+    };
+  }
+  const body = { contents, generationConfig };
   if (systemText) {
     body.systemInstruction = { parts: [{ text: systemText }] };
   }
@@ -46,7 +63,7 @@ export async function callGemini({ provider, messages, fetchImpl = fetch, signal
   return readGeminiResponse(response);
 }
 
-export async function streamGemini({ provider, messages, onToken, fetchImpl = fetch, signal = null }) {
+export async function streamGemini({ provider, messages, onToken, onReasoning, fetchImpl = fetch, signal = null }) {
   const { url, init } = buildGeminiRequest({ provider, messages, stream: true });
   const response = await fetchImpl(url, signal ? { ...init, signal } : init);
   if (!response.ok) {
@@ -61,6 +78,8 @@ export async function streamGemini({ provider, messages, onToken, fetchImpl = fe
   const decoder = new TextDecoder();
   let buffer = '';
   let content = '';
+  let reasoning = '';
+  let usage = null;
 
   try {
     while (true) {
@@ -70,20 +89,46 @@ export async function streamGemini({ provider, messages, onToken, fetchImpl = fe
       const events = buffer.split('\n\n');
       buffer = events.pop() || '';
       for (const eventText of events) {
-        const token = readGeminiStreamToken(eventText);
-        if (!token) continue;
-        content += token;
-        await onToken?.(token);
+        const parsed = readGeminiStreamDelta(eventText);
+        if (!parsed) continue;
+        if (parsed.usage) usage = parsed.usage;
+        if (parsed.reasoning) {
+          reasoning += parsed.reasoning;
+          await onReasoning?.(parsed.reasoning);
+        }
+        if (parsed.content) {
+          content += parsed.content;
+          await onToken?.(parsed.content);
+        }
       }
     }
   } finally {
     await reader.cancel().catch(() => {});
   }
 
-  return { content, raw: null };
+  return {
+    content,
+    ...(reasoning ? { reasoning } : {}),
+    ...(usage ? { usage } : {}),
+    raw: usage ? { usage } : null
+  };
 }
 
-function readGeminiStreamToken(eventText) {
+function normalizeGeminiUsage(meta) {
+  if (!meta || typeof meta !== 'object') return null;
+  const promptTokens = Number(meta.promptTokenCount || 0);
+  const completionTokens = Number(meta.candidatesTokenCount || 0);
+  const totalTokens = Number(meta.totalTokenCount || (promptTokens + completionTokens));
+  return {
+    prompt_tokens: promptTokens,
+    completion_tokens: completionTokens,
+    total_tokens: totalTokens,
+    cached_tokens: Number(meta.cachedContentTokenCount || 0),
+    reasoning_tokens: Number(meta.thoughtsTokenCount || 0)
+  };
+}
+
+function readGeminiStreamDelta(eventText) {
   const lines = String(eventText || '').split('\n');
   for (const line of lines) {
     if (!line.startsWith('data: ')) continue;
@@ -92,14 +137,18 @@ function readGeminiStreamToken(eventText) {
     try {
       const payload = JSON.parse(data);
       const parts = payload?.candidates?.[0]?.content?.parts;
+      const usage = normalizeGeminiUsage(payload?.usageMetadata);
       if (Array.isArray(parts)) {
-        return parts.map((p) => (typeof p.text === 'string' ? p.text : '')).join('');
+        const content = parts.filter((p) => !p?.thought && typeof p.text === 'string').map((p) => p.text).join('');
+        const reasoning = parts.filter((p) => p?.thought === true && typeof p.text === 'string').map((p) => p.text).join('');
+        return { content, reasoning, usage };
       }
+      if (usage) return { content: '', reasoning: '', usage };
     } catch {
       // ignore parse error
     }
   }
-  return '';
+  return null;
 }
 
 export async function readGeminiResponse(response) {
@@ -111,14 +160,23 @@ export async function readGeminiResponse(response) {
 
   const parts = payload?.candidates?.[0]?.content?.parts;
   const content = Array.isArray(parts)
-    ? parts.map((part) => typeof part.text === 'string' ? part.text : '').join('')
+    ? parts.filter((part) => !part?.thought && typeof part.text === 'string').map((part) => part.text).join('')
+    : '';
+  const reasoning = Array.isArray(parts)
+    ? parts.filter((part) => part?.thought === true && typeof part.text === 'string').map((part) => part.text).join('')
     : '';
 
   if (!content) {
     throw new Error(`Gemini response missing assistant content: ${JSON.stringify(payload).slice(0, 240)}`);
   }
 
-  return { content, raw: payload };
+  const usage = normalizeGeminiUsage(payload?.usageMetadata);
+  return {
+    content,
+    ...(reasoning ? { reasoning } : {}),
+    ...(usage ? { usage } : {}),
+    raw: payload
+  };
 }
 
 function validateGeminiRequest({ provider, messages }) {

@@ -11,6 +11,7 @@ import {
   contentPackFromBundle,
   createContentPackBundle,
   createContentPackManifest,
+  DEFAULT_CONTENT_PACK_ENGINE_RANGE,
   inspectContentPackBundle,
   summarizeContentPackManifest
 } from '../content/contentPackManifest.js';
@@ -939,8 +940,9 @@ export class ResourceLibraryService {
   async getPack(packId) {
     const id = normalizeId(packId);
     if (!id) return null;
-    const pack = await this.repository.getPack(id);
-    if (!pack) return null;
+    const rawPack = await this.repository.getPack(id);
+    if (!rawPack) return null;
+    const pack = normalizeLegacyLocalPackEngine(rawPack);
     const openingTemplate = createCustomOpeningTemplate(pack);
     return {
       ...pack,
@@ -1426,7 +1428,7 @@ export class ResourceLibraryService {
     pack.openingTemplate = createCustomOpeningTemplate(pack);
     pack.manifest = createContentPackManifest(pack, {
       version: input.version || '1.0.0',
-      engine: input.engine || '>=0.2.2 <1.0.0',
+      engine: input.engine || DEFAULT_CONTENT_PACK_ENGINE_RANGE,
       manifestId: id,
       dependencies: [
         ...(pack.resourceManifest.basePackId
@@ -1676,7 +1678,8 @@ export class ResourceLibraryService {
   }
 
   async loadStoredPacks() {
-    return this.repository.listPacks();
+    const packs = await this.repository.listPacks();
+    return packs.map(normalizeLegacyLocalPackEngine);
   }
 }
 
@@ -1890,6 +1893,11 @@ function createCustomOpeningTemplate(pack = {}) {
     .sort((left, right) => right.score - left.score || left.index - right.index);
   const genre = inferCustomOpeningGenre(pack, visibleEntries);
   const protagonist = inferCustomOpeningProtagonist(character, visibleEntries);
+  const interfaceCard = /<html\b|<script\b/i.test(character.firstMessage || '') && /^\s*系统指令[：:]/.test(character.description || '');
+  if (interfaceCard && !findCustomProtagonistEntry(visibleEntries)) {
+    protagonist.name = '';
+    protagonist.role = '';
+  }
   const packTitle = String(pack.title || character.name || '自定义剧本').trim().slice(0, 80);
   const characterName = String(character.name || '').trim();
   const narrativeLead = summarizeOpeningText(
@@ -1916,7 +1924,9 @@ function createCustomOpeningTemplate(pack = {}) {
     buttonText: '[ 封存当前设定 · 开始故事 ]',
     tabs,
     protagonist,
-    fields: buildCustomOpeningFields(character, visibleEntries, protagonist),
+    fields: interfaceCard && !findCustomProtagonistEntry(visibleEntries)
+      ? { name: createCustomOpeningField('姓名 / 称谓','输入角色姓名',''), role: createCustomOpeningField('当前身份','由玩家指定','') }
+      : buildCustomOpeningFields(character, visibleEntries, protagonist),
     destinyCards: {
       stepLabel: '开局要素',
       counterLabel: '要素',
@@ -2328,7 +2338,8 @@ function createCharacterStageBackground(characterCard, resourceTitle = '') {
   const portrait = characterCard?.portrait;
   const url = String(portrait?.url || '').trim();
   const assetId = String(portrait?.assetId || '').trim().toLowerCase();
-  if (!/^[a-f0-9]{64}$/.test(assetId) || url !== `/api/character-images/${assetId}.png`) return null;
+  if (!/^[a-f0-9]{64}$/.test(assetId)) return null;
+  if (!/^\/api\/character-images\/[a-f0-9]{64}\.(?:png|jpg|webp|gif)$/.test(url) || !url.includes(assetId)) return null;
   const characterName = String(characterCard?.name || resourceTitle || '角色').trim().slice(0, 60);
   return {
     url,
@@ -2671,6 +2682,24 @@ function createResourcePackUpgradeError(code, details = {}) {
   error.code = code;
   Object.assign(error, details);
   return error;
+}
+
+function normalizeLegacyLocalPackEngine(pack) {
+  if (
+    pack?.custom === true
+    && pack?.imported !== true
+    && pack?.resourceManifest?.importedBundle !== true
+    && pack?.manifest?.engine === '>=0.2.2 <1.0.0'
+  ) {
+    return {
+      ...pack,
+      manifest: {
+        ...pack.manifest,
+        engine: DEFAULT_CONTENT_PACK_ENGINE_RANGE
+      }
+    };
+  }
+  return pack;
 }
 
 function isRecord(value) {

@@ -90,6 +90,24 @@ test('selected backup restores only affected files and preserves missing-path st
   assert.equal(JSON.parse(await readFile(unrelatedPath, 'utf8')).value, '用户新值');
 });
 
+test('backup service invokes before/after restore lifecycle hooks even on rollback', async () => {
+  const rootDir = await createRoot('agent-backup-hooks-');
+  const configPath = path.join(rootDir, 'data', 'config', 'character-card.json');
+  await writeFile(configPath, '{"name":"初版"}\n', 'utf8');
+  const events = [];
+  const service = new BackupService({
+    rootDir,
+    onBeforeRestore: () => { events.push('before'); },
+    onAfterRestore: () => { events.push('after'); }
+  });
+
+  const backup = await service.createBackup({ reason: 'hook-test' });
+  await writeFile(configPath, '{"name":"新版"}\n', 'utf8');
+  await service.restoreBackup(backup.id);
+
+  assert.deepEqual(events, ['before', 'after']);
+});
+
 async function createRoot(prefix) {
   const rootDir = await mkdtemp(path.join(os.tmpdir(), prefix));
   await mkdir(path.join(rootDir, 'data', 'config'), { recursive: true });

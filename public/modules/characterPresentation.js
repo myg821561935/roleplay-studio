@@ -1,25 +1,12 @@
-import { getCardAssetPreviewUrl } from './cardAssets.js';
+import { resolveCharacterExpressionUrl } from './emotionSprites.js';
 
-const CHARACTER_PORTRAIT_URL_PATTERN = /^\/api\/character-images\/[a-f0-9]{64}\.png$/;
+const CHARACTER_PORTRAIT_URL_PATTERN = /^\/api\/character-images\/[a-f0-9]{64}\.(png|jpg|webp|gif)$/;
 
 export function getCharacterPortraitUrl(characterOrPortrait, emotion = '') {
-  const character = characterOrPortrait?.portrait
-    ? characterOrPortrait
-    : null;
-  const portrait = characterOrPortrait?.portrait
-    || characterOrPortrait?.characterPortrait
-    || characterOrPortrait;
-
-  // 表情立绘优先：如果角色有 expressions 映射且指定了 emotion，优先使用
-  if (character?.expressions && emotion) {
-    const normalizedEmotion = String(emotion).trim().toLowerCase();
-    const expressionPortrait = character.expressions[normalizedEmotion];
-    if (expressionPortrait) {
-      const url = String(expressionPortrait.url || '').trim();
-      if (CHARACTER_PORTRAIT_URL_PATTERN.test(url)) return url;
-    }
-  }
-
+  const character = characterOrPortrait?.portrait || characterOrPortrait?.expressions ? characterOrPortrait : null;
+  const portrait = characterOrPortrait?.portrait || characterOrPortrait?.characterPortrait || characterOrPortrait;
+  const expressionUrl = resolveCharacterExpressionUrl(character, emotion, CHARACTER_PORTRAIT_URL_PATTERN);
+  if (expressionUrl) return expressionUrl;
   const url = String(portrait?.url || '').trim();
   return CHARACTER_PORTRAIT_URL_PATTERN.test(url) ? url : '';
 }

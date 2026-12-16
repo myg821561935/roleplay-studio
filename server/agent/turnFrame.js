@@ -1,3 +1,4 @@
+import { storyOnly } from './journeyGuard.js';
 import { actorPresenceEvents, continuityProse } from './sceneContinuity.js';
 import { currentNarrativeClauses } from '../lib/narrativeEvidence.js';
 export const NARRATIVE_TURN_FRAME_SPEC = 'lra.narrative-turn-frame/v1';
@@ -68,7 +69,8 @@ export function normalizeNarrativeTurnFrame(value) {
       location: text(scene.location, 120),
       time: text(scene.time, 120),
       summary: text(scene.summary, 360),
-      presentActors: strings(scene.presentActors, 12, 80)
+      presentActors: strings(scene.presentActors, 12, 80),
+      ...(scene.emotion ? { emotion: text(scene.emotion, 40) } : {})
     },
     decision: {
       kind,
@@ -77,7 +79,8 @@ export function normalizeNarrativeTurnFrame(value) {
       requiresPlayerResponse: decision.requiresPlayerResponse === true,
       urgency: ['low', 'normal', 'high', 'critical'].includes(String(decision.urgency || ''))
         ? String(decision.urgency)
-        : 'normal'
+        : 'normal',
+      ...(decision.emotion ? { emotion: text(decision.emotion, 40) } : {})
     },
     evidence: normalizeEvidence(value.evidence),
     affordances: {
@@ -133,18 +136,33 @@ export function acceptNarrativeTurnFrame(frame, { consistencyValid = true } = {}
  * The result is only a navigation/interaction projection: it never promotes
  * prose guesses to canonical facts.
  */
-export function deriveConservativeNarrativeTurnFrame({ content, userContent = '', memory = {} } = {}) {
+export function deriveConservativeNarrativeTurnFrame({ content, userContent = '', memory = {}, profiles = [] } = {}) {
   const source = String(content || '').replace(/\r/g, '').trim();
   if (!source) return null;
 
-  const knownActors = collectKnownActors(memory);
-  const presentActors = collectPresentActors(source, knownActors);
+  const prose = storyOnly(source);
+  const visible = continuityProse(prose);
+  const observed = profiles.flatMap(entry => {
+    const name = String(entry.title || '').match(/^(?:详细人物|人物详情)[：:]\s*([\p{L}·]{2,12})$/u)?.[1];
+    if (!name || entry.enabled === false || !visible.includes(name)) return [];
+    const acted = visible.split(/[。！？\n]/).some(line => {
+      if (/若是|如果|假如|曾经|回忆|想起|听说|打算|也许|准备|提到|据说/.test(line)) return false;
+      const after = line.split(name)[1] || '';
+      return /^(?:上前|行至|走到|抬手|开口|继续说道|轻声|转身|见你|朝你|望向你)|^[^，。]{0,12}，.{0,35}(?:静静立于|行礼|走近|走来)/.test(after);
+    });
+    return acted ? [name] : [];
+  });
+  const knownActors = [...new Set([...collectKnownActors(memory), ...observed])];
+  const presentActors = collectPresentActors(prose, knownActors);
   const protagonistName = text(memory?.worldState?.protagonist?.name, 80);
   if (protagonistName && !presentActors.includes(protagonistName)) presentActors.unshift(protagonistName);
-  const location = resolveNarrativeLocation(source, memory, userContent);
-  const time = resolveNarrativeTime(source, memory);
+  const header = source.match(/^\s*\**【([^｜|\n]{1,50})[｜|]([^】\n]{1,80})】/mu);
+  const dated = header && /年|月|日|晨|夜|时|午|暮|昏|:\d\d/.test(header[1]) ? header : null;
+  const dateline = source.match(/^\**([^\n。]{1,36}年[^\n。]{0,22}[子丑寅卯辰巳午未申酉戌亥]时)。([\p{L}·，]{2,45})。/u);
+  const location = dated?.[2]?.trim() || dateline?.[2] || source.match(/^地界方位[：:]([^\n]{1,80})$/m)?.[1] || resolveNarrativeLocation(source, memory, userContent);
+  const time = dated?.[1]?.trim() || dateline?.[1] || source.match(/^时辰节令[：:]([^\n]{1,80})$/m)?.[1] || resolveNarrativeTime(source, memory);
   const decision = deriveNarrativeDecision(source, presentActors, protagonistName);
-  const summary = deriveSceneSummary(source);
+  const summary = deriveSceneSummary(storyOnly(source));
   const normalized = normalizeNarrativeTurnFrame({
     scene: { location, time, summary, presentActors },
     decision,
@@ -161,10 +179,11 @@ export function resolveNarrativeTurnFrame(frame, {
   consistencyValid = true,
   content = '',
   userContent = '',
+  profiles = [],
   memory = {}
 } = {}) {
   if (!consistencyValid) return acceptNarrativeTurnFrame(frame, { consistencyValid: false });
-  const fallback = deriveConservativeNarrativeTurnFrame({ content, userContent, memory });
+  const fallback = deriveConservativeNarrativeTurnFrame({ content, userContent, memory, profiles });
   const candidate = isRecord(frame)
     ? reconcileNarrativeTurnFrame(frame, fallback, content, userContent, memory)
     : fallback;

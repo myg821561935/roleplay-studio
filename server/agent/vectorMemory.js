@@ -7,23 +7,38 @@ import { VectorStore } from './vectorStore.js';
 import { embed, buildEmbeddingText } from './embeddingClient.js';
 
 export class VectorMemoryService {
-  constructor({ configService, fetchImpl }) {
+  constructor({ configService, fetchImpl, ragRepository = null }) {
     this.configService = configService;
     this.fetchImpl = fetchImpl || fetch;
-    /** @type {Map<string, {messageIds: Set<string>, vectorStore: VectorStore}>} */
+    this.ragRepository = ragRepository;
+    /** @type {Map<string, {messageIds: Set<string>, summaryIds: Set<string>, vectorStore: VectorStore}>} */
     this.sessionIndexes = new Map();
+    this.hydratedSessions = new Set();
     this.lastError = '';
   }
 
   /**
-   * 获取或创建 session 的索引
+   * 获取或创建 session 的索引，并在存在 SQLite RAG 仓储时自动水合历史向量
    * @param {string} sessionId
    */
   getIndex(sessionId) {
     let index = this.sessionIndexes.get(sessionId);
     if (!index) {
-      index = { messageIds: new Set(), vectorStore: new VectorStore() };
+      index = { messageIds: new Set(), summaryIds: new Set(), vectorStore: new VectorStore() };
       this.sessionIndexes.set(sessionId, index);
+    }
+    if (this.ragRepository && !this.hydratedSessions.has(sessionId)) {
+      this.hydratedSessions.add(sessionId);
+      const rows = this.ragRepository.listRagVectors({ scopeId: sessionId }) || [];
+      for (const row of rows) {
+        if (!Array.isArray(row.vector) || !row.vector.length) continue;
+        index.vectorStore.add(row.recordId, row.vector, row.metadata || {});
+        if (row.kind === 'summary') {
+          index.summaryIds.add(String(row.metadata?.summaryId || row.recordId.replace(/^sum-/, '')));
+        } else {
+          index.messageIds.add(String(row.metadata?.messageId || row.recordId.replace(/^msg-/, '')));
+        }
+      }
     }
     return index;
   }
@@ -56,27 +71,79 @@ export class VectorMemoryService {
       });
       let vectorIdx = 0;
       let added = 0;
+      const toPersist = [];
       for (const msg of newMessages) {
         const text = buildEmbeddingText(msg);
         if (!text) continue;
         const vector = vectors[vectorIdx++];
         if (!vector) continue;
         const recordId = `msg-${msg.id}`;
-        index.vectorStore.add(recordId, vector, {
+        const metadata = {
           sessionId,
           messageId: msg.id,
           role: msg.role,
           content: String(msg.content || '').slice(0, 500),
           createdAt: msg.createdAt
-        });
+        };
+        index.vectorStore.add(recordId, vector, metadata);
         index.messageIds.add(msg.id);
+        toPersist.push({ kind: 'message', scopeId: sessionId, recordId, metadata, vector });
         added++;
+      }
+      if (toPersist.length && this.ragRepository) {
+        this.ragRepository.upsertRagVectors(toPersist);
       }
       this.lastError = '';
       return { indexed: added };
     } catch (error) {
       this.lastError = error.message;
       return { indexed: 0, error: error.message };
+    }
+  }
+
+  /**
+   * 增量索引分层阶段剧情摘要块（对标 HypaMemory chunked summary RAG）
+   */
+  async indexSummaries({ sessionId, summaries = [] }) {
+    if (!Array.isArray(summaries) || !summaries.length) return { indexed: 0 };
+    const index = this.getIndex(sessionId);
+    const config = await this.configService.getAll();
+    const provider = resolveEmbeddingProvider(config);
+    if (!provider) return { indexed: 0 };
+
+    const targets = summaries.filter((item) => (
+      item && item.id && item.status !== 'superseded' && String(item.summary || '').trim() && !index.summaryIds.has(item.id)
+    ));
+    if (!targets.length) return { indexed: 0 };
+
+    const texts = targets.map((item) => `[剧情摘要 · ${item.title || item.level || '阶段'}] ${String(item.summary).trim()}`.slice(0, 1200));
+    try {
+      const { vectors } = await embed({ provider, input: texts, fetchImpl: this.fetchImpl });
+      const toPersist = [];
+      let added = 0;
+      targets.forEach((item, idx) => {
+        const vector = vectors[idx];
+        if (!vector) return;
+        const recordId = `sum-${item.id}`;
+        const metadata = {
+          sessionId,
+          summaryId: item.id,
+          messageId: recordId,
+          role: 'summary',
+          content: texts[idx].slice(0, 500),
+          createdAt: item.createdAt || new Date().toISOString()
+        };
+        index.vectorStore.add(recordId, vector, metadata);
+        index.summaryIds.add(item.id);
+        toPersist.push({ kind: 'summary', scopeId: sessionId, recordId, metadata, vector });
+        added++;
+      });
+      if (toPersist.length && this.ragRepository) {
+        this.ragRepository.upsertRagVectors(toPersist);
+      }
+      return { indexed: added };
+    } catch {
+      return { indexed: 0 };
     }
   }
 
@@ -126,6 +193,8 @@ export class VectorMemoryService {
    */
   dropIndex(sessionId) {
     this.sessionIndexes.delete(sessionId);
+    this.hydratedSessions.delete(sessionId);
+    this.ragRepository?.deleteRagVectorsByScope?.(sessionId);
   }
 
   /**
@@ -133,9 +202,11 @@ export class VectorMemoryService {
    */
   removeMessage(sessionId, messageId) {
     const index = this.sessionIndexes.get(sessionId);
-    if (!index) return;
-    index.vectorStore.remove(`msg-${messageId}`);
-    index.messageIds.delete(messageId);
+    if (index) {
+      index.vectorStore.remove(`msg-${messageId}`);
+      index.messageIds.delete(messageId);
+    }
+    this.ragRepository?.deleteRagVector?.('message', sessionId, `msg-${messageId}`);
   }
 
   /**

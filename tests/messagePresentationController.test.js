@@ -191,7 +191,7 @@ test('assistant presentation owns portrait, swipe, usage, bookmark and safe cont
   });
 
   const tools = findAllByClass(findByClass(article, 'message-tools'), 'tool-button');
-  assert.deepEqual(tools.map((button) => button.textContent), ['编辑', '重生成', '排除', '取消书签', '分支']);
+  assert.deepEqual(tools.map((button) => button.textContent), ['编辑', '重生成', '微调重掷', '局部改写', '排除', '取消书签', '分支']);
   const recommendations = findAllByClass(article, 'recommendation-button');
   assert.deepEqual(recommendations.map((button) => button.dataset.recommendedAction), ['观察四周', '拔剑示警']);
   assert.equal(findByClass(article, 'recommendation-custom-input').placeholder, '写下你自己的回答或行动…');
@@ -697,4 +697,36 @@ test('imported web-search floors become native disclosures and hide their empty 
     shouldHideAuxiliaryMessage({ role: 'assistant', content: '正文', extra: { reasoning: '思考' } }, searchMessage),
     false
   );
+});
+
+test('usage badge highlights heavy context and surfaces detailed composition tooltip, and legacy scene speaker banners stay unattributed', () => {
+  const { controller, renderCalls } = createHarness();
+  const article = controller.createMessageNode({
+    id: 'assistant/daoyuan-scene',
+    role: 'assistant',
+    speaker: '腊月（冬至后）｜南离火洲·中央区域·血海浮岛',
+    content: '元会历三千七百二十六年，腊月二十三，午时三刻。',
+    usage: {
+      providerId: 'qwen1',
+      model: 'qwen35-story',
+      promptTokens: 36331,
+      completionTokens: 941,
+      totalTokens: 37272,
+      injectedCards: 41,
+      promptModules: 15,
+      promptModuleRuntime: { requested: 27, retained: 15, status: 'budget-reduced' },
+      durationMs: 30260,
+      estimated: true
+    }
+  });
+
+  assert.equal(article.classList.contains('has-speaker'), false);
+  assert.match(renderCalls.at(-1).visibleContent, /^【腊月（冬至后）｜南离火洲·中央区域·血海浮岛】/);
+
+  const badge = findByClass(article, 'usage-badge');
+  assert.equal(badge.textContent, '约 37272 tokens');
+  assert.equal(badge.classList.contains('usage-badge--heavy'), true);
+  assert.match(badge.title, /上下文构成: 世界书\/记忆 41 条 · 预设模块 15\/27 个/);
+  assert.match(badge.title, /预算裁剪/);
+  assert.match(badge.title, /优化提示/);
 });

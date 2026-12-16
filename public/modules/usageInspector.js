@@ -5,6 +5,37 @@ import {
 
 export const USAGE_REFRESH_INTERVAL_MS = 30000;
 
+export function buildUsageBadgePresentation(usage, formatCount = formatTokenCount) {
+  if (!usage || typeof usage !== 'object') return null;
+  const promptTokens = Number(usage.promptTokens || 0);
+  const totalTokens = Number(usage.totalTokens || 0);
+  const cachedPromptTokens = Number(usage.cachedPromptTokens || 0);
+  const reasoningTokens = Number(usage.reasoningTokens || 0);
+  const injectedCards = Number(usage.injectedCards || 0);
+  const promptModules = Number(usage.promptModules || 0);
+  const requestedModules = Number(usage.promptModuleRuntime?.requested || 0);
+  const isHeavy = promptTokens >= 25000 || totalTokens >= 25000;
+  return {
+    text: `${usage.estimated === false ? '' : '约 '}${formatCount(usage.totalTokens)} tokens`,
+    isHeavy,
+    hasCache: cachedPromptTokens > 0,
+    title: [
+      usage.providerId ? `Provider: ${usage.providerId}` : '',
+      usage.model ? `Model: ${usage.model}` : '',
+      `统计来源: ${usage.estimated === false ? '接口精确返回' : '本地估算（流式接口未返回 usage）'}`,
+      `输入上下文 (Prompt): ${formatCount(usage.promptTokens)} tokens`,
+      `本轮生成 (Completion): ${formatCount(usage.completionTokens)} tokens`,
+      cachedPromptTokens > 0 ? `缓存命中 (Cached): ${formatCount(cachedPromptTokens)} tokens` : '',
+      reasoningTokens > 0 ? `思考消耗 (Reasoning): ${formatCount(reasoningTokens)} tokens` : '',
+      (injectedCards > 0 || promptModules > 0)
+        ? `上下文构成: 世界书/记忆 ${injectedCards} 条 · 预设模块 ${promptModules}${requestedModules ? `/${requestedModules}` : ''} 个` : '',
+      usage.promptModuleRuntime?.status === 'budget-reduced' ? '预算裁剪: 已按会话上下文预算精简部分低优先级模块' : '',
+      Number(usage.durationMs || 0) > 0 ? `响应耗时: ${(Number(usage.durationMs) / 1000).toFixed(1)}s` : '',
+      isHeavy ? '优化提示: 常驻上下文较高（≥25k），长局建议开启 Prompt KV 缓存或下调右上「本局参数」上下文预算' : ''
+    ].filter(Boolean).join('\n')
+  };
+}
+
 export function formatUsageTask(taskKey) {
   return ({
     chat: '叙事对话',
@@ -116,6 +147,8 @@ export function createUsageInspectorController({
       createUsageMetric('总量', formatTokenCount(usage.totals.totalTokens)),
       createUsageMetric('Prompt', formatTokenCount(usage.totals.promptTokens)),
       createUsageMetric('回复', formatTokenCount(usage.totals.completionTokens)),
+      ...(usage.totals.cachedPromptTokens ? [createUsageMetric('缓存命中', formatTokenCount(usage.totals.cachedPromptTokens))] : []),
+      ...(usage.totals.reasoningTokens ? [createUsageMetric('思考', formatTokenCount(usage.totals.reasoningTokens))] : []),
       createUsageMetric('调用', String(usage.totals.calls))
     );
 
@@ -195,6 +228,8 @@ export function createUsageInspectorController({
         `总 ${formatTokenCount(row.totalTokens)}`,
         `Prompt ${formatTokenCount(row.promptTokens)}`,
         `回复 ${formatTokenCount(row.completionTokens)}`,
+        row.cachedPromptTokens ? `缓存命中 ${formatTokenCount(row.cachedPromptTokens)}` : '',
+        row.reasoningTokens ? `思考 ${formatTokenCount(row.reasoningTokens)}` : '',
         row.injectedCards ? `注入 ${row.injectedCards} 条` : '',
         row.fallbackUsed ? `已从 ${row.requestedProviderId || '主模型'} 回退` : '',
         row.durationMs ? `${row.durationMs} ms` : '',

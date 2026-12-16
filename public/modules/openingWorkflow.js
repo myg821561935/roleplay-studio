@@ -226,6 +226,7 @@ export function createOpeningWorkflowController({
   }
 
   const GENRE_FLAVORS = [
+    { pattern: /玄幻|武道|神荒|斗气/, genre: 'xuanhuan', sub: '神 荒 浩 渺 · 武 道 争 锋', tag: '大荒风起，百宗林立；旧案未雪，一刀破局。' },
     { pattern: /仙|修真|宗门|道友|飞升|炉鼎|九渊/, genre: 'xianxia', sub: '仙 途 问 鼎 · 命 途 开 启', tag: '大道三千，道心何往；逆天改命，天机将启。' },
     { pattern: /现代|都市|催眠|总裁|职场|刑侦|校园/, genre: 'xianxia', sub: '都 市 风 云 · 抉 择 始 动', tag: '霓虹深处，暗流涌动；每一次抉择，皆重塑因果轨迹。' },
     { pattern: /灵异|鬼|惊悚|恐怖|无眠|宾馆|诡异|异闻/, genre: 'lingyi', sub: '诡 谲 异 境 · 迷 局 初 现', tag: '夜幕深锁，禁忌悄至；不可言说的隐秘，正缓缓揭开。' },
@@ -237,6 +238,8 @@ export function createOpeningWorkflowController({
     const templates = state.prologueTemplate?.genres || {};
     const boundPack = (state.contentPacks || []).find((item) => item.id === getBoundStoryPackId());
     if (boundPack) {
+      if (templates[boundPack.id]) return boundPack.id;
+      if (boundPack.visualPackId && templates[boundPack.visualPackId]) return boundPack.visualPackId;
       const text = `${boundPack.title || ''} ${boundPack.description || ''} ${boundPack.genre || ''}`;
       const matched = GENRE_FLAVORS.find((f) => f.pattern.test(text));
       if (matched) return matched.genre;
@@ -264,7 +267,7 @@ export function createOpeningWorkflowController({
     if (customTemplate) {
       return { genre: getOpeningGenreIds().includes(customTemplate.genre) ? customTemplate.genre : genre, tpl: customTemplate };
     }
-    if (boundPack) {
+    if (boundPack?.custom === true) {
       const text = `${boundPack.title || ''} ${boundPack.description || ''}`;
       const matched = GENRE_FLAVORS.find((f) => f.pattern.test(text));
       return {

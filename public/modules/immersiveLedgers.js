@@ -9,12 +9,13 @@ import {
 import { resolveImmersiveQuestRecords } from './immersiveStateProjection.js';
 import {
   buildImmersiveRelationshipGraph,
+  collectImmersiveCharacterMembers,
   renderImmersiveRelationshipGraph
 } from './relationshipGraph.js';
+import { createWorldCastTopologySection } from './storyTopologyCanvas.js';
 import { createImmersiveMemoryLedger } from './immersiveMemoryLedger.js';
 import { createImmersiveGrowthLedger } from './immersiveGrowthLedger.js';
 import { createImmersiveSituationLedger } from './immersiveSituationLedger.js';
-import { collectImmersiveCharacterMembers } from './relationshipGraph.js';
 
 export function createImmersiveLedgerController({
   state = {},
@@ -202,6 +203,7 @@ export function createImmersiveLedgerController({
       })), { tone: 'active' });
       appendRelationshipArchiveLink(view.body);
     }
+    createWorldCastTopologySection({ container: view.body, state, graph, documentObject });
     renderImmersiveRelationshipGraph(view.body, graph, { documentObject });
     if (relationships.length) {
       appendImmersiveLedgerSection(view.body, '关系卷宗', relationships, { tone: 'active' });

@@ -95,6 +95,12 @@ export function createCustomStoryApprovalController({
     if (sourceRuntimeBlocked) {
       element.append(createSafeDerivativeNotice(review, { createElement }));
     }
+    if (review.requiresCompatibilityAcknowledgement) {
+      element.append(createCompatibilityAcknowledgement(review, matches && saved.acknowledgeCompatibility, {
+        createElement,
+        createButton
+      }));
+    }
     if (Array.isArray(review?.differences) && review.differences.length) {
       element.append(createCompatibilityDifferencesNotice(review.differences, documentObject));
     }
@@ -104,12 +110,6 @@ export function createCustomStoryApprovalController({
       list.className = 'story-custom-approval-list';
       rules.forEach((rule) => list.append(scriptControls.createScriptCard(rule, findCurrentScriptReview(saved, rule, matches))));
       element.append(list);
-    }
-    if (review.requiresCompatibilityAcknowledgement) {
-      element.append(createCompatibilityAcknowledgement(review, matches && saved.acknowledgeCompatibility, {
-        createElement,
-        createButton
-      }));
     }
   }
   function reviewScript(scriptId, decision) {

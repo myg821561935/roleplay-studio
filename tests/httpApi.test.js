@@ -4045,3 +4045,173 @@ test('prompt budget failures preserve actionable details over HTTP and SSE witho
   }
   assert.equal(calls, 0); app.close?.();
 });
+
+test('local request boundary blocks external Host and cross-site API requests', async () => {
+  const app = createApp({ rootDir: await createTestRoot() });
+  const badHost = await request(app, {
+    url: '/api/health',
+    headers: { host: 'evil.example:5178' }
+  });
+  assert.equal(badHost.status, 403);
+  assert.equal(badHost.json().error, 'FORBIDDEN_HOST');
+
+  const crossSite = await request(app, {
+    url: '/api/backups',
+    headers: { host: '127.0.0.1:5178', 'sec-fetch-site': 'cross-site' }
+  });
+  assert.equal(crossSite.status, 403);
+  assert.equal(crossSite.json().error, 'FORBIDDEN_CROSS_SITE');
+
+  const sameOrigin = await request(app, {
+    url: '/api/health',
+    headers: { host: '127.0.0.1:5178', 'sec-fetch-site': 'same-origin' }
+  });
+  assert.equal(sameOrigin.status, 200);
+  app.close?.();
+});
+
+test('GET /api/proxy-image blocks DNS resolution to private IPs and executable MIME responses', async () => {
+  const blockedDnsApp = createApp({
+    rootDir: await createTestRoot(),
+    dnsLookup: async () => [{ address: '127.0.0.1', family: 4 }],
+    fetchImpl: async () => {
+      throw new Error('fetch should not be called when DNS resolves to private IP');
+    }
+  });
+  const dnsBlocked = await request(blockedDnsApp, {
+    url: `/api/proxy-image?url=${encodeURIComponent('https://rebind.example/avatar.png')}`
+  });
+  assert.equal(dnsBlocked.status, 400);
+  assert.equal(dnsBlocked.json().error, 'INVALID_URL');
+  blockedDnsApp.close?.();
+
+  const xssApp = createApp({
+    rootDir: await createTestRoot(),
+    dnsLookup: async () => [{ address: '93.184.216.34', family: 4 }],
+    fetchImpl: async () => new Response('<svg onload="alert(1)"></svg>', {
+      status: 200,
+      headers: { 'content-type': 'image/svg+xml' }
+    })
+  });
+  const rejectedSvg = await request(xssApp, {
+    url: `/api/proxy-image?url=${encodeURIComponent('https://cdn.example/evil.svg')}`
+  });
+  assert.equal(rejectedSvg.status, 415);
+  assert.equal(rejectedSvg.json().error, 'UNSUPPORTED_PROXY_CONTENT_TYPE');
+  xssApp.close?.();
+
+  const pngApp = createApp({
+    rootDir: await createTestRoot(),
+    dnsLookup: async () => [{ address: '93.184.216.34', family: 4 }],
+    fetchImpl: async () => new Response(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), {
+      status: 200,
+      headers: { 'content-type': 'application/octet-stream' }
+    })
+  });
+  const okPng = await request(pngApp, {
+    url: `/api/proxy-image?url=${encodeURIComponent('https://cdn.example/avatar.png')}`
+  });
+  assert.equal(okPng.status, 200);
+  assert.equal(okPng.headers['content-type'], 'image/png');
+  assert.equal(okPng.headers['x-content-type-options'], 'nosniff');
+  assert.match(okPng.headers['content-security-policy'], /sandbox/);
+  pngApp.close?.();
+});
+
+test('backup restore reopens SQLite knowledge graph and supports redactSecrets download', async () => {
+  const rootDir = await createTestRoot();
+  const app = createApp({ rootDir });
+  await request(app, {
+    method: 'PUT',
+    url: '/api/providers',
+    headers: { 'content-type': 'application/json' },
+    body: {
+      activeProviderId: 'p1',
+      providers: [{ id: 'p1', kind: 'openai-compatible', baseUrl: 'https://api.example/v1', apiKey: 'sk-test-secret', model: 'm1' }]
+    }
+  });
+  await request(app, {
+    method: 'PUT',
+    url: '/api/character-card',
+    headers: { 'content-type': 'application/json' },
+    body: { sessionId: 'main', characterCard: { name: '备份前主角' } }
+  });
+  const created = await request(app, {
+    method: 'POST',
+    url: '/api/backups',
+    headers: { 'content-type': 'application/json' },
+    body: { reason: 'phase1-test' }
+  });
+  const backupId = created.json().backup.id;
+
+  const redactedDownload = await request(app, {
+    url: `/api/backups/${encodeURIComponent(backupId)}/download?redactSecrets=1`
+  });
+  assert.equal(redactedDownload.status, 200);
+  const redactedPayload = redactedDownload.json();
+  assert.equal(redactedPayload.containsSecrets, false);
+  assert.equal(redactedPayload.files.some((item) => item.path === 'config/providers.local.json'), false);
+
+  await request(app, {
+    method: 'PUT',
+    url: '/api/character-card',
+    headers: { 'content-type': 'application/json' },
+    body: { sessionId: 'main', characterCard: { name: '临时修改主角' } }
+  });
+  const restored = await request(app, {
+    method: 'POST',
+    url: `/api/backups/${encodeURIComponent(backupId)}/restore`,
+    headers: { 'content-type': 'application/json' },
+    body: {}
+  });
+  assert.equal(restored.status, 200);
+
+  const afterRestore = await request(app, { url: '/api/sessions/main/knowledge-graph?depth=2' });
+  assert.equal(afterRestore.status, 200);
+  assert.ok(afterRestore.json().graph.nodes.some((node) => node.name === '备份前主角'));
+  app.close?.();
+});
+
+test('concurrent settings update does not get overwritten by an in-flight streamed turn', async () => {
+  const rootDir = await createTestRoot();
+  let releaseStream;
+  let streamStartedResolve;
+  const streamStarted = new Promise((resolve) => { streamStartedResolve = resolve; });
+  const app = createApp({
+    rootDir,
+    providerClient: {
+      stream: async ({ onToken }) => {
+        streamStartedResolve();
+        await new Promise((resolve) => { releaseStream = resolve; });
+        await onToken('门外风声停了下来。');
+        return { content: '门外风声停了下来。' };
+      },
+      complete: async () => ({ content: '{"facts":[]}' })
+    }
+  });
+  await saveHttpProvider(app);
+
+  const streamPromise = request(app, {
+    method: 'POST',
+    url: '/api/chat/stream',
+    headers: { 'content-type': 'application/json' },
+    body: { sessionId: 'main', content: '我侧耳倾听。' }
+  });
+  await streamStarted;
+
+  const settingsPromise = request(app, {
+    method: 'PUT',
+    url: '/api/session/settings',
+    headers: { 'content-type': 'application/json' },
+    body: { sessionId: 'main', settings: { authorNote: '流式期间新增的作者注释' } }
+  });
+  releaseStream();
+
+  const [streamRes, settingsRes] = await Promise.all([streamPromise, settingsPromise]);
+  assert.equal(streamRes.status, 200);
+  assert.equal(settingsRes.status, 200);
+
+  const stateRes = await request(app, { url: '/api/state?sessionId=main' });
+  assert.equal(stateRes.json().session.settings.authorNote, '流式期间新增的作者注释');
+  app.close?.();
+});

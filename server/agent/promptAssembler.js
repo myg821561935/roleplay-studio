@@ -16,6 +16,7 @@ import {
   resolveCharacterContentMode
 } from '../character/characterContentMode.js';
 
+import { prepareJourney, isJourney, conflictsWithJourney } from './journeyGuard.js';
 import { estimateTokens } from './token.js';
 import { buildResponseContractPrompt, normalizeResponseLengthMode } from './responseContract.js';
 import { normalizeFactCards } from './factCards.js';
@@ -44,6 +45,7 @@ import {
 import { buildMvuPatchPrompt } from '../compat/mvuProtocol.js';
 import { applyPromptTransforms } from '../compat/lightFrontendRuntime.js';
 import { applyConditionalDirectives } from '../compat/conditionalDirective.js';
+import { applySpatialCognitionFilter } from './spatialCognitionFilter.js';
 import {
   filterNarrativeContextMessages,
   renderNarrativeHardFactsPrompt,
@@ -64,7 +66,8 @@ import {
 } from './promptBudget.js';
 import {
   describeWorldBookPositionCompatibility,
-  normalizeWorldBookPosition
+  normalizeWorldBookPosition,
+  resolveWorldBookOutletName
 } from './worldBookPosition.js';
 
 export function assemblePrompt({
@@ -106,7 +109,16 @@ export function assemblePrompt({
   const conditionalResult = applyConditionalDirectives(playableWorldBook.entries, memory?.lightFrontendState || {});
   const safeWorldBook = conditionalResult.entries;
   const characterContentMode = resolveCharacterContentMode(characterCard, safeWorldBook);
-  const safeMessages = filterNarrativeContextMessages(messages, memory);
+  const rawSafeMessages = filterNarrativeContextMessages(messages, memory);
+  const spatialCognition = applySpatialCognitionFilter({
+    messages: rawSafeMessages,
+    targetSpeaker,
+    memory,
+    groupMembers,
+    characterCard,
+    options
+  });
+  const safeMessages = spatialCognition.messages;
   const promptUserName = resolvePromptUserName(persona, memory);
   const promptCharacterName = resolvePromptCharacterName(characterCard, memory, characterContentMode);
   const recentPairs = Number(options.recentPairs ?? 8);
@@ -221,7 +233,9 @@ export function assemblePrompt({
     triggered: triggeredBudget.report,
     playableCompilation: playableWorldBook.report
   };
+  const journeyMode = options.promptExecutionMode !== 'faithful' && isJourney(messages, userMessage);
   const renderablePromptModules = getRenderablePromptModules(safePromptModules)
+    .filter(module => !journeyMode || !conflictsWithJourney(module))
     .sort(comparePromptModuleSequence);
   const hasCommunityPresetBundle = renderablePromptModules.some((module) => (
     Boolean(module?.extensions?.sillyTavernPreset?.presetTitle)
@@ -302,6 +316,28 @@ export function assemblePrompt({
   });
   const closedLoopPrompt = renderSolvedQuestionClosurePrompt(memory);
 
+  // 扫描当前预设与角色卡中声明的 {{outlet::name}} 插槽，构建 Named Outlets 映射
+  const outletMacroPattern = /\{\{\s*outlet(?:::|:)\s*([^}]+?)\s*\}\}/gi;
+  const consumedOutlets = new Set();
+  const collectOutletsFromText = (raw) => {
+    for (const match of String(raw || '').matchAll(outletMacroPattern)) {
+      const key = String(match[1] || '').trim().toLowerCase();
+      if (key) consumedOutlets.add(key);
+    }
+  };
+  renderedPromptModules.forEach((module) => collectOutletsFromText(module?.content));
+  for (const field of ['description', 'personality', 'scenario', 'systemPrompt', 'postHistoryInstructions']) {
+    collectOutletsFromText(characterCard?.[field]);
+  }
+  const outletsMap = {};
+  for (const card of injectedCards) {
+    if (normalizeWorldBookPosition(card.position) !== 'outlet') continue;
+    const outletKey = resolveWorldBookOutletName(card).toLowerCase();
+    if (!outletKey) continue;
+    const section = `## ${card.title}\n${card.content}`;
+    outletsMap[outletKey] = outletsMap[outletKey] ? `${outletsMap[outletKey]}\n\n${section}` : section;
+  }
+
   // 宏展开上下文
   const promptVariables = {};
   const promptVariableAudit = [];
@@ -313,6 +349,7 @@ export function assemblePrompt({
     messages: safeMessages,
     userMessage,
     worldBook: safeWorldBook,
+    outlets: outletsMap,
     templates,
     customArrays,
     lightFrontendState: memory?.lightFrontendState || {},
@@ -379,10 +416,18 @@ export function assemblePrompt({
   // - after_eff: 扩展模块/预设提示词之后渲染
   const beforeCharCards = topCards.filter((card) => normalizeWorldBookPosition(card.position) === 'before_character');
   const beforeEffCards = topCards.filter((card) => normalizeWorldBookPosition(card.position) === 'before_eff');
-  const afterEffCards = topCards.filter((card) => normalizeWorldBookPosition(card.position) === 'after_eff');
+  const afterEffCards = topCards.filter((card) => {
+    const pos = normalizeWorldBookPosition(card.position);
+    if (pos === 'after_eff') return true;
+    if (pos === 'outlet') {
+      const outletKey = resolveWorldBookOutletName(card).toLowerCase();
+      return !outletKey || !consumedOutlets.has(outletKey);
+    }
+    return false;
+  });
   const afterCharCards = topCards.filter((card) => {
     const pos = normalizeWorldBookPosition(card.position);
-    return pos !== 'before_character' && pos !== 'before_eff' && pos !== 'after_eff';
+    return pos !== 'before_character' && pos !== 'before_eff' && pos !== 'after_eff' && pos !== 'outlet';
   });
 
   const beforeCharCardsText = beforeCharCards.length
@@ -451,7 +496,7 @@ export function assemblePrompt({
     })
   ].filter(Boolean);
 
-  const dynamicContextTailSections = !enhancements.memoryRecall ? [] : faithful ? [compactFaithfulMemory([renderWorldState(worldStateCompilation.worldState), renderRollingSummary(rollingSummary), renderNarrativeHardFactsPrompt(memory), renderEpisodicMemory(memoryContext), renderVectorMemory(vectorHits)])].filter(Boolean) : [
+  const dynamicContextTailSections = !enhancements.memoryRecall ? [] : faithful ? [compactFaithfulMemory([renderWorldState(worldStateCompilation.worldState), renderRollingSummary(rollingSummary), renderNarrativeHardFactsPrompt(memory), renderEpisodicMemory(memoryContext), renderVectorMemory(vectorHits), limitTextToTokenBudget(renderDataBankMemory(memoryContext?.dataBankHits), 480)])].filter(Boolean) : [
     renderWorldState(worldStateCompilation.worldState),
     renderNarrativeRepairPrompt(memory),
     closedLoopPrompt,
@@ -459,14 +504,18 @@ export function assemblePrompt({
     renderRollingSummary(rollingSummary),
     limitTextToTokenBudget(renderEpisodicMemory(memoryContext), maxPromptTokens ? 480 : null),
     renderVectorMemory(vectorHits),
+    limitTextToTokenBudget(renderDataBankMemory(memoryContext?.dataBankHits), maxPromptTokens ? 480 : 600),
     enhancements.npcSimulation ? simulationPrompt : '',
     cardRuntimePrompt
   ].filter(Boolean);
 
   if (enhancements.npcSimulation && (faithful || !enhancements.memoryRecall) && options.agentEnhancements?.npcSimulation === true) dynamicContextTailSections.push(simulationPrompt);
 
-  const interactionProtocolSections = faithful ? [] : [
+  const interactionProtocolSections = faithful
+    ? [spatialCognition.promptConstraint].filter(Boolean)
+    : [
     renderSpeakerInstruction({ groupMembers, targetSpeaker, characterCard }),
+    spatialCognition.promptConstraint,
     renderRoleplayPresentationContract(turnIntent),
     enhancements.actionSuggestions ? renderRecommendationInstruction({
       characterCard: expandedCharacterCard,
@@ -640,7 +689,7 @@ export function assemblePrompt({
       _promptKind: 'dynamic-context-tail',
       _promptOptional: true
     }] : []),
-    ...(renderAgreementGuard(memory, userMessage) ? [{ role: 'system', content: renderAgreementGuard(memory, userMessage), _promptKind: 'agreement-guard' }] : []),
+    ...(renderAgreementGuard(memory, userMessage, options) ? [{ role: 'system', content: renderAgreementGuard(memory, userMessage, options), _promptKind: 'agreement-guard' }] : []),
     ...(interactionProtocolSections.length ? [{
       role: 'system',
       content: interactionProtocolSections.join('\n\n'),
@@ -795,6 +844,14 @@ export function assemblePrompt({
       roleplayMode === 'director' ? '仅在玩家明确授权的共创范围内补写主角行为。' : '玩家未给出具体台词时，可概述其已声明的询问，不擅自增添自我介绍、承诺、情绪、内心或下一步行动。'
     ].filter(Boolean).join('\n') });
     assembledMessages.push(finalUserMessage);
+    const directorGuidance = String(options.transientDirectorGuidance || '').trim().slice(0, 400);
+    if (directorGuidance) {
+      assembledMessages.push({
+        role: 'system',
+        _promptKind: 'director-guidance',
+        content: `# 本轮重生成导演微调指令\n${directorGuidance}\n（仅对本轮重生成生效，严守既有事实与角色性格底线。）`
+      });
+    }
   }
 
   assembledMessages.push(...afterUserInjections);
@@ -833,6 +890,7 @@ export function assemblePrompt({
     if (before !== message.content) changes.record('主角身份', message._promptKind || message.role, before, message.content);
   }
   const sourceConflicts = inspectSourceConflicts({ modules: expandedPromptModules, characterCard: expandedCharacterCard, messages: recentMessages });
+  const journey = journeyMode && prepareJourney(assembledMessages, messages || [], userMessage, injectedCards);
   const initialPromptBudgetCompilation = (preserveSources ? enforceFaithfulPromptBudget : enforcePromptMessageBudget)(assembledMessages, { maxTokens: maxPromptTokens });
   const integrityCompilation = removeIncompleteCommunityPresetBundles(
     initialPromptBudgetCompilation,
@@ -859,6 +917,7 @@ export function assemblePrompt({
   const tokenEstimate = estimateTokens(budgetedMessages.map((message) => `${message.role}: ${message.content}`).join('\n'));
   return {
     messages: budgetedMessages,
+    ...(journey ? { journey } : {}),
     tokenEstimate,
     injectedCards,
     sections: {
@@ -918,7 +977,7 @@ export function assemblePrompt({
         worldBookActivation: finalizedWorldBookActivation
       }) },
       worldBookPositionCompatibility: injectedCards
-        .map(describeWorldBookPositionCompatibility)
+        .map((card) => describeWorldBookPositionCompatibility(card, { consumedOutlets }))
         .filter(Boolean),
       promptVariableWrites: {
         appliedCount: promptVariableAudit.length,
@@ -945,6 +1004,7 @@ export function assemblePrompt({
         .filter((id) => !retainedInjectedCardIdSet.has(id)),
       worldBookActivation: finalizedWorldBookActivation,
       worldBookBudget,
+      spatialIsolation: spatialCognition.isolatedReport,
       promptRegexTransforms: regexTransforms
         .filter((rule) => rule?.enabled !== false && rule?.promptOnly === true)
         .map((rule) => rule.id)
@@ -1611,6 +1671,18 @@ function renderVectorMemory(hits) {
     lines.push(`## 片段 ${idx + 1} [${role}]\n${String(hit.content).trim()}`);
   });
   lines.push('以上为基于当前输入检索到的历史相关片段，可用于参考但不要直接复制。');
+  return lines.join('\n\n');
+}
+
+function renderDataBankMemory(hits) {
+  const safeHits = Array.isArray(hits) ? hits.filter((h) => h && String(h.content || '').trim()) : [];
+  if (!safeHits.length) return '';
+  const lines = ['# 资料库检索片段 (Data Bank)'];
+  safeHits.forEach((hit, idx) => {
+    const title = String(hit.title || '设定资料').trim();
+    const scope = hit.scopeType === 'global' ? '全局' : hit.scopeType === 'session' ? '本局' : '剧本';
+    lines.push(`## [${scope}] ${title} (${idx + 1})\n${String(hit.content).trim()}`);
+  });
   return lines.join('\n\n');
 }
 

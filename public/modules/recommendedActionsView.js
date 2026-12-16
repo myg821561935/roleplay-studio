@@ -8,6 +8,7 @@ const PRIMARY_ACTION_COUNT = 3;
 
 export function createRecommendedActionsViewNode({
   actions,
+  actionOptions = [],
   actionPresentation = null,
   message = {},
   roleplayPanels = {},
@@ -23,6 +24,7 @@ export function createRecommendedActionsViewNode({
   const fallbackPresentation = resolveActionPanelPresentation(characterCard, session);
   const presentation = normalizeRecommendedActionPresentation(actionPresentation, fallbackPresentation);
   const suggestedActions = normalizedActions.filter((action) => !isCustomRecommendedAction(action));
+  const optionMetaByText = buildOptionMetaLookup(actionOptions);
 
   const wrap = documentObject.createElement('div');
   wrap.className = 'recommended-actions narrative-choice-panel';
@@ -34,7 +36,13 @@ export function createRecommendedActionsViewNode({
   const heading = documentObject.createElement('strong');
   heading.className = 'recommended-actions-label';
   heading.textContent = presentation.title;
-  header.append(heading);
+  const fateTrigger = documentObject.createElement('button');
+  fateTrigger.type = 'button';
+  fateTrigger.className = 'fate-check-trigger';
+  fateTrigger.dataset.fateCheckRoll = 'true';
+  fateTrigger.title = '抽取天机灵签（D20 命运检定）并可带入本轮行动';
+  fateTrigger.textContent = '🎲 天机灵签';
+  header.append(heading, fateTrigger);
 
   const situation = documentObject.createElement('p');
   situation.className = 'recommended-actions-situation';
@@ -43,10 +51,10 @@ export function createRecommendedActionsViewNode({
   const list = documentObject.createElement('div');
   list.className = 'recommended-actions-list';
   suggestedActions.slice(0, PRIMARY_ACTION_COUNT).forEach((text, index) => {
-    list.append(createSuggestedActionButton(documentObject, text, index));
+    list.append(createSuggestedActionButton(documentObject, text, index, optionMetaByText.get(text)));
   });
   list.append(createCustomActionRow(documentObject, Math.min(suggestedActions.length, PRIMARY_ACTION_COUNT)));
-  const moreActions = createMoreActionsNode(documentObject, suggestedActions.slice(PRIMARY_ACTION_COUNT));
+  const moreActions = createMoreActionsNode(documentObject, suggestedActions.slice(PRIMARY_ACTION_COUNT), optionMetaByText);
   if (moreActions) list.append(moreActions);
 
   wrap.append(header, situation, list);
@@ -82,7 +90,7 @@ export function isCustomRecommendedAction(value) {
   return CUSTOM_ACTION_PATTERN.test(String(value || '').replace(/\s+/gu, '').trim());
 }
 
-function createSuggestedActionButton(documentObject, text, index) {
+function createSuggestedActionButton(documentObject, text, index, optionMeta = null) {
   const strategy = resolveActionStrategy(text);
   const button = documentObject.createElement('button');
   button.type = 'button';
@@ -90,11 +98,11 @@ function createSuggestedActionButton(documentObject, text, index) {
   button.dataset.recommendedAction = text;
   button.dataset.actionStrategy = strategy;
   button.setAttribute?.('aria-label', `行动选项 ${index + 1}，${strategy}：${text}`);
-  button.append(createNumber(documentObject, index), createCopy(documentObject, text, strategy));
+  button.append(createNumber(documentObject, index), createCopy(documentObject, text, strategy, optionMeta));
   return button;
 }
 
-function createMoreActionsNode(documentObject, actions) {
+function createMoreActionsNode(documentObject, actions, optionMetaByText = new Map()) {
   if (!actions.length) return null;
   const details = documentObject.createElement('details');
   details.className = 'recommendation-more-actions';
@@ -103,7 +111,7 @@ function createMoreActionsNode(documentObject, actions) {
   const list = documentObject.createElement('div');
   list.className = 'recommendation-more-list';
   actions.forEach((text, index) => {
-    list.append(createSuggestedActionButton(documentObject, text, PRIMARY_ACTION_COUNT + 1 + index));
+    list.append(createSuggestedActionButton(documentObject, text, PRIMARY_ACTION_COUNT + 1 + index, optionMetaByText.get(text)));
   });
   details.append(summary, list);
   return details;
@@ -140,20 +148,53 @@ function createNumber(documentObject, index) {
   return number;
 }
 
-function createCopy(documentObject, text, strategy = '') {
+function createCopy(documentObject, text, strategy = '', optionMeta = null) {
   const copy = documentObject.createElement('span');
   copy.className = 'recommendation-copy';
+  const badges = documentObject.createElement('span');
+  badges.className = 'recommendation-badges';
   if (strategy) {
     const badge = documentObject.createElement('span');
     badge.className = 'recommendation-strategy';
     badge.textContent = strategy;
-    copy.append(badge);
+    badges.append(badge);
   }
+  const riskMeta = resolveRiskBadge(optionMeta?.risk);
+  if (riskMeta) {
+    const riskBadge = documentObject.createElement('span');
+    riskBadge.className = `recommendation-risk-badge ${riskMeta.className}`;
+    riskBadge.textContent = riskMeta.label;
+    badges.append(riskBadge);
+  }
+  if (optionMeta?.resolvesNode === true) {
+    const advanceBadge = documentObject.createElement('span');
+    advanceBadge.className = 'recommendation-advance-badge';
+    advanceBadge.textContent = '✦ 主线';
+    badges.append(advanceBadge);
+  }
+  if (badges.children.length) copy.append(badges);
   const content = documentObject.createElement('span');
   content.className = 'recommendation-text';
   content.textContent = text;
   copy.append(content);
   return copy;
+}
+
+function buildOptionMetaLookup(actionOptions) {
+  const map = new Map();
+  (Array.isArray(actionOptions) ? actionOptions : []).forEach((opt) => {
+    const key = String(opt?.text || '').trim();
+    if (key && !map.has(key)) map.set(key, opt);
+  });
+  return map;
+}
+
+function resolveRiskBadge(risk) {
+  const value = String(risk || '').trim().toLowerCase();
+  if (value === 'high' || value === 'extreme' || value === 'critical') return { label: '高危', className: 'is-risk-high' };
+  if (value === 'medium' || value === 'moderate') return { label: '博弈', className: 'is-risk-medium' };
+  if (value === 'low') return { label: '稳健', className: 'is-risk-low' };
+  return null;
 }
 
 export function resolveActionStrategy(value) {

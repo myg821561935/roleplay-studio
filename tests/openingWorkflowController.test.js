@@ -347,3 +347,27 @@ test('background pack matching and visual preset fallback stay deterministic', (
     ...VISUAL_PRESETS.neutral
   });
 });
+
+test('bound built-in story packs resolve full prologue templates instead of empty custom shells', () => {
+  const state = createState();
+  state.session.basePackId = 'xuanhuan';
+  state.contentPacks = [{
+    id: 'xuanhuan',
+    title: '神荒玄幻内容包',
+    description: '武道、秘境、榜单、旧案',
+    custom: false
+  }];
+  state.prologueTemplate.genres.xuanhuan = {
+    title: '玄幻开局',
+    subtitle: '神荒秘境',
+    tagline: '测试玄幻',
+    fields: { name: { label: '姓名' }, realm: { label: '境界' } },
+    destinyCards: { cards: [{ id: 'fate-1', title: '天命' }] }
+  };
+  const harness = createHarness({ state });
+
+  const resolved = harness.controller.resolvePrologueTemplate();
+  assert.equal(resolved.genre, 'xuanhuan');
+  assert.equal(resolved.tpl, state.prologueTemplate.genres.xuanhuan);
+  assert.ok(resolved.tpl.fields.name);
+});

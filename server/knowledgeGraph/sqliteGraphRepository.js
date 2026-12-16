@@ -316,6 +316,15 @@ export class SQLiteGraphRepository {
     this.closed = true;
   }
 
+  reopen() {
+    this.close();
+    mkdirSync(path.dirname(this.filePath), { recursive: true });
+    this.database = new DatabaseSync(this.filePath);
+    this.database.exec('PRAGMA foreign_keys = ON; PRAGMA journal_mode = DELETE; PRAGMA synchronous = FULL;');
+    this.closed = false;
+    this.ensureSchema();
+  }
+
   upsertNode(sessionId, input, timestamp) {
     const node = normalizeGraphNode(input);
     this.database.prepare(`

@@ -81,3 +81,29 @@ test('preserves immersive option parsing outside prose blocks', () => {
   assert.match(html, /class="immersive-option-item"/);
   assert.doesNotMatch(html, /narrative-block--narration/);
 });
+
+test('renders scene time/location headings and bracket stamps into unindented banners and accepts jpg/webp/gif portraits', () => {
+  const sceneHtml = renderNarrativeMarkdown(
+    '# 故事时间｜所在地点\n\n**元会历 3726 年·腊月二十三·未时初刻**\n**南离火洲·北境边缘·古战场·葬仙坡外围**\n\n灵舟化作一道赤虹。'
+  );
+  assert.match(sceneHtml, /narrative-scene-banner/);
+  assert.match(sceneHtml, /narrative-scene-kicker">故事时间｜所在地点/);
+  assert.match(sceneHtml, /元会历 3726 年·腊月二十三·未时初刻/);
+  assert.match(sceneHtml, /南离火洲·北境边缘·古战场·葬仙坡外围/);
+  assert.doesNotMatch(sceneHtml, /# 故事时间/);
+
+  const bracketHtml = renderNarrativeMarkdown('【腊月（冬至后）｜南离火洲·中央区域·血海浮岛】\n\n热浪扑面而来。');
+  assert.match(bracketHtml, /narrative-scene-banner/);
+  assert.match(bracketHtml, /腊月（冬至后）/);
+
+  const assetId = 'b'.repeat(64);
+  const jpgHtml = renderNarrativeMarkdown('绯月：“请随我来。”', {
+    portraitBySpeaker: { 绯月: `/api/character-images/${assetId}.jpg` }
+  });
+  assert.match(jpgHtml, new RegExp(`class="narrative-speaker-avatar" src="/api/character-images/${assetId}\\.jpg"`));
+});
+
+test('marks multi-line structured metadata blocks as unindented', () => {
+  const html = renderNarrativeMarkdown('**时间**：未时初刻\n**地点**：葬仙坡外围');
+  assert.match(html, /narrative-block--unindented/);
+});

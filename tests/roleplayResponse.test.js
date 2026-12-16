@@ -390,3 +390,16 @@ test('empty plot wrappers do not discard actual prose or expose hidden control t
  assert.equal(parsed.content,'她把信交给乙。');assert.doesNotMatch(parsed.content,/隐藏推演|清晨/);
  assert.equal(parseRoleplayResponse('<plot></plot><thinking>隐藏推演</thinking>').content,'');
 });
+
+test('does not mistake bracketed scene time/location headers for character speakers', () => {
+  const raw = '【腊月（冬至后）｜南离火洲·中央区域·血海浮岛】\n\n元会历三千七百二十六年，腊月二十三，午时三刻。';
+  for (const parsed of [parseRoleplayResponse(raw), extractRoleplayPresentation(raw)]) {
+    assert.equal(parsed.speaker, '');
+    assert.match(parsed.content, /^【腊月（冬至后）｜南离火洲·中央区域·血海浮岛】/);
+  }
+  const speakerRaw = '【绯月】\n“道友请随我来。”';
+  for (const parsed of [parseRoleplayResponse(speakerRaw), extractRoleplayPresentation(speakerRaw)]) {
+    assert.equal(parsed.speaker, '绯月');
+    assert.equal(parsed.content, '“道友请随我来。”');
+  }
+});

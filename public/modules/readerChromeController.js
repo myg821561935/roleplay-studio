@@ -1,3 +1,5 @@
+import { getCharacterPortraitUrl } from './characterPresentation.js';
+
 export function createReaderChromeController({
   state,
   els,
@@ -19,9 +21,10 @@ export function createReaderChromeController({
     const chapterEl = documentObject.getElementById('reader-card-chapter');
     const tagsEl = documentObject.getElementById('reader-card-tags');
     const dividerEl = documentObject.querySelector('.reader-card-divider');
+    const hexEl = documentObject.querySelector?.('.reader-card-hex');
     const currentSessionId = getCurrentSessionId();
+    const sessionTitle = String(getSessionDisplayTitle(currentSessionId, state.sessionSummaries) || '').trim();
     if (nameEl) {
-      const sessionTitle = getSessionDisplayTitle(currentSessionId, state.sessionSummaries);
       nameEl.textContent = sessionTitle || '角色剧场';
     }
     const arc = String(state.session?.memory?.narrativeState?.activeArc || '').trim();
@@ -32,9 +35,40 @@ export function createReaderChromeController({
     if (dividerEl) dividerEl.style.display = arc ? '' : 'none';
     if (tagsEl) {
       const packId = getAppliedContentPackId();
-      const packTitle = packId ? getContentPackTitle(packId, '') : '';
-      tagsEl.textContent = packTitle;
-      tagsEl.style.display = packTitle ? '' : 'none';
+      const packTitle = String(packId ? getContentPackTitle(packId, '') : '').trim();
+      const badgeLabel = packTitle && !isDuplicatePackTitle(sessionTitle, packTitle)
+        ? packTitle
+        : resolveSecondarySessionBadge(state.session);
+      tagsEl.textContent = badgeLabel;
+      tagsEl.style.display = badgeLabel ? '' : 'none';
+    }
+    syncHeaderHexPortrait(hexEl, state.config?.characterCard || state.session?.config?.characterCard, documentObject);
+
+    const personaNameEl = documentObject.getElementById('topbar-persona-name');
+    const personaShortcutEl = documentObject.getElementById('topbar-persona-shortcut');
+    const personaCircleEl = personaShortcutEl?.querySelector('.user-avatar-circle');
+    const rawPersonaName = String(
+      state.config?.persona?.name
+      || state.session?.config?.persona?.name
+      || state.session?.memory?.worldState?.protagonist?.name
+      || ''
+    ).trim();
+    const hasCustomPersona = Boolean(rawPersonaName) && rawPersonaName !== '玩家人设';
+    const personaName = hasCustomPersona ? rawPersonaName : '玩家人设';
+    if (personaNameEl) personaNameEl.textContent = personaName;
+    if (personaShortcutEl) personaShortcutEl.title = `玩家化身：${personaName}（点击编辑）`;
+    if (personaCircleEl) {
+      personaCircleEl.classList?.toggle?.('is-default-persona', !hasCustomPersona);
+      if (personaCircleEl.dataset) {
+        personaCircleEl.dataset.initial = hasCustomPersona ? (Array.from(rawPersonaName)[0] || '我') : '';
+      }
+    }
+
+    const healthBtn = documentObject.getElementById('topbar-health-shortcut');
+    if (healthBtn) {
+      const checks = Array.isArray(state.sessionHealth?.checks) ? state.sessionHealth.checks : [];
+      const hasAlert = checks.some((item) => item?.status && item.status !== 'ok' && item.status !== 'healthy');
+      healthBtn.classList.toggle('has-alert', hasAlert);
     }
   }
 
@@ -104,6 +138,18 @@ export function createReaderChromeController({
       });
     }
 
+    const healthShortcut = documentObject.getElementById('topbar-health-shortcut');
+    if (healthShortcut && healthShortcut.dataset.bound !== 'true') {
+      healthShortcut.dataset.bound = 'true';
+      healthShortcut.addEventListener('click', () => openReaderTab('health'));
+    }
+
+    const personaShortcut = documentObject.getElementById('topbar-persona-shortcut');
+    if (personaShortcut && personaShortcut.dataset.bound !== 'true') {
+      personaShortcut.dataset.bound = 'true';
+      personaShortcut.addEventListener('click', () => openReaderTab('persona'));
+    }
+
     const toggleBtn = documentObject.getElementById('toggle-session-settings');
     const wrapper = documentObject.querySelector('.chat-header-controls-wrapper');
     if (toggleBtn && wrapper && toggleBtn.dataset.bound !== 'true') {
@@ -121,4 +167,82 @@ export function createReaderChromeController({
     bindReaderRail,
     syncActiveRailBtn
   };
+}
+
+function isDuplicatePackTitle(sessionTitle, packTitle) {
+  const sessionCore = String(sessionTitle || '')
+    .replace(/\s*[·・-]\s*新卷$/u, '')
+    .replace(/\s+/gu, '')
+    .trim();
+  const packCore = String(packTitle || '')
+    .replace(/\s*[·・-]\s*新卷$/u, '')
+    .replace(/\s+/gu, '')
+    .trim();
+  if (!packCore) return false;
+  return sessionCore === packCore || String(sessionTitle || '').trim() === String(packTitle || '').trim();
+}
+
+function resolveSecondarySessionBadge(session) {
+  const location = extractSessionLocationBadge(session);
+  if (location) return location;
+  const messages = Array.isArray(session?.messages) ? session.messages : [];
+  const turnCount = messages.filter((item) => item?.role === 'assistant').length;
+  return turnCount > 0 ? `第 ${turnCount} 回` : '';
+}
+
+function extractSessionLocationBadge(session) {
+  const worldState = session?.memory?.worldState || {};
+  const explicitLocation = String(worldState.currentLocation || worldState.location || '').trim();
+  if (explicitLocation) return compactLocationLabel(explicitLocation);
+
+  const messages = Array.isArray(session?.messages) ? session.messages : [];
+  for (let i = messages.length - 1; i >= 0; i -= 1) {
+    const msg = messages[i];
+    if (msg?.role !== 'assistant') continue;
+    const speaker = String(msg.speaker || '').trim();
+    if (/[｜|]/u.test(speaker)) {
+      const right = speaker.split(/[｜|]/u).pop()?.trim();
+      if (right) return compactLocationLabel(right);
+    }
+    const content = String(msg.content || '');
+    const sceneMatch = content.match(/#\s*(?:故事时间|所在地点)[^\n]*\n+(?:\*\*[^*\n]+\*\*\s*\n+)?\*\*([^*\n]+)\*\*/u);
+    if (sceneMatch?.[1]) {
+      return compactLocationLabel(sceneMatch[1]);
+    }
+    const bracketMatch = content.match(/^\s*【[^】\n｜|]+[｜|]([^】\n]+)】/mu);
+    if (bracketMatch?.[1]) {
+      return compactLocationLabel(bracketMatch[1]);
+    }
+  }
+  return '';
+}
+
+function compactLocationLabel(value) {
+  const cleaned = String(value || '').replace(/\*\*/gu, '').trim();
+  if (!cleaned) return '';
+  const parts = cleaned.split(/\s*[·・]\s*/u).filter(Boolean);
+  const compact = parts.length > 2 ? parts.slice(-2).join(' · ') : cleaned;
+  return compact.length > 20 ? `${compact.slice(0, 19)}…` : compact;
+}
+
+function syncHeaderHexPortrait(hexEl, characterCard, documentObject) {
+  if (!hexEl) return;
+  const portraitUrl = getCharacterPortraitUrl(characterCard);
+  hexEl.classList?.toggle?.('has-portrait', Boolean(portraitUrl));
+  const existing = hexEl.querySelector?.('.reader-card-hex-img');
+  if (portraitUrl) {
+    if (existing) {
+      existing.src = portraitUrl;
+      return;
+    }
+    if (typeof documentObject?.createElement === 'function' && typeof hexEl.append === 'function') {
+      const img = documentObject.createElement('img');
+      img.className = 'reader-card-hex-img';
+      img.src = portraitUrl;
+      img.alt = '';
+      hexEl.append(img);
+    }
+    return;
+  }
+  existing?.remove?.();
 }

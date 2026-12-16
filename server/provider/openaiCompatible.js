@@ -48,22 +48,35 @@ export function buildOpenAICompatibleRequest({ provider, messages, stream = fals
   const url = `${baseUrl}/chat/completions`;
   const body = {
     model: validated.model,
-    messages: validated.messages,
+    messages: applyOpenAICachingBreakpoints(validated.messages, provider),
     temperature: Number(provider.temperature ?? 0.9),
     max_tokens: Number(provider.maxTokens ?? 2000)
   };
   if (provider.responseFormat==='json_object') body.response_format={type:'json_object'};
   for (const [key, wire, min, max] of [
-    ['topP', 'top_p', 0, 1], ['frequencyPenalty', 'frequency_penalty', -2, 2],
-    ['presencePenalty', 'presence_penalty', -2, 2], ['seed', 'seed', Number.MIN_SAFE_INTEGER, Number.MAX_SAFE_INTEGER]
+    ['topP', 'top_p', 0, 1],
+    ['topK', 'top_k', 1, 1000],
+    ['minP', 'min_p', 0, 1],
+    ['repetitionPenalty', 'repetition_penalty', 0.1, 3],
+    ['frequencyPenalty', 'frequency_penalty', -2, 2],
+    ['presencePenalty', 'presence_penalty', -2, 2],
+    ['seed', 'seed', Number.MIN_SAFE_INTEGER, Number.MAX_SAFE_INTEGER]
   ]) {
     if (provider[key] === undefined || provider[key] === null || provider[key] === '') continue;
     const value = Number(provider[key]);
-    if (!Number.isFinite(value) || value < min || value > max || (key === 'seed' && !Number.isSafeInteger(value))) throw new Error(`Invalid provider ${key}`);
+    const needsInt = key === 'seed' || key === 'topK';
+    if (!Number.isFinite(value) || value < min || value > max || (needsInt && !Number.isSafeInteger(value))) throw new Error(`Invalid provider ${key}`);
     body[wire] = value;
+  }
+  if (Array.isArray(provider.stopSequences) && provider.stopSequences.length) {
+    body.stop = provider.stopSequences.map(String).filter(Boolean).slice(0, 8);
   }
   const reasoningMode = resolveDeepSeekReasoningMode(provider, validated.messages);
   if (reasoningMode !== 'auto') body.thinking = { type: reasoningMode };
+  const effort = String(provider.reasoningEffort || '').trim().toLowerCase();
+  if (['low', 'medium', 'high'].includes(effort) && reasoningMode !== 'disabled') {
+    body.reasoning_effort = effort;
+  }
   if (stream) body.stream = true;
   if (Array.isArray(tools) && tools.length) {
     body.tools = tools.map((tool) => ({
@@ -107,15 +120,16 @@ export async function callOpenAICompatible({ provider, messages, fetchImpl = fet
   }
 }
 
-export async function streamOpenAICompatible({ provider, messages, onToken, fetchImpl = fetch, signal = null, tools = null }) {
+export async function streamOpenAICompatible({ provider, messages, onToken, onReasoning, fetchImpl = fetch, signal = null, tools = null }) {
   try {
-    return await streamOpenAICompatibleOnce({ provider, messages, onToken, fetchImpl, signal, tools });
+    return await streamOpenAICompatibleOnce({ provider, messages, onToken, onReasoning, fetchImpl, signal, tools });
   } catch (error) {
     if (!shouldRetryWithoutReasoning({ error, provider, messages })) throw error;
     const result = await streamOpenAICompatibleOnce({
       provider: { ...provider, reasoningMode: 'disabled' },
       messages,
       onToken,
+      onReasoning,
       tools,
       fetchImpl,
       signal
@@ -131,7 +145,7 @@ async function callOpenAICompatibleOnce({ provider, messages, fetchImpl, tools, 
   return readOpenAICompatibleResponse(response);
 }
 
-async function streamOpenAICompatibleOnce({ provider, messages, onToken, fetchImpl, signal, tools }) {
+async function streamOpenAICompatibleOnce({ provider, messages, onToken, onReasoning, fetchImpl, signal, tools }) {
   const { url, init } = buildOpenAICompatibleRequest({ provider, messages, stream: true, tools });
   const response = await fetchImpl(url, signal ? { ...init, signal } : init);
   if (!response.ok) {
@@ -146,14 +160,21 @@ async function streamOpenAICompatibleOnce({ provider, messages, onToken, fetchIm
   const decoder = new TextDecoder();
   let buffer = '';
   let content = '';
+  let reasoning = '';
   let reasoningObserved = false;
   let finishReason = '';
+  let usage = null;
   const toolDeltas = new Map();
 
   const consumeEvent = async (eventText) => {
     const delta = readStreamDelta(eventText);
     if (!delta) return;
+    if (delta.usage) usage = delta.usage;
     if (delta.reasoningObserved) reasoningObserved = true;
+    if (delta.reasoning) {
+      reasoning += delta.reasoning;
+      await onReasoning?.(delta.reasoning);
+    }
     if (delta.finishReason) finishReason = delta.finishReason;
     for (const call of delta.toolCalls || []) {
       const index = Number(call.index || 0);
@@ -194,7 +215,9 @@ async function streamOpenAICompatibleOnce({ provider, messages, onToken, fetchIm
 
   return {
     content,
-    raw: { finishReason, reasoningObserved },
+    ...(reasoning ? { reasoning } : {}),
+    ...(usage ? { usage } : {}),
+    raw: { finishReason, reasoningObserved, ...(usage ? { usage } : {}) },
     ...(toolDeltas.size ? { toolCalls: [...toolDeltas.values()].map(c => ({ ...c, arguments: parseToolArguments(c.arguments) })) } : {})
   };
 }
@@ -235,6 +258,29 @@ function hasExplicitReasoningWorkflow(messages) {
   });
 }
 
+function applyOpenAICachingBreakpoints(messages, provider) {
+  const cachingEnabled = provider?.promptCaching === 'enabled' || provider?.promptCaching === true;
+  if (!cachingEnabled) return messages;
+  const baseUrl = String(provider?.baseUrl || '').toLowerCase();
+  const model = String(provider?.model || '').toLowerCase();
+  const supportsEphemeralBlocks = baseUrl.includes('openrouter.ai') || model.includes('claude') || model.includes('anthropic');
+  if (!supportsEphemeralBlocks) return messages;
+
+  const list = messages.map((msg) => ({ ...msg }));
+  const firstSystemIndex = list.findIndex((msg) => msg?.role === 'system' && typeof msg.content === 'string' && msg.content.trim());
+  if (firstSystemIndex >= 0) {
+    list[firstSystemIndex].content = [{ type: 'text', text: list[firstSystemIndex].content, cache_control: { type: 'ephemeral' } }];
+  }
+  const chatIndices = list.map((msg, idx) => (msg?.role !== 'system' ? idx : -1)).filter((idx) => idx >= 0);
+  if (chatIndices.length >= 3) {
+    const anchorIndex = chatIndices[chatIndices.length - 2];
+    if (typeof list[anchorIndex].content === 'string' && list[anchorIndex].content) {
+      list[anchorIndex].content = [{ type: 'text', text: list[anchorIndex].content, cache_control: { type: 'ephemeral' } }];
+    }
+  }
+  return list;
+}
+
 function readStreamDelta(eventText) {
   const lines = String(eventText || '').split('\n');
   for (const line of lines) {
@@ -244,11 +290,16 @@ function readStreamDelta(eventText) {
     const payload = JSON.parse(data);
     const choice = payload?.choices?.[0];
     const delta = choice?.delta || {};
+    const reasoning = typeof delta.reasoning_content === 'string'
+      ? delta.reasoning_content
+      : (typeof delta.reasoning === 'string' ? delta.reasoning : '');
     return {
       content: typeof delta.content === 'string' ? delta.content : '',
+      reasoning,
       toolCalls: Array.isArray(delta.tool_calls) ? delta.tool_calls : [],
-      reasoningObserved: typeof delta.reasoning_content === 'string' && delta.reasoning_content.length > 0,
-      finishReason: String(choice?.finish_reason || '')
+      reasoningObserved: reasoning.length > 0,
+      finishReason: String(choice?.finish_reason || ''),
+      usage: payload?.usage || null
     };
   }
   return null;
@@ -270,17 +321,20 @@ export async function readOpenAICompatibleResponse(response) {
   const choice = payload?.choices?.[0];
   const message = choice?.message || {};
   const content = typeof message.content === 'string' ? message.content : '';
+  const reasoning = typeof message.reasoning_content === 'string'
+    ? message.reasoning_content
+    : (typeof message.reasoning === 'string' ? message.reasoning : '');
   const toolCalls = Array.isArray(message.tool_calls) ? message.tool_calls : [];
 
   // 当存在 tool_calls 时允许 content 为空（模型只请求调用工具）
   if (!content && toolCalls.length === 0) {
-    if (typeof message.reasoning_content === 'string' && message.reasoning_content.length > 0) {
+    if (reasoning.length > 0) {
       throw new Error(`${REASONING_ONLY_ERROR}${choice?.finish_reason ? `:${choice.finish_reason}` : ''}`);
     }
     throw new Error(`Provider response missing assistant content: ${JSON.stringify(payload).slice(0, 240)}`);
   }
 
-  const result = { content, raw: payload };
+  const result = { content, ...(reasoning ? { reasoning } : {}), raw: payload };
   if (toolCalls.length) {
     result.toolCalls = toolCalls.map((call) => ({
       id: String(call.id || ''),

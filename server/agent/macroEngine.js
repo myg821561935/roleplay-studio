@@ -217,6 +217,14 @@ function resolveMacro(body, context) {
     return resolveGetWorldbook(body.slice('get_worldbook:'.length), context);
   }
 
+  // —— 酒馆 WorldInfo Named Outlet ({{outlet::name}}) ——
+  if (lower.startsWith('outlet::') || lower.startsWith('outlet:')) {
+    const prefixLen = lower.startsWith('outlet::') ? 8 : 7;
+    const key = body.slice(prefixLen).trim().toLowerCase();
+    const outletContent = key && context.outlets ? String(context.outlets[key] || '') : '';
+    return outletContent ? expandMacros(outletContent, { ...context, outlets: {} }) : '';
+  }
+
   // —— 自定义数组随机 (支持 pick: 和 pick:: 语法) ——
   if (lower.startsWith('pick::') || lower.startsWith('pick:')) {
     const prefixLen = lower.startsWith('pick::') ? 6 : 5;

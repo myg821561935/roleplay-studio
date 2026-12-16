@@ -215,3 +215,82 @@ test('reader chrome reflects the active session title, narrative arc and content
   assert.equal(harness.tagsEl.textContent, '太虚仙侠');
   assert.equal(harness.tagsEl.style.display, '');
 });
+
+test('reader chrome deduplicates identical session and pack titles, renders header portrait, and uses icon fallback for default persona', () => {
+  const assetId = 'f'.repeat(64);
+  const portraitUrl = `/api/character-images/${assetId}.png`;
+  const hexChildren = [];
+  const hexEl = {
+    classList: new FakeClassList(),
+    querySelector: () => hexChildren[0] || null,
+    append: (node) => hexChildren.push(node)
+  };
+  const personaCircleEl = {
+    classList: new FakeClassList(),
+    dataset: {}
+  };
+  const personaNameEl = { textContent: '' };
+  const personaShortcutEl = {
+    title: '',
+    querySelector: (selector) => (selector === '.user-avatar-circle' ? personaCircleEl : null)
+  };
+  const nameEl = { textContent: '' };
+  const chapterEl = { style: {}, textContent: '' };
+  const tagsEl = { style: {}, textContent: '' };
+  const dividerEl = { style: {} };
+  const documentObject = {
+    createElement: (tagName) => ({ tagName, className: '', src: '', alt: '' }),
+    getElementById: (id) => ({
+      'reader-card-name': nameEl,
+      'reader-card-chapter': chapterEl,
+      'reader-card-tags': tagsEl,
+      'topbar-persona-name': personaNameEl,
+      'topbar-persona-shortcut': personaShortcutEl
+    }[id] || null),
+    querySelector: (selector) => {
+      if (selector === '.reader-card-divider') return dividerEl;
+      if (selector === '.reader-card-hex') return hexEl;
+      return null;
+    },
+    querySelectorAll: () => []
+  };
+
+  const controller = createReaderChromeController({
+    state: {
+      config: {
+        characterCard: { name: '《道渊》v5.3', portrait: { url: portraitUrl } },
+        persona: {}
+      },
+      session: {
+        messages: [
+          {
+            role: 'assistant',
+            content: '# 故事时间｜所在地点\n\n**元会历 3726 年·腊月二十三·未时初刻**\n**南离火洲·北境边缘·古战场·葬仙坡外围**'
+          }
+        ]
+      },
+      sessionSummaries: []
+    },
+    els: {},
+    getCurrentSessionId: () => 'session-daoyuan',
+    getSessionDisplayTitle: () => '《道渊》v5.3 · 新卷',
+    getAppliedContentPackId: () => 'custom-daoyuan',
+    getContentPackTitle: () => '《道渊》v5.3 · 新卷',
+    activateWorkMode: () => {},
+    setWorkspacePanelExpanded: () => {},
+    activateTab: () => {},
+    scrollInspectorIntoViewOnNarrowScreens: () => {},
+    documentObject
+  });
+
+  controller.syncReaderChrome();
+
+  assert.equal(nameEl.textContent, '《道渊》v5.3 · 新卷');
+  assert.equal(tagsEl.textContent, '古战场 · 葬仙坡外围');
+  assert.equal(tagsEl.style.display, '');
+  assert.equal(hexEl.classList.contains('has-portrait'), true);
+  assert.equal(hexChildren[0].src, portraitUrl);
+  assert.equal(personaNameEl.textContent, '玩家人设');
+  assert.equal(personaCircleEl.classList.contains('is-default-persona'), true);
+  assert.equal(personaCircleEl.dataset.initial, '');
+});

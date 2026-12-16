@@ -12,6 +12,11 @@ const FRONTEND_STYLE_FILES = [
   'workbench-shell.css',
   'immersive.css',
   'workbench.css',
+  'workbench-opening.css',
+  'workbench-messages.css',
+  'workbench-resources.css',
+  'workbench-inspector.css',
+  'workbench-dialogs.css',
   'reading-modes.css',
   'reader-ui.css'
 ];

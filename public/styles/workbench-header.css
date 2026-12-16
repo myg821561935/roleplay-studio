@@ -308,6 +308,7 @@ body.asset-center-open .asset-center-button .asset-btn-icon,
 }
 
 .user-notification-bell {
+  position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -322,6 +323,18 @@ body.asset-center-open .asset-center-button .asset-btn-icon,
   transition: all 0.16s ease;
 }
 
+.user-notification-bell.has-alert::after {
+  content: '';
+  position: absolute;
+  top: 6px;
+  right: 7px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--danger, #c94a4a);
+  box-shadow: 0 0 0 1.5px var(--panel, #ffffff);
+}
+
 .user-notification-bell:hover {
   background: var(--panel-raised, rgba(255, 255, 255, 0.6));
   color: var(--text);
@@ -331,8 +344,12 @@ body.asset-center-open .asset-center-button .asset-btn-icon,
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 2px 4px;
+  padding: 2px 6px 2px 2px;
+  border: 0;
   border-radius: 20px;
+  background: transparent;
+  font: inherit;
+  color: inherit;
   cursor: pointer;
   transition: background 0.16s ease;
 }
@@ -354,7 +371,7 @@ body.asset-center-open .asset-center-button .asset-btn-icon,
 }
 
 .user-avatar-circle::after {
-  content: '墨';
+  content: attr(data-initial);
   position: absolute;
   inset: 0;
   display: flex;
@@ -365,6 +382,15 @@ body.asset-center-open .asset-center-button .asset-btn-icon,
   font-size: 13px;
   font-weight: 700;
   text-shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
+}
+
+.user-avatar-circle.is-default-persona::after,
+.user-avatar-circle[data-initial=""]::after {
+  content: '';
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23fefefe' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='8' r='4'/%3E%3Cpath d='M5.5 20a6.5 6.5 0 0 1 13 0'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: 16px 16px;
 }
 
 .user-avatar-name {

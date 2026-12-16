@@ -58,3 +58,18 @@ test('JsonStore lists missing directories as empty', async () => {
 
   assert.deepEqual(entries, []);
 });
+
+test('JsonStore serializes concurrent writes to the same file without temp-file collision', async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'agent-store-concurrent-'));
+  const store = new JsonStore(root);
+
+  await Promise.all(
+    Array.from({ length: 24 }, (_, index) => store.write('config/concurrent.json', { step: index }))
+  );
+
+  const loaded = await store.read('config/concurrent.json', {});
+  assert.equal(typeof loaded.step, 'number');
+  assert.ok(loaded.step >= 0 && loaded.step < 24);
+  const files = await store.list('config');
+  assert.deepEqual(files, ['concurrent.json']);
+});

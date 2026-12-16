@@ -14,19 +14,7 @@ const DEFAULT_BUDGET = Object.freeze({
   maxOutputTokensPerCall: 16_000
 });
 
-const MIME_TYPES = new Map([
-  ['.html', 'text/html; charset=utf-8'], ['.htm', 'text/html; charset=utf-8'],
-  ['.js', 'text/javascript; charset=utf-8'], ['.mjs', 'text/javascript; charset=utf-8'],
-  ['.cjs', 'text/javascript; charset=utf-8'], ['.css', 'text/css; charset=utf-8'],
-  ['.json', 'application/json; charset=utf-8'], ['.map', 'application/json; charset=utf-8'],
-  ['.svg', 'image/svg+xml'], ['.png', 'image/png'], ['.jpg', 'image/jpeg'], ['.jpeg', 'image/jpeg'],
-  ['.gif', 'image/gif'], ['.webp', 'image/webp'], ['.avif', 'image/avif'], ['.ico', 'image/x-icon'],
-  ['.mp3', 'audio/mpeg'], ['.wav', 'audio/wav'], ['.ogg', 'audio/ogg'], ['.m4a', 'audio/mp4'],
-  ['.mp4', 'video/mp4'], ['.webm', 'video/webm'],
-  ['.woff', 'font/woff'], ['.woff2', 'font/woff2'], ['.ttf', 'font/ttf'], ['.otf', 'font/otf'],
-  ['.wasm', 'application/wasm'], ['.txt', 'text/plain; charset=utf-8'], ['.md', 'text/markdown; charset=utf-8'],
-  ['.yaml', 'text/yaml; charset=utf-8'], ['.yml', 'text/yaml; charset=utf-8'], ['.xml', 'application/xml; charset=utf-8']
-]);
+import { lookupMimeType } from '../lib/mimeTypes.js';
 
 export class HeavyFrontendError extends Error {
   constructor(statusCode, code, detail = '') {
@@ -40,7 +28,8 @@ export class HeavyFrontendError extends Error {
 export class HeavyFrontendRuntimeService {
   constructor({ rootDir, store, configService, providerClient, fetchImpl = globalThis.fetch, now = () => new Date() }) {
     this.rootDir = path.resolve(rootDir);
-    this.bundleRoot = path.join(this.rootDir, 'private-content', 'heavy-frontends');
+    this.bundleRoot = path.join(this.rootDir, 'data', 'heavy-frontends', 'bundles');
+    this.legacyBundleRoot = path.join(this.rootDir, 'private-content', 'heavy-frontends');
     this.store = store;
     this.configService = configService;
     this.providerClient = providerClient;
@@ -307,8 +296,17 @@ export class HeavyFrontendRuntimeService {
     try {
       body = await readFile(filePath);
     } catch (error) {
-      if (error.code === 'ENOENT') throw new HeavyFrontendError(404, 'HEAVY_FRONTEND_FILE_MISSING_LOCAL');
-      throw error;
+      if (error.code === 'ENOENT') {
+        const legacyPath = this._bundleFilePath(instance.packageId, instance.revisionId, normalizedPath, this.legacyBundleRoot);
+        try {
+          body = await readFile(legacyPath);
+        } catch (legacyError) {
+          if (legacyError.code === 'ENOENT') throw new HeavyFrontendError(404, 'HEAVY_FRONTEND_FILE_MISSING_LOCAL');
+          throw legacyError;
+        }
+      } else {
+        throw error;
+      }
     }
     const actualHash = crypto.createHash('sha256').update(body).digest('hex');
     if (!timingSafeEqualString(actualHash, metadata.sha256)) {
@@ -327,7 +325,7 @@ export class HeavyFrontendRuntimeService {
     }
     return {
       body,
-      contentType: MIME_TYPES.get(path.extname(normalizedPath).toLowerCase()) || 'application/octet-stream',
+      contentType: lookupMimeType(normalizedPath),
       isEntry: normalizedPath === instance.entryPath
     };
   }
@@ -559,8 +557,8 @@ export class HeavyFrontendRuntimeService {
     }
   }
 
-  _bundleFilePath(packageId, revisionId, relativePath) {
-    const root = path.resolve(this.bundleRoot, packageId, revisionId);
+  _bundleFilePath(packageId, revisionId, relativePath, baseDir = this.bundleRoot) {
+    const root = path.resolve(baseDir, packageId, revisionId);
     const absolute = path.resolve(root, ...relativePath.split('/'));
     if (!absolute.startsWith(`${root}${path.sep}`) && absolute !== root) {
       throw new HeavyFrontendError(400, 'HEAVY_FRONTEND_INVALID_PATH');

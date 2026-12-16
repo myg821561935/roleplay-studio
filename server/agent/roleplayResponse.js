@@ -319,6 +319,14 @@ function truncateControlBlocks(source) {
   return text.slice(0, cutIndex);
 }
 
+function isSceneBannerSpeakerLabel(value) {
+  const text = String(value || '').trim();
+  if (!text) return false;
+  if (/[｜|]/u.test(text)) return true;
+  if ((text.match(/·/gu) || []).length >= 2) return true;
+  return /(?:故事时间|所在地点|当前时间|当前地点|元会历|时间[：:]|地点[：:])/u.test(text);
+}
+
 function cleanVisibleText(value) {
   let content = String(value || '')
     .replace(/<!--[\s\S]*?-->/g, '')
@@ -327,8 +335,9 @@ function cleanVisibleText(value) {
     .replace(/<\/?(?:plot|details|summary)\b[^>]*>/gi, '')
     .trim();
   const speakerMatch = content.match(/^【([^】\n]{1,30})】\s*/);
-  const speaker = speakerMatch ? speakerMatch[1].trim() : '';
-  if (speakerMatch) content = content.slice(speakerMatch[0].length).trim();
+  const candidate = speakerMatch ? speakerMatch[1].trim() : '';
+  const speaker = candidate && !isSceneBannerSpeakerLabel(candidate) ? candidate : '';
+  if (speakerMatch && speaker) content = content.slice(speakerMatch[0].length).trim();
   return { content, speaker };
 }
 

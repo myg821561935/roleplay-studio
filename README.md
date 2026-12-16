@@ -6,7 +6,7 @@
 
 | 当前版本 | 运行方式 | 数据位置 | 兼容原则 |
 | --- | --- | --- | --- |
-| `v1.1.0-rc.3` 本地开发候选（未通过发布验收） | Node.js 22.13+ 本地网页 | 角色卡、世界书、密钥与存档保存在本机 | 兼容酒馆资源格式和常见交互语义；第三方脚本须审核、隔离并审计 |
+| `v1.1.0` 正式里程碑版本 | Node.js 22.13+ 本地网页 | 角色卡、世界书、密钥与存档保存在本机 | 兼容酒馆资源格式和常见交互语义；第三方脚本须审核、隔离并审计 |
 
 ## 从世界设定到第一幕
 
@@ -20,13 +20,14 @@
 
 | 领域 | 能力 |
 | --- | --- |
-| 剧本与工程 | 内置/自定义剧本、独立故事存档、开局向导、主题与舞台背景联动 |
-| 角色与世界 | Character Card V2、PNG 角色卡、SillyTavern Lorebook、角色随卡世界书、Prompt 预设 |
-| 创作控制 | 消息编辑、重生成、Swipe、推荐行动、叙事约束、当前场景章纲与创作决策 |
-| 记忆与状态 | 最近对话、滚动摘要、Scene/Chapter/Arc 分层记忆、事实卡、世界状态、SQLite 剧情知识图谱与事件账本 |
+| 剧本与工程 | 内置/自定义剧本、独立故事存档、开局向导、多开场卷轴轮播、主题与舞台背景联动 |
+| 剧场表现层 | 状态玉简 HUD、回合因果回响条、天机抉择卡 2.0 与 D20 天机灵签、双层表情立绘舞台、意境天气微粒子、卷中插画绘卷、阅读态命运分岔星图、长卷章节刻度导航、分角色台词点读与 WebAudio 音景 |
+| 角色与世界 | Character Card V2/V3、PNG/CharX 角色包与表情差分、SillyTavern Lorebook、Outlet/逻辑/XiaoBaiX 宏、Prompt 预设 |
+| 创作控制 | 消息编辑、重生成、导演微调重掷与局部改写、Swipe、群聊智能选人与空间认知过滤、深度思考与 KV 缓存断点控制 |
+| 记忆与状态 | 最近对话、滚动摘要、Scene/Chapter/Arc 分层记忆、资料库 Data Bank（BM25 + SQLite 向量混合 RAG）、事实卡、世界状态、SQLite 剧情知识图谱与事件账本 |
 | 世界模拟 | 声明式动作协议、NPC 目标/知识/日程、幕后行动、世界时钟与状态裁定 |
 | 模型接入 | OpenAI-compatible、DeepSeek、Anthropic、Gemini 与自定义模型 |
-| 资源兼容 | 导入预览、依赖扫描、冲突检查、上下文体量评估、轻前端声明式适配、独立重前端隔离托管 |
+| 资源兼容 | 导入预览、依赖扫描、冲突检查、上下文体量评估与悬停构成明细、轻前端声明式适配、独立重前端隔离托管 |
 | 本地治理 | Provider 测试连接、备份恢复、数据迁移、仓库内容边界检查 |
 
 ## 快速开始（3 步）
@@ -137,9 +138,9 @@ Agent = 角色与世界资产 + Prompt 装配 + 模型调用
 ## 文档与发布
 
 - 项目长期上下文与新任务交接：[`docs/project-context.md`](docs/project-context.md)
-- 当前公开候选：[`v1.1.0-rc.2`](docs/release-v1.1.0-rc.2.md)
-- 本地下一候选（未签发）：[`v1.1.0-rc.3 验收记录`](docs/release-v1.1.0-rc.3.md)
-- 当前稳定版本：[`v0.5.0`](docs/release-v0.5.0.md)
+- 当前稳定版本：[`v1.1.0`](docs/release-v1.1.0.md)
+- 历史稳定版本：[`v0.5.0`](docs/release-v0.5.0.md)
+- 历史发布候选归档：[`v1.1.0-rc.2`](docs/release-v1.1.0-rc.2.md)、[`v1.1.0-rc.3 验收记录`](docs/release-v1.1.0-rc.3.md)
 - 版本更新记录：[GitHub Releases](https://github.com/myg821561935/roleplay-studio/releases)
 - 酒馆机制兼容契约与黄金矩阵：[`docs/tavern-compatibility-contract-v2.md`](docs/tavern-compatibility-contract-v2.md)
 - 历史兼容政策：[`docs/tavern-compatibility-policy-v1.md`](docs/tavern-compatibility-policy-v1.md)

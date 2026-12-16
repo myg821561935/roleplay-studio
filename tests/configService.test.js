@@ -175,6 +175,20 @@ test('ConfigService falls back for non-positive maxTokens', async () => {
   assert.equal(negativeProvider.maxTokens, 2000);
 });
 
+test('ConfigService clones cached config so caller mutations do not pollute cache', async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'agent-config-cache-'));
+  const service = new ConfigService(new JsonStore(root));
+
+  const first = await service.getAll();
+  const originalTitle = first.characterCard.name;
+  first.characterCard.name = '被调用方篡改';
+  first.promptModules.push({ id: 'mutated-in-memory', content: 'x' });
+
+  const second = await service.getAll();
+  assert.equal(second.characterCard.name, originalTitle);
+  assert.equal(second.promptModules.some((item) => item.id === 'mutated-in-memory'), false);
+});
+
 async function saveAndLoadProvider(providerPatch) {
   const root = await mkdtemp(path.join(os.tmpdir(), 'agent-config-'));
   const service = new ConfigService(new JsonStore(root));

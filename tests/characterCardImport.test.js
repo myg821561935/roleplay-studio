@@ -479,7 +479,7 @@ test('normalizes every supported SillyTavern numeric world book position through
   assert.equal(imported.worldBook[6].position, 'after_eff');
   assert.equal(imported.worldBook[7].position, 'after_character');
   assert.equal(imported.worldBook[8].position, 'after_character');
-  assert.equal(imported.worldBook[9].position, 'after_eff');
+  assert.equal(imported.worldBook[9].position, 'outlet');
 });
 
 test('filters out disabled world book entries with disable: true', () => {

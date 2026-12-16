@@ -5,7 +5,7 @@ import { callOpenAICompatible, streamOpenAICompatible } from './openaiCompatible
 export function buildProviderClient() {
   return {
     complete: ({ provider, messages, fetchImpl, tools, signal }) => callProvider({ provider, messages, fetchImpl, tools, signal }),
-    stream: ({ provider, messages, onToken, fetchImpl, signal, tools }) => streamProvider({ provider, messages, onToken, fetchImpl, signal, tools })
+    stream: ({ provider, messages, onToken, onReasoning, fetchImpl, signal, tools }) => streamProvider({ provider, messages, onToken, onReasoning, fetchImpl, signal, tools })
   };
 }
 
@@ -17,20 +17,21 @@ async function callProvider({ provider, messages, fetchImpl = fetch, tools = nul
   return callOpenAICompatible({ provider, messages, fetchImpl, tools, signal });
 }
 
-async function streamProvider({ provider, messages, onToken, fetchImpl = fetch, signal = null, tools = null }) {
+async function streamProvider({ provider, messages, onToken, onReasoning, fetchImpl = fetch, signal = null, tools = null }) {
   const kind = providerKind(provider);
   if (tools?.length && kind !== 'openai-compatible') throw new Error('当前模型接口尚未支持工具调用，请使用 OpenAI 兼容接口或停用 MCP 工具。');
   if (kind === 'anthropic') {
-    return streamAnthropic({ provider, messages, onToken, fetchImpl, signal });
+    return streamAnthropic({ provider, messages, onToken, onReasoning, fetchImpl, signal });
   }
   if (kind === 'gemini') {
-    return streamGemini({ provider, messages, onToken, fetchImpl, signal });
+    return streamGemini({ provider, messages, onToken, onReasoning, fetchImpl, signal });
   }
   if (kind === 'openai-compatible') {
-    return streamOpenAICompatible({ provider, messages, onToken, fetchImpl, signal, tools });
+    return streamOpenAICompatible({ provider, messages, onToken, onReasoning, fetchImpl, signal, tools });
   }
 
   const result = await callProvider({ provider, messages, fetchImpl, signal });
+  if (result.reasoning) await onReasoning?.(result.reasoning);
   for (const token of chunkText(result.content)) {
     await onToken?.(token);
   }

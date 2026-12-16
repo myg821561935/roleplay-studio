@@ -1,3 +1,5 @@
+import { appendGroupMemberQuickSelect, bindGroupImportAction } from './groupChatEnhancements.js';
+
 export function getEnabledGroupMemberNames(groupMembers) {
   const names = Array.isArray(groupMembers)
     ? groupMembers
@@ -126,6 +128,7 @@ export function createGroupMembersController({
       removeBtn.textContent = '删除';
       removeBtn.dataset.removeMemberIndex = String(index);
       header.append(removeBtn);
+      appendGroupMemberQuickSelect({ header, member, index, documentObject });
       row.append(header);
 
       const talkRow = documentObject.createElement('div');
@@ -248,6 +251,12 @@ export function createGroupMembersController({
   }
 
   function handleListClick(event) {
+    const pickIdx = Number(event.target?.dataset?.pickGroupSpeaker);
+    if (Number.isInteger(pickIdx)) {
+      const picked = getMembers()[pickIdx];
+      if (picked?.name) { state.targetSpeaker = picked.name; onMembersChanged(getMembers()); setStatus(els.groupMembersStatus, `已点名下轮发言：${picked.name}`, 'ok'); }
+      return;
+    }
     const index = Number(event.target?.dataset?.removeMemberIndex);
     if (Number.isInteger(index)) removeGroupMember(index);
   }
@@ -260,6 +269,7 @@ export function createGroupMembersController({
     if (eventsBound) return;
     eventsBound = true;
     els.addGroupMember?.addEventListener('click', addGroupMemberRow);
+    bindGroupImportAction({ els, state, getMembers, replaceMembers, renderGroupMembers, createMemberId, setStatus });
     els.saveGroupMembers?.addEventListener('click', () => {
       void saveGroupMembersConfig();
     });

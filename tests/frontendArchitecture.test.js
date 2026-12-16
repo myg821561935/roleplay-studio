@@ -319,7 +319,12 @@ test('frontend entry imports feature modules and documents the three-step quick 
     'bookshelf.css',
     'workbench-shell.css',
     'immersive.css',
-    'workbench.css'
+    'workbench.css',
+    'workbench-opening.css',
+    'workbench-messages.css',
+    'workbench-resources.css',
+    'workbench-inspector.css',
+    'workbench-dialogs.css'
   ].map((file) => readFile(`public/styles/${file}`, 'utf8')))).join('\n');
   const readme = await readFile('README.md', 'utf8');
 
@@ -849,6 +854,18 @@ test('frontend entry imports feature modules and documents the three-step quick 
   assert.match(cssEntry, /@import url\('\.\/styles\/bookshelf\.css'\);/);
   assert.match(cssEntry, /@import url\('\.\/styles\/immersive\.css'\);/);
   assert.match(cssEntry, /@import url\('\.\/styles\/themes\.css'\);/);
+  for (const sheet of [
+    'workbench.css',
+    'workbench-opening.css',
+    'workbench-messages.css',
+    'workbench-resources.css',
+    'workbench-inspector.css',
+    'workbench-dialogs.css'
+  ]) {
+    assert.match(cssEntry, new RegExp(`@import url\\('\\./styles/${sheet.replace('.', '\\.')}'\\);`));
+    const sheetSource = await readFile(`public/styles/${sheet}`, 'utf8');
+    assert.ok(sheetSource.split('\n').length < 2600, `${sheet} should remain below CSS module ceiling`);
+  }
   assert.match(readme, /## 快速开始（3 步）/);
   assert.match(readme, /1\. 启动本地服务/);
   assert.match(readme, /2\. 配置 Provider/);

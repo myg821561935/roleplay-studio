@@ -11,6 +11,7 @@ const DEFAULT_TALKATIVENESS = 0.5;
 export const SPEAKER_ACTIVATION_STRATEGIES = Object.freeze([
   'talkativeness',
   'list-order',
+  'natural',
   'manual'
 ]);
 
@@ -87,6 +88,8 @@ export function selectGroupSpeaker({
   characterCard = null,
   messages = [],
   targetSpeaker = '',
+  userMessage = '',
+  presentActorNames = [],
   activationStrategy = 'talkativeness',
   rng = Math.random
 } = {}) {
@@ -115,11 +118,26 @@ export function selectGroupSpeaker({
     return { speaker: pickListOrder(enabledMembers, lastSpeaker, characterCard), reason: 'round-robin' };
   }
 
-  // talkativeness：排除上一位避免连发；剔除后为空（唯一成员刚发言）回退全量
+  if (strategy === 'natural') {
+    const mentioned = findMentionedMember(userMessage, enabledMembers);
+    if (mentioned) return { speaker: mentioned.name, reason: 'mentioned' };
+  }
+
+  const presentSet = new Set(
+    (Array.isArray(presentActorNames) ? presentActorNames : [])
+      .map((n) => String(n || '').trim().toLowerCase())
+      .filter(Boolean)
+  );
+  const scopedMembers = strategy === 'natural' && presentSet.size > 0
+    ? enabledMembers.filter((member) => presentSet.has(member.name.toLowerCase()))
+    : [];
+  const activePoolBase = scopedMembers.length ? scopedMembers : enabledMembers;
+
+  // talkativeness / natural：排除上一位避免连发；剔除后为空（唯一成员刚发言）回退本轮池
   const candidates = lastSpeaker
-    ? enabledMembers.filter((member) => member.name !== lastSpeaker)
-    : enabledMembers;
-  const pool = candidates.length ? candidates : enabledMembers;
+    ? activePoolBase.filter((member) => member.name !== lastSpeaker)
+    : activePoolBase;
+  const pool = candidates.length ? candidates : activePoolBase;
 
   if (pool.length === 1) {
     return { speaker: pool[0].name, reason: 'round-robin' };
@@ -127,4 +145,25 @@ export function selectGroupSpeaker({
 
   const roll = typeof rng === 'function' ? Number(rng()) : 0;
   return { speaker: pickWeighted(pool, Number.isFinite(roll) ? roll : 0), reason: 'weighted' };
+}
+
+function findMentionedMember(userMessage, enabledMembers) {
+  const input = String(userMessage || '').trim().toLowerCase();
+  if (!input) return null;
+  let best = null;
+  let bestPos = Infinity;
+  for (const member of enabledMembers) {
+    const names = [
+      member.name,
+      ...(Array.isArray(member.extensions?.aliases) ? member.extensions.aliases : [])
+    ].map((v) => String(v || '').trim().toLowerCase()).filter(Boolean);
+    for (const token of names) {
+      const idx = input.indexOf(token);
+      if (idx >= 0 && idx < bestPos) {
+        bestPos = idx;
+        best = member;
+      }
+    }
+  }
+  return best;
 }

@@ -98,6 +98,7 @@ function normalizeWorldBookExtensions(entry, fallbackScanDepth) {
     match_whole_words: [entry.matchWholeWords, entry.match_whole_words],
     character_filter: [entry.characterFilter, entry.character_filter],
     triggers: [entry.triggers],
+    outlet_name: [entry.outletName, entry.outlet_name, entry.outlet],
     match_persona_description: [entry.matchPersonaDescription, entry.match_persona_description],
     match_character_description: [entry.matchCharacterDescription, entry.match_character_description],
     match_character_personality: [entry.matchCharacterPersonality, entry.match_character_personality],

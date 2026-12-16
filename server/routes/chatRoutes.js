@@ -19,6 +19,14 @@ export async function handleChatRoutes({
     return true;
   }
 
+  if (req.method === 'POST' && url.pathname === '/api/chat/impersonate') {
+    validateMutatingRequest(req);
+    const body = await readRequestJson(req);
+    const result = await operations.impersonateChat({ agentService, body });
+    writeJson(res, 200, result);
+    return true;
+  }
+
   if (req.method === 'POST' && url.pathname === '/api/chat') {
     validateMutatingRequest(req);
     const body = await readRequestJson(req);
@@ -47,6 +55,14 @@ export async function handleChatRoutes({
     validateMutatingRequest(req);
     const body = await readRequestJson(req);
     const result = await operations.regenerateMessage({ agentService, body, messageId: messageRoute.messageId });
+    writeJson(res, 200, result);
+    return true;
+  }
+
+  if (messageRoute && req.method === 'POST' && messageRoute.action === 'rewrite-selection') {
+    validateMutatingRequest(req);
+    const body = await readRequestJson(req);
+    const result = await operations.rewriteMessageSelection({ agentService, body, messageId: messageRoute.messageId });
     writeJson(res, 200, result);
     return true;
   }

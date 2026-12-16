@@ -17,22 +17,37 @@ export class ConfigService {
   }
 
   async getAll() {
-    if (this._cache && Date.now() < this._cacheExpiresAt) return this._cache;
-    const providers = await this.store.read('config/providers.local.json', defaultProviders);
-    const promptModules = await this.store.read('config/prompt-modules.json', defaultPromptModules);
-    const worldBook = await this.store.read('config/world-book.json', defaultWorldBook);
-    const characterCard = await this.store.read('config/character-card.json', defaultCharacterCard);
-    const persona = await this.store.read('config/persona.json', defaultPersona);
-    const quickReplies = await this.store.read('config/quick-replies.json', defaultQuickReplies);
-    const characterPresets = await this.store.read('config/character-presets.json', []);
-    const promptPresets = await this.store.read('config/prompt-presets.json', []);
-    const groupMembers = await this.store.read('config/group-members.json', []);
-    const macroTemplates = await this.store.read('config/macro-templates.json', []);
-    const vectorMemory = await this.store.read('config/vector-memory.json', { enabled: false, providerId: '', topK: 5 });
-    const mcpServers = await this.store.read('config/mcp-servers.json', []);
+    if (this._cache && Date.now() < this._cacheExpiresAt) return structuredClone(this._cache);
+    const [
+      providers,
+      promptModules,
+      worldBook,
+      characterCard,
+      persona,
+      quickReplies,
+      characterPresets,
+      promptPresets,
+      groupMembers,
+      macroTemplates,
+      vectorMemory,
+      mcpServers
+    ] = await Promise.all([
+      this.store.read('config/providers.local.json', defaultProviders),
+      this.store.read('config/prompt-modules.json', defaultPromptModules),
+      this.store.read('config/world-book.json', defaultWorldBook),
+      this.store.read('config/character-card.json', defaultCharacterCard),
+      this.store.read('config/persona.json', defaultPersona),
+      this.store.read('config/quick-replies.json', defaultQuickReplies),
+      this.store.read('config/character-presets.json', []),
+      this.store.read('config/prompt-presets.json', []),
+      this.store.read('config/group-members.json', []),
+      this.store.read('config/macro-templates.json', []),
+      this.store.read('config/vector-memory.json', { enabled: false, providerId: '', topK: 5 }),
+      this.store.read('config/mcp-servers.json', [])
+    ]);
     this._cache = { providers, promptModules, worldBook, characterCard, persona, quickReplies, characterPresets, promptPresets, groupMembers, macroTemplates, vectorMemory, mcpServers };
     this._cacheExpiresAt = Date.now() + CONFIG_CACHE_TTL_MS;
-    return this._cache;
+    return structuredClone(this._cache);
   }
 
   async saveMacroTemplates(macroTemplates) {
@@ -161,11 +176,44 @@ export class ConfigService {
 
 function normalizeOptionalSampling(provider) {
   const result = {};
-  for (const [key, min, max] of [['topP', 0, 1], ['frequencyPenalty', -2, 2], ['presencePenalty', -2, 2], ['seed', Number.MIN_SAFE_INTEGER, Number.MAX_SAFE_INTEGER]]) {
+  for (const [key, min, max] of [
+    ['topP', 0, 1],
+    ['topK', 1, 1000],
+    ['minP', 0, 1],
+    ['repetitionPenalty', 0.1, 3],
+    ['frequencyPenalty', -2, 2],
+    ['presencePenalty', -2, 2],
+    ['seed', Number.MIN_SAFE_INTEGER, Number.MAX_SAFE_INTEGER]
+  ]) {
     if (provider[key] === undefined || provider[key] === null || provider[key] === '') continue;
     const value = Number(provider[key]);
-    if (!Number.isFinite(value) || value < min || value > max || (key === 'seed' && !Number.isSafeInteger(value))) throw new Error(`Invalid provider ${key}`);
+    const needsInt = key === 'seed' || key === 'topK';
+    if (!Number.isFinite(value) || value < min || value > max || (needsInt && !Number.isSafeInteger(value))) {
+      throw new Error(`Invalid provider ${key}`);
+    }
     result[key] = value;
+  }
+  if (Array.isArray(provider.stopSequences)) {
+    const stops = provider.stopSequences
+      .map((item) => String(item || '').trim().slice(0, 120))
+      .filter(Boolean)
+      .slice(0, 8);
+    if (stops.length) result.stopSequences = stops;
+  }
+  const effort = String(provider.reasoningEffort || '').trim().toLowerCase();
+  if (['low', 'medium', 'high'].includes(effort)) {
+    result.reasoningEffort = effort;
+  }
+  if (provider.reasoningBudgetTokens !== undefined && provider.reasoningBudgetTokens !== null && provider.reasoningBudgetTokens !== '') {
+    const budget = Math.trunc(Number(provider.reasoningBudgetTokens));
+    if (!Number.isFinite(budget) || budget < 1024 || budget > 65536) {
+      throw new Error('Invalid provider reasoningBudgetTokens');
+    }
+    result.reasoningBudgetTokens = budget;
+  }
+  const caching = String(provider.promptCaching || '').trim().toLowerCase();
+  if (['enabled', 'disabled'].includes(caching)) {
+    result.promptCaching = caching;
   }
   return result;
 }
@@ -435,13 +483,15 @@ function normalizeCharacterPortrait(value) {
   if (!isPlainObject(value)) return undefined;
   const assetId = String(value.assetId || '').trim().toLowerCase();
   const url = String(value.url || '').trim();
-  if (!/^[a-f0-9]{64}$/.test(assetId) || !/^\/api\/character-images\/[a-f0-9]{64}\.png$/.test(url)) {
+  const match = url.match(/^\/api\/character-images\/([a-f0-9]{64})\.(png|jpg|webp|gif)$/);
+  if (!/^[a-f0-9]{64}$/.test(assetId) || !match || match[1] !== assetId) {
     return undefined;
   }
+  const mimeByExt = { png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif' };
   return {
     assetId,
     url,
-    mimeType: 'image/png',
+    mimeType: mimeByExt[match[2]] || 'image/png',
     width: Math.max(0, Math.trunc(normalizeFiniteNumber(value.width, 0))),
     height: Math.max(0, Math.trunc(normalizeFiniteNumber(value.height, 0))),
     source: String(value.source || 'embedded-character-card')
