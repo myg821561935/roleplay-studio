@@ -3,9 +3,9 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Roleplay Studio · 角色剧场</title>
+    <title>灵枢 · LingShu Studio</title>
     <link rel="icon" href="data:,">
-    <link rel="stylesheet" href="/styles.css?v=20261216-4">
+    <link rel="stylesheet" href="/styles.css?v=20261217-8">
   </head>
   <body>
     <div class="app-shell">
@@ -13,34 +13,38 @@
       <header class="topbar" aria-label="工作台状态">
         <div class="product-identity">
           <div class="brand-title-group">
-            <h1>角色剧场</h1>
-            <span class="brand-seal-icon" title="叙事引擎">印</span>
+            <h1>灵枢</h1>
+            <span class="brand-seal-icon" title="灵枢叙事引擎">印</span>
           </div>
-          <span class="product-tagline">Roleplay Studio</span>
+          <span class="product-tagline">LingShu Studio</span>
           <output id="app-status" class="product-status" aria-live="polite" aria-atomic="true">正在载入本地状态...</output>
         </div>
-        <div id="work-mode-switch" class="work-mode-switch" role="group" aria-label="工作模式">
-          <button class="work-mode-button active" type="button" data-work-mode="creative" aria-pressed="true" title="创作：对话与剧本推进的主战场" aria-label="创作模式：对话与剧本推进">创作</button>
-          <button class="work-mode-button" type="button" data-work-mode="immersive" aria-pressed="false" title="沉浸：全屏阅读与立绘侧栏，弱化工具栏" aria-label="沉浸模式：全屏阅读与立绘侧栏">沉浸</button>
-          <button class="work-mode-button" type="button" data-work-mode="settings" aria-pressed="false" title="设定：Provider、世界书、角色卡、预设等全局配置" aria-label="设定模式：全局配置面板">设定</button>
-          <button class="work-mode-button" type="button" data-work-mode="debug" aria-pressed="false" aria-label="打开调试与检查工作台" title="调试与检查：检查器、健康度、用法与记忆">调试</button>
-        </div>
-        <div class="topbar-right-actions">
-          <button id="open-story-launcher" class="ghost-button story-shelf-button" type="button" aria-label="打开剧本书架，新建或切换故事" title="打开剧本书架，新建或切换故事">
-            <svg class="shelf-btn-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+        <nav class="topbar-primary-nav" aria-label="主工作区导航">
+          <button id="open-story-launcher" class="work-mode-button topbar-route-button story-shelf-button" type="button" aria-pressed="false" aria-label="打开剧本书架，新建或切换故事" title="剧本书架：新建或切换故事">
+            <svg class="shelf-btn-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
               <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"></path>
               <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2Z"></path>
             </svg>
-            <span>剧本书架</span>
+            <span>书架</span>
           </button>
-          <button id="open-asset-center" class="ghost-button asset-center-button" type="button" aria-label="打开叙事资产中心" title="管理角色卡、世界书、预设与内容包">
-            <svg class="asset-btn-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <span class="topbar-nav-divider" aria-hidden="true"></span>
+          <div id="work-mode-switch" class="work-mode-switch" role="group" aria-label="工作模式">
+            <button class="work-mode-button active" type="button" data-work-mode="creative" aria-pressed="true" title="创作：对话与剧本推进的主战场" aria-label="创作模式：对话与剧本推进">创作</button>
+            <button class="work-mode-button" type="button" data-work-mode="immersive" aria-pressed="false" title="沉浸：全屏阅读与立绘侧栏，弱化工具栏" aria-label="沉浸模式：全屏阅读与立绘侧栏">沉浸</button>
+            <button class="work-mode-button" type="button" data-work-mode="settings" aria-pressed="false" title="设定：Provider、世界书、角色卡、预设等全局配置" aria-label="设定模式：全局配置面板">设定</button>
+            <button class="work-mode-button" type="button" data-work-mode="debug" aria-pressed="false" aria-label="打开调试与检查工作台" title="调试与检查：检查器、健康度、用法与记忆">调试</button>
+          </div>
+          <span class="topbar-nav-divider" aria-hidden="true"></span>
+          <button id="open-asset-center" class="work-mode-button topbar-route-button asset-center-button" type="button" aria-pressed="false" aria-label="打开叙事资产中心" title="素材中心：资产库、在线采集、剧本工坊与插件">
+            <svg class="asset-btn-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
               <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"></path>
               <polyline points="3.27 6.96 12 12.01 20.73 6.96"></polyline>
               <line x1="12" y1="22.08" x2="12" y2="12"></line>
             </svg>
-            <span>素材中心</span>
+            <span>素材</span>
           </button>
+        </nav>
+        <div class="topbar-right-actions">
           <div class="user-profile-badge" role="region" aria-label="快捷入口">
             <button id="topbar-health-shortcut" class="user-notification-bell" type="button" aria-label="会话健康与诊断" title="查看当前会话健康度与诊断报告">
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path><path d="M13.73 21a2 2 0 0 1-3.46 0"></path></svg>
@@ -53,11 +57,13 @@
           </div>
         </div>
         <div class="mobile-nav mobile-only">
+          <button class="ghost-button compact" type="button" data-mobile-route="shelf">书架</button>
           <button class="ghost-button compact" type="button" data-mobile-view="provider">接口</button>
           <button class="ghost-button compact active" type="button" data-mobile-view="chat" data-mobile-mode="creative">创作</button>
           <button class="ghost-button compact" type="button" data-mobile-view="chat" data-mobile-mode="immersive">沉浸</button>
           <button class="ghost-button compact" type="button" data-mobile-view="inspector" data-mobile-mode="settings">设定</button>
           <button class="ghost-button compact" type="button" data-mobile-view="inspector" data-mobile-mode="debug">调试</button>
+          <button class="ghost-button compact" type="button" data-mobile-route="assets">素材</button>
         </div>
         <label class="theme-switcher">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
@@ -86,19 +92,15 @@
 
       <section id="story-launcher" class="story-launcher is-hidden" aria-labelledby="story-launcher-title" aria-hidden="true">
         <header class="story-launcher-header">
-          <div class="story-launcher-brand">
-            <div class="brand-title-group">
-              <h2 id="story-launcher-title">角色剧场</h2>
-              <span class="brand-seal-icon" title="叙事引擎">印</span>
-              <p class="launcher-intro is-hidden">选择世界与规则，或回到已经开始的故事</p>
+          <div class="story-launcher-heading">
+            <span class="workspace-view-kicker">STORY SHELF</span>
+            <div class="workspace-view-title-row">
+              <h2 id="story-launcher-title">剧本书架</h2>
+              <p class="launcher-intro">选择世界与规则，或回到已经开始的故事</p>
             </div>
-            <span class="brand-sub">Roleplay Studio</span>
-          </div>
-          <div class="story-launcher-header-nav">
-            <span class="launcher-nav-tab active">选择剧本</span>
           </div>
           <div class="story-launcher-header-actions">
-            <button id="close-story-launcher" class="icon-button story-close-button" type="button" aria-label="返回当前工作台" title="返回当前工作台">×</button>
+            <button id="close-story-launcher" class="ghost-button compact workspace-back-button story-close-button" type="button" aria-label="返回当前故事" title="返回当前故事">← 返回当前故事</button>
           </div>
         </header>
 
@@ -151,7 +153,7 @@
           <main class="story-script-catalog">
             <header class="story-catalog-header">
               <div class="story-catalog-title-box">
-                <h3 class="story-catalog-main-title">选择剧本</h3>
+                <h3 class="story-catalog-main-title">剧本库</h3>
               </div>
               <div class="story-catalog-tools">
                 <label class="story-search">
@@ -188,12 +190,15 @@
 
       <section id="asset-center" class="asset-center is-hidden" aria-labelledby="asset-center-title" aria-hidden="true">
         <header class="asset-center-header">
-          <div class="asset-center-brand">
-            <div class="brand-title-group">
-              <h2 id="asset-center-title">角色剧场</h2>
-              <span class="brand-seal-icon" title="叙事引擎">印</span>
-            </div>
-            <span class="brand-sub">Roleplay Studio</span>
+          <div class="asset-center-heading">
+            <span class="workspace-view-kicker">ASSET HUB</span>
+            <h2 id="asset-center-title">素材中心</h2>
+          </div>
+          <div class="asset-hub-tabs" role="tablist" aria-label="素材中心视图">
+            <button class="asset-hub-tab active" type="button" data-asset-hub-view="catalog" role="tab" aria-selected="true">本地资产库</button>
+            <button class="asset-hub-tab" type="button" data-asset-hub-view="online" role="tab" aria-selected="false">在线采集</button>
+            <button class="asset-hub-tab" type="button" data-asset-hub-view="composer" role="tab" aria-selected="false">剧本工坊</button>
+            <button class="asset-hub-tab" type="button" data-asset-hub-view="extensions" role="tab" aria-selected="false">插件与扩展</button>
           </div>
           <div class="asset-center-header-actions">
             <details id="asset-center-import" class="asset-import-menu">
@@ -215,7 +220,7 @@
                 <path d="M20 11a8.1 8.1 0 0 0-15.5-2M4 4v5h5"></path><path d="M4 13a8.1 8.1 0 0 0 15.5 2M20 20v-5h-5"></path>
               </svg>
             </button>
-            <button id="close-asset-center" class="icon-button asset-close-button" type="button" aria-label="关闭叙事资产中心" title="关闭">×</button>
+            <button id="close-asset-center" class="ghost-button compact workspace-back-button asset-close-button" type="button" aria-label="返回当前故事" title="返回当前故事">← 返回当前故事</button>
           </div>
         </header>
 
@@ -377,6 +382,159 @@
           </aside>
         </div>
 
+        <section class="tab-pane resource-workbench" data-pane="sources" role="tabpanel" hidden>
+          <header class="resource-workbench-header">
+            <div>
+              <strong>剧本工坊与扩展适配</strong>
+              <span id="resource-adapter-summary">正在载入适配器</span>
+            </div>
+            <div class="resource-workbench-actions">
+              <button class="primary-button compact" type="button" data-open-asset-center>打开素材中心</button>
+              <label class="ghost-button compact resource-file-button" for="character-card-import">
+                导入文件
+                <input id="character-card-import" class="resource-file-input" type="file" accept=".json,.png,.yaml,.yml,.txt,.charx,application/json,image/png,text/yaml,text/plain,application/zip">
+              </label>
+              <button id="refresh-resource-library" class="ghost-button compact" type="button">刷新</button>
+            </div>
+          </header>
+
+          <ol class="resource-flow" aria-label="资源处理流程">
+            <li data-resource-flow-step="discover"><span>1</span>获取</li>
+            <li data-resource-flow-step="review"><span>2</span>评定</li>
+            <li data-resource-flow-step="library"><span>3</span>入库</li>
+            <li data-resource-flow-step="composer"><span>4</span>组装</li>
+          </ol>
+
+          <div class="resource-metrics" aria-label="资源库摘要">
+            <div><strong id="resource-count-all">0</strong><span>素材</span></div>
+            <div><strong id="resource-count-character">0</strong><span>角色</span></div>
+            <div><strong id="resource-count-worldbook">0</strong><span>世界书</span></div>
+            <div><strong id="resource-count-pack">0</strong><span>自定义剧本</span></div>
+          </div>
+
+          <div class="resource-view-switch" role="tablist" aria-label="资源工作台视图">
+            <button class="resource-view-button active" type="button" data-resource-view="library" role="tab" aria-selected="true">本地素材</button>
+            <button class="resource-view-button" type="button" data-resource-view="online" role="tab" aria-selected="false">在线采集</button>
+            <button class="resource-view-button" type="button" data-resource-view="composer" role="tab" aria-selected="false">剧本工坊</button>
+            <button class="resource-view-button" type="button" data-resource-view="extensions" role="tab" aria-selected="false">扩展适配</button>
+          </div>
+
+          <section class="resource-view active" data-resource-pane="library">
+            <div class="resource-library-toolbar">
+              <select id="resource-kind-filter" class="form-input" aria-label="筛选素材类型">
+                <option value="">全部类型</option>
+                <option value="character">角色卡</option>
+                <option value="worldbook">世界书</option>
+                <option value="prompt">Prompt</option>
+              </select>
+              <input id="resource-query" class="form-input" type="search" autocomplete="off" placeholder="搜索标题、标签或作者">
+            </div>
+            <div id="resource-library-status" class="resource-inline-status status-text"></div>
+            <div id="resource-library-list" class="resource-library-list"></div>
+          </section>
+
+          <section class="resource-view" data-resource-pane="online" hidden>
+            <div class="source-search">
+              <label>
+                <span>站点</span>
+                <select id="source-select" class="form-input">
+                  <option value="chub">Chub / CharacterHub</option>
+                  <option value="aicharactercards">AICharacterCards</option>
+                  <option value="risurealm">RisuRealm</option>
+                  <option value="charavault">CharaVault</option>
+                </select>
+              </label>
+              <label>
+                <span>类型</span>
+                <select id="source-kind" class="form-input">
+                  <option value="characters">角色卡</option>
+                  <option value="lorebooks">世界书</option>
+                </select>
+              </label>
+              <label class="source-query-label">
+                <span>关键词 / URL / ID</span>
+                <input id="source-query" class="form-input" autocomplete="off" placeholder="xianxia、wuxia、角色页 URL">
+              </label>
+              <button id="source-search" class="primary-button compact" type="button">搜索</button>
+              <span id="source-status" class="status-text"></span>
+            </div>
+            <div id="source-results" class="source-results"></div>
+          </section>
+
+          <section class="resource-view resource-composer" data-resource-pane="composer" hidden>
+            <form id="resource-pack-form" class="resource-pack-form">
+              <div class="resource-form-heading">
+                <strong>组合自定义剧本</strong>
+                <span>继承题材规则，再叠加本地素材</span>
+              </div>
+              <label>
+                <span>剧本名称</span>
+                <input id="resource-pack-title" class="form-input" required maxlength="80" placeholder="例如：听雨仙途">
+              </label>
+              <label>
+                <span>题材基线</span>
+                <select id="resource-pack-base" class="form-input">
+                  <option value="xuanhuan">神荒玄幻</option>
+                  <option value="lingyi">民俗灵异</option>
+                  <option value="mingmo">明末风云</option>
+                  <option value="xianxia">太虚仙侠</option>
+                  <option value="yingxiongzhi">英雄志群像</option>
+                </select>
+              </label>
+              <label>
+                <span>主角色卡</span>
+                <select id="resource-pack-character" class="form-input">
+                  <option value="">沿用题材角色</option>
+                </select>
+              </label>
+              <label>
+                <span>剧本说明</span>
+                <textarea id="resource-pack-description" class="form-input" rows="2" maxlength="300" placeholder="记录这套组合的创作方向"></textarea>
+              </label>
+              <label class="resource-toggle-row">
+                <input id="resource-pack-include-base" type="checkbox" checked>
+                <span>保留基线世界书与 Prompt</span>
+              </label>
+              <fieldset class="resource-picker-fieldset">
+                <legend>追加世界书</legend>
+                <div id="resource-pack-worldbooks" class="resource-picker-list"></div>
+              </fieldset>
+              <fieldset class="resource-picker-fieldset">
+                <legend>追加 Prompt</legend>
+                <div id="resource-pack-prompts" class="resource-picker-list"></div>
+              </fieldset>
+              <button id="create-resource-pack" class="primary-button" type="submit">生成剧本</button>
+              <span id="resource-pack-status" class="status-text"></span>
+            </form>
+            <div class="resource-pack-divider"><span>已组合剧本</span></div>
+            <div id="resource-pack-list" class="resource-pack-list"></div>
+          </section>
+
+          <section class="resource-view resource-extensions" data-resource-pane="extensions" hidden>
+            <header class="extension-registry-header">
+              <div>
+                <strong>声明式插件注册表</strong>
+                <span id="plugin-summary">正在读取插件与格式适配器</span>
+              </div>
+              <div class="extension-registry-actions">
+                <button class="ghost-button compact" type="button" data-open-heavy-frontend>独立重前端托管</button>
+                <label class="ghost-button compact resource-file-button" for="plugin-manifest-import">
+                  安装清单
+                  <input id="plugin-manifest-import" class="resource-file-input" type="file" accept=".json,application/json">
+                </label>
+              </div>
+            </header>
+            <div id="plugin-list" class="plugin-list"></div>
+            <details class="adapter-registry-panel">
+              <summary>
+                <span>可用格式适配器</span>
+                <small id="adapter-count">0 个</small>
+              </summary>
+              <div id="adapter-list" class="adapter-list"></div>
+            </details>
+          </section>
+        </section>
+
         <footer class="asset-center-footer">
           <output id="asset-center-status" aria-live="polite">素材中心已就绪。</output>
           <span>评定 → 入库 → 整理 → 组装</span>
@@ -388,7 +546,7 @@
           <div>
             <span>ISOLATED APP HOST</span>
             <h2 id="heavy-frontend-manager-title">重前端托管与审核</h2>
-            <p>完整网页应用独立运行；密钥、模型调用、预算和审计由角色剧场接管。</p>
+            <p>完整网页应用独立运行；密钥、模型调用、预算和审计由灵枢接管。</p>
           </div>
           <div class="heavy-frontend-header-actions">
             <input id="heavy-frontend-directory-input" type="file" webkitdirectory multiple hidden>
@@ -430,7 +588,7 @@
         <div class="heavy-frontend-runtime-notice">
           <span class="heavy-frontend-runtime-dot" aria-hidden="true"></span>
           <output id="heavy-frontend-player-status" aria-live="polite">正在创建隔离实例...</output>
-          <span>第三方页面无法读取角色剧场 DOM、存档或真实 API 密钥</span>
+          <span>第三方页面无法读取灵枢 DOM、存档或真实 API 密钥</span>
         </div>
         <iframe id="heavy-frontend-frame" class="heavy-frontend-frame" title="隔离重前端应用" sandbox="allow-scripts allow-same-origin" referrerpolicy="no-referrer"></iframe>
       </section>
@@ -1071,7 +1229,7 @@
                   <polygon class="hex-inner" points="20,9 31,15 31,29 20,35 9,29 9,15"/>
                 </svg>
               </span>
-              <span id="reader-card-name" class="reader-card-name">角色剧场</span>
+              <span id="reader-card-name" class="reader-card-name">灵枢</span>
               <span class="reader-card-divider" style="display:none" aria-hidden="true"></span>
               <span id="reader-card-chapter" class="reader-card-chapter" style="display:none">新卷</span>
               <span id="reader-card-tags" class="reader-card-tags"></span>
@@ -1292,41 +1450,67 @@
             <select id="inspector-tab-select" class="form-input" aria-label="选择检查器工具"></select>
           </label>
 
-          <nav class="inspector-group-nav" aria-label="检查器功能分级">
-            <div class="inspector-group-switch" role="group" aria-label="功能层级">
-              <button class="inspector-group-button" type="button" data-inspector-group="core" aria-pressed="false">
-                <strong>核心</strong><span>角色与世界</span>
-              </button>
-              <button class="inspector-group-button active" type="button" data-inspector-group="advanced" aria-pressed="true">
-                <strong>高级</strong><span>规则与扩展</span>
-              </button>
-              <button class="inspector-group-button" type="button" data-inspector-group="debug" aria-pressed="false">
-                <strong>调试</strong><span>记忆与观测</span>
-              </button>
-            </div>
-            <div class="inspector-advanced-shortcuts" aria-label="外部能力">
-              <button class="ghost-button compact" type="button" data-open-provider-section="vector-memory-panel">向量记忆</button>
-              <button class="ghost-button compact" type="button" data-open-provider-section="databank-panel">资料库</button>
-              <button class="ghost-button compact" type="button" data-open-provider-section="mcp-panel">MCP 工具</button>
-            </div>
-          </nav>
+          <div class="inspector-workbench-body">
+            <aside class="inspector-sidebar" aria-label="工作台分组导航">
+              <div class="tabs inspector-nav-list" role="tablist" aria-label="检查器标签">
+                <div class="inspector-nav-section" data-mode-scope="settings" data-inspector-group="core">
+                  <div class="inspector-nav-heading">故事圣经</div>
+                  <button class="tab-button" type="button" data-tab="authoring" data-tab-group="core" data-mode-groups="settings" data-help-key="authoring" role="tab" aria-selected="false" hidden>创作账本</button>
+                  <button class="tab-button" type="button" data-tab="character" data-tab-group="core" data-mode-groups="settings" data-help-key="character" role="tab" aria-selected="false" hidden>角色卡</button>
+                  <button class="tab-button" type="button" data-tab="worldbook" data-tab-group="core" data-mode-groups="settings" data-help-key="worldbook" role="tab" aria-selected="false" hidden>世界书</button>
+                  <button class="tab-button" type="button" data-tab="persona" data-tab-group="core" data-mode-groups="settings" data-help-key="persona" role="tab" aria-selected="false" hidden>人设</button>
+                </div>
 
-          <div class="tabs" role="tablist" aria-label="检查器标签">
-            <button class="tab-button" type="button" data-tab="memory" data-tab-group="debug" data-mode-groups="debug" data-help-key="memory" role="tab" aria-selected="false" hidden>记忆</button>
-            <button class="tab-button" type="button" data-tab="health" data-tab-group="debug" data-mode-groups="debug" role="tab" aria-selected="false" hidden>健康</button>
-            <button class="tab-button active" type="button" data-tab="status" data-tab-group="advanced" data-mode-groups="creative settings debug" data-help-key="status" role="tab" aria-selected="true">世界模拟</button>
-            <button class="tab-button" type="button" data-tab="facts" data-tab-group="debug" data-mode-groups="debug" data-help-key="facts" role="tab" aria-selected="false" hidden>事实</button>
-            <button class="tab-button" type="button" data-tab="usage" data-tab-group="debug" data-mode-groups="debug" data-help-key="usage" role="tab" aria-selected="false" hidden>用量</button>
-            <button class="tab-button" type="button" data-tab="worldbook" data-tab-group="core" data-mode-groups="settings" data-help-key="worldbook" role="tab" aria-selected="false" hidden>世界书</button>
-            <button class="tab-button" type="button" data-tab="authoring" data-tab-group="core" data-mode-groups="settings" data-help-key="authoring" role="tab" aria-selected="false" hidden>创作账本</button>
-            <button class="tab-button" type="button" data-tab="character" data-tab-group="core" data-mode-groups="settings" data-help-key="character" role="tab" aria-selected="false" hidden>角色卡</button>
-            <button class="tab-button" type="button" data-tab="sources" data-tab-group="core" data-mode-groups="settings" data-help-key="sources" role="tab" aria-selected="false" hidden>资源库</button>
-            <button class="tab-button" type="button" data-tab="prompt" data-tab-group="core" data-mode-groups="settings" data-help-key="prompt" role="tab" aria-selected="false" hidden>Prompt</button>
-            <button class="tab-button" type="button" data-tab="persona" data-tab-group="core" data-mode-groups="settings" data-help-key="persona" role="tab" aria-selected="false" hidden>人设</button>
-            <button class="tab-button" type="button" data-tab="quickreplies" data-tab-group="core" data-mode-groups="settings" data-help-key="quickreplies" role="tab" aria-selected="false" hidden>快捷</button>
-            <button class="tab-button" type="button" data-tab="macro" data-tab-group="advanced" data-mode-groups="settings" data-help-key="macro" role="tab" aria-selected="false">宏</button>
-            <button class="tab-button" type="button" data-tab="timeline" data-tab-group="advanced" data-mode-groups="creative settings debug" data-help-key="timeline" role="tab" aria-selected="false">时间线</button>
-          </div>
+                <div class="inspector-nav-section" data-mode-scope="settings" data-inspector-group="advanced">
+                  <div class="inspector-nav-heading">生成与指令编排</div>
+                  <button class="tab-button" type="button" data-tab="prompt" data-tab-group="advanced" data-mode-groups="settings" data-help-key="prompt" role="tab" aria-selected="false" hidden>Prompt</button>
+                  <button class="tab-button" type="button" data-tab="quickreplies" data-tab-group="advanced" data-mode-groups="settings" data-help-key="quickreplies" role="tab" aria-selected="false" hidden>快捷</button>
+                  <button class="tab-button" type="button" data-tab="macro" data-tab-group="advanced" data-mode-groups="settings" data-help-key="macro" role="tab" aria-selected="false" hidden>宏</button>
+                </div>
+
+                <div class="inspector-nav-section" data-mode-scope="settings">
+                  <div class="inspector-nav-heading">引擎与连接</div>
+                  <button class="tab-button" type="button" data-tab="engine" data-tab-group="advanced" data-mode-groups="settings" role="tab" aria-selected="false" hidden>模型与接口</button>
+                  <div class="inspector-engine-sublinks" aria-label="外部能力">
+                    <button class="inspector-sublink-button" type="button" data-open-provider-section="vector-memory-panel">向量记忆 RAG</button>
+                    <button class="inspector-sublink-button" type="button" data-open-provider-section="databank-panel">资料库</button>
+                    <button class="inspector-sublink-button" type="button" data-open-provider-section="mcp-panel">MCP 工具</button>
+                    <button class="inspector-sublink-button" type="button" data-open-provider-section="release-data-panel">本地备份</button>
+                  </div>
+                  <button class="tab-button is-legacy-sources-hook" type="button" data-tab="sources" data-tab-group="advanced" data-mode-groups="" data-help-key="sources" role="tab" aria-selected="false" hidden>资源库</button>
+                </div>
+
+                <div class="inspector-nav-section" data-mode-scope="debug" data-inspector-group="debug">
+                  <div class="inspector-nav-heading">世界与因果演进</div>
+                  <button class="tab-button active" type="button" data-tab="status" data-tab-group="debug" data-mode-groups="creative debug" data-help-key="status" role="tab" aria-selected="true">世界模拟</button>
+                  <button class="tab-button" type="button" data-tab="timeline" data-tab-group="debug" data-mode-groups="creative debug" data-help-key="timeline" role="tab" aria-selected="false">时间线</button>
+                </div>
+
+                <div class="inspector-nav-section" data-mode-scope="debug">
+                  <div class="inspector-nav-heading">记忆与上下文</div>
+                  <button class="tab-button" type="button" data-tab="memory" data-tab-group="debug" data-mode-groups="debug" data-help-key="memory" role="tab" aria-selected="false" hidden>记忆</button>
+                  <button class="tab-button" type="button" data-tab="facts" data-tab-group="debug" data-mode-groups="debug" data-help-key="facts" role="tab" aria-selected="false" hidden>事实</button>
+                </div>
+
+                <div class="inspector-nav-section" data-mode-scope="debug">
+                  <div class="inspector-nav-heading">遥测与健康治理</div>
+                  <button class="tab-button" type="button" data-tab="usage" data-tab-group="debug" data-mode-groups="debug" data-help-key="usage" role="tab" aria-selected="false" hidden>用量</button>
+                  <button class="tab-button" type="button" data-tab="health" data-tab-group="debug" data-mode-groups="debug" role="tab" aria-selected="false" hidden>健康</button>
+                </div>
+              </div>
+            </aside>
+
+            <div class="inspector-stage-host">
+              <section class="tab-pane engine-pane" data-pane="engine" role="tabpanel" hidden>
+                <header class="engine-pane-heading">
+                  <div>
+                    <span class="section-kicker">ENGINE &amp; EXTENSIONS</span>
+                    <h3>模型接口与扩展能力</h3>
+                    <p>集中管理大模型接口、多任务路由回退链、向量记忆 RAG、资料库、MCP 工具、图像语音与本地备份。</p>
+                  </div>
+                </header>
+                <div class="engine-pane-host" data-engine-host></div>
+              </section>
 
           <section class="tab-pane authoring-pane" data-pane="authoring" role="tabpanel" hidden>
             <header class="authoring-pane-heading">
@@ -1704,155 +1888,6 @@
             </details>
           </section>
 
-          <section class="tab-pane resource-workbench" data-pane="sources" role="tabpanel" hidden>
-            <header class="resource-workbench-header">
-              <div>
-                <strong>创作资源库</strong>
-                <span id="resource-adapter-summary">正在载入适配器</span>
-              </div>
-              <div class="resource-workbench-actions">
-                <label class="ghost-button compact resource-file-button" for="character-card-import">
-                  导入文件
-                  <input id="character-card-import" class="resource-file-input" type="file" accept=".json,.png,.yaml,.yml,.txt,.charx,application/json,image/png,text/yaml,text/plain,application/zip">
-                </label>
-                <button id="refresh-resource-library" class="ghost-button compact" type="button">刷新</button>
-              </div>
-            </header>
-
-            <ol class="resource-flow" aria-label="资源处理流程">
-              <li data-resource-flow-step="discover"><span>1</span>获取</li>
-              <li data-resource-flow-step="review"><span>2</span>评定</li>
-              <li data-resource-flow-step="library"><span>3</span>入库</li>
-              <li data-resource-flow-step="composer"><span>4</span>组装</li>
-            </ol>
-
-            <div class="resource-metrics" aria-label="资源库摘要">
-              <div><strong id="resource-count-all">0</strong><span>素材</span></div>
-              <div><strong id="resource-count-character">0</strong><span>角色</span></div>
-              <div><strong id="resource-count-worldbook">0</strong><span>世界书</span></div>
-              <div><strong id="resource-count-pack">0</strong><span>自定义剧本</span></div>
-            </div>
-
-            <div class="resource-view-switch" role="tablist" aria-label="资源工作台视图">
-              <button class="resource-view-button active" type="button" data-resource-view="library" role="tab" aria-selected="true">本地素材</button>
-              <button class="resource-view-button" type="button" data-resource-view="online" role="tab" aria-selected="false">在线采集</button>
-              <button class="resource-view-button" type="button" data-resource-view="composer" role="tab" aria-selected="false">剧本工坊</button>
-              <button class="resource-view-button" type="button" data-resource-view="extensions" role="tab" aria-selected="false">扩展适配</button>
-            </div>
-
-            <section class="resource-view active" data-resource-pane="library">
-              <div class="resource-library-toolbar">
-                <select id="resource-kind-filter" class="form-input" aria-label="筛选素材类型">
-                  <option value="">全部类型</option>
-                  <option value="character">角色卡</option>
-                  <option value="worldbook">世界书</option>
-                  <option value="prompt">Prompt</option>
-                </select>
-                <input id="resource-query" class="form-input" type="search" autocomplete="off" placeholder="搜索标题、标签或作者">
-              </div>
-              <div id="resource-library-status" class="resource-inline-status status-text"></div>
-              <div id="resource-library-list" class="resource-library-list"></div>
-            </section>
-
-            <section class="resource-view" data-resource-pane="online" hidden>
-              <div class="source-search">
-                <label>
-                  <span>站点</span>
-                  <select id="source-select" class="form-input">
-                    <option value="chub">Chub / CharacterHub</option>
-                    <option value="aicharactercards">AICharacterCards</option>
-                    <option value="risurealm">RisuRealm</option>
-                    <option value="charavault">CharaVault</option>
-                  </select>
-                </label>
-                <label>
-                  <span>类型</span>
-                  <select id="source-kind" class="form-input">
-                    <option value="characters">角色卡</option>
-                    <option value="lorebooks">世界书</option>
-                  </select>
-                </label>
-                <label class="source-query-label">
-                  <span>关键词 / URL / ID</span>
-                  <input id="source-query" class="form-input" autocomplete="off" placeholder="xianxia、wuxia、角色页 URL">
-                </label>
-                <button id="source-search" class="primary-button compact" type="button">搜索</button>
-                <span id="source-status" class="status-text"></span>
-              </div>
-              <div id="source-results" class="source-results"></div>
-            </section>
-
-            <section class="resource-view resource-composer" data-resource-pane="composer" hidden>
-              <form id="resource-pack-form" class="resource-pack-form">
-                <div class="resource-form-heading">
-                  <strong>组合自定义剧本</strong>
-                  <span>继承题材规则，再叠加本地素材</span>
-                </div>
-                <label>
-                  <span>剧本名称</span>
-                  <input id="resource-pack-title" class="form-input" required maxlength="80" placeholder="例如：听雨仙途">
-                </label>
-                <label>
-                  <span>题材基线</span>
-                  <select id="resource-pack-base" class="form-input">
-                    <option value="xuanhuan">神荒玄幻</option>
-                    <option value="lingyi">民俗灵异</option>
-                    <option value="mingmo">明末风云</option>
-                    <option value="xianxia">太虚仙侠</option>
-                    <option value="yingxiongzhi">英雄志群像</option>
-                  </select>
-                </label>
-                <label>
-                  <span>主角色卡</span>
-                  <select id="resource-pack-character" class="form-input">
-                    <option value="">沿用题材角色</option>
-                  </select>
-                </label>
-                <label>
-                  <span>剧本说明</span>
-                  <textarea id="resource-pack-description" class="form-input" rows="2" maxlength="300" placeholder="记录这套组合的创作方向"></textarea>
-                </label>
-                <label class="resource-toggle-row">
-                  <input id="resource-pack-include-base" type="checkbox" checked>
-                  <span>保留基线世界书与 Prompt</span>
-                </label>
-                <fieldset class="resource-picker-fieldset">
-                  <legend>追加世界书</legend>
-                  <div id="resource-pack-worldbooks" class="resource-picker-list"></div>
-                </fieldset>
-                <fieldset class="resource-picker-fieldset">
-                  <legend>追加 Prompt</legend>
-                  <div id="resource-pack-prompts" class="resource-picker-list"></div>
-                </fieldset>
-                <button id="create-resource-pack" class="primary-button" type="submit">生成剧本</button>
-                <span id="resource-pack-status" class="status-text"></span>
-              </form>
-              <div class="resource-pack-divider"><span>已组合剧本</span></div>
-              <div id="resource-pack-list" class="resource-pack-list"></div>
-            </section>
-
-            <section class="resource-view resource-extensions" data-resource-pane="extensions" hidden>
-              <header class="extension-registry-header">
-                <div>
-                  <strong>声明式插件注册表</strong>
-                  <span id="plugin-summary">正在读取插件与格式适配器</span>
-                </div>
-                <label class="ghost-button compact resource-file-button" for="plugin-manifest-import">
-                  安装清单
-                  <input id="plugin-manifest-import" class="resource-file-input" type="file" accept=".json,application/json">
-                </label>
-              </header>
-              <div id="plugin-list" class="plugin-list"></div>
-              <details class="adapter-registry-panel">
-                <summary>
-                  <span>可用格式适配器</span>
-                  <small id="adapter-count">0 个</small>
-                </summary>
-                <div id="adapter-list" class="adapter-list"></div>
-              </details>
-            </section>
-          </section>
-
           <section class="tab-pane" data-pane="prompt" role="tabpanel" hidden>
             <section id="prompt-template-center" class="prompt-template-center" aria-labelledby="prompt-template-center-title">
               <header class="prompt-template-center-header">
@@ -2036,6 +2071,8 @@
             <div id="timeline-branch-list" class="timeline-branch-list"></div>
             <div id="timeline-compare-result" class="timeline-compare-result" hidden></div>
           </section>
+            </div>
+          </div>
         </aside>
 
         <!-- Immersive Right Sidebar (Genre specific) -->
@@ -2151,6 +2188,6 @@
         });
       })();
     </script>
-    <script type="module" src="/app.js?v=20261216-9"></script>
+    <script type="module" src="/app.js?v=20261217-5"></script>
   </body>
 </html>

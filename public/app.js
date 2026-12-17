@@ -250,7 +250,11 @@ const {
 
 const workspaceController = createWorkspaceController({
   els,
-  activateTab: (tab) => activateTab(tab)
+  activateTab: (tab) => activateTab(tab),
+  onActivateWorkMode: () => {
+    storyOpeningController?.closeStoryLauncher?.();
+    assetCenterController?.close?.();
+  }
 });
 const {
   activateWorkMode,
@@ -289,6 +293,7 @@ const inspectorController = createInspectorController({
   syncTabSelect: syncInspectorTabSelect,
   activateResourceView: (...args) => resourceWorkbenchController.activateResourceView(...args),
   openAdvancedTool: openProviderSettings,
+  onOpenSources: () => openAssetCenter({ view: 'catalog' }),
   onGroupChange: (group) => activateWorkMode(group === 'debug' ? 'debug' : 'settings', {
     activateDefaultTab: false
   })
@@ -808,6 +813,13 @@ packCompatibilityManager = createPackCompatibilityManager({
   humanizeError: humanizeApiError
 });
 
+function syncWorkModeAriaForOverlay(overlayOpen) {
+  const activeMode = els.workspace?.dataset.workMode || 'creative';
+  els.workModeButtons?.forEach((btn) => {
+    btn.setAttribute('aria-pressed', String(!overlayOpen && btn.dataset.workMode === activeMode));
+  });
+}
+
 storyOpeningController = createStoryOpeningController({
   state,
   els,
@@ -819,7 +831,10 @@ storyOpeningController = createStoryOpeningController({
   renderStoryPackGrid,
   getAppliedContentPackId,
   getMostRecentSessionSummary,
-  setStoryLauncherBackground
+  setStoryLauncherBackground,
+  onBeforeOpen: () => assetCenterController?.close?.(),
+  onOpen: () => syncWorkModeAriaForOverlay(true),
+  onClose: () => syncWorkModeAriaForOverlay(false)
 });
 const { closeStoryLauncher, initializeStoryLauncherVisibility, openStoryLauncher, renderStoryLauncher } = storyOpeningController;
 openStoryLauncherFn = openStoryLauncher;
@@ -893,6 +908,7 @@ resourceImportController = createResourceImportController({
   loadResourceLibrary,
   activateTab,
   activateResourceView,
+  openAssetHubView: (view) => openAssetCenter({ view }),
   renderStoryLauncher,
   openStoryLauncher,
   openCustomStoryDialog,
@@ -972,7 +988,15 @@ assetCenterController = createAssetCenterController({
   onBatchMetadata: saveAssetBatchMetadata,
   onExportAssets: exportAssetsFromCenter,
   onBatchDelete: deleteAssetsFromCenter,
-  onReviewPackCompatibility: (...args) => packCompatibilityManager?.act(...args)
+  onReviewPackCompatibility: (...args) => packCompatibilityManager?.act(...args),
+  onActivateWorkbenchView: (view) => {
+    activateResourceView(view);
+    if (view === 'composer') renderResourcePackBuilder();
+  },
+  onOpenHeavyFrontend: () => heavyFrontendRuntimeController.open(),
+  onBeforeOpen: () => storyOpeningController?.closeStoryLauncher?.(),
+  onOpen: () => syncWorkModeAriaForOverlay(true),
+  onClose: () => syncWorkModeAriaForOverlay(false)
 });
 conversationActionsController = createConversationActionsController({
   state,
@@ -1074,7 +1098,7 @@ composerController = createComposerController({
   onToggleAuthorNote: toggleAuthorNotePanel,
   onToggleBackground: toggleBackgroundPanel,
   onOpenTab: (tab) => {
-    const mode = ['memory', 'health', 'status', 'facts', 'usage'].includes(tab) ? 'debug' : 'settings';
+    const mode = ['memory', 'health', 'status', 'timeline', 'facts', 'usage'].includes(tab) ? 'debug' : 'settings';
     activateWorkMode(mode, { activateDefaultTab: false });
     activateTab(tab);
     scrollInspectorIntoViewOnNarrowScreens();

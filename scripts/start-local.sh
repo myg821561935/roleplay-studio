@@ -39,7 +39,7 @@ fi
 APP_VERSION="$($NODE_BIN -p "JSON.parse(require('fs').readFileSync('package.json', 'utf8')).version")"
 
 open_app() {
-  echo "本地角色扮演 Agent：${URL}"
+  echo "灵枢 · LingShu Studio：${URL}"
   if [[ "${NO_OPEN:-0}" != "1" ]] && command -v open >/dev/null 2>&1; then
     open "$URL"
   fi

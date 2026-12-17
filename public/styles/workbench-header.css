@@ -250,53 +250,48 @@ button.busy:disabled {
   transition: all 0.18s cubic-bezier(0.2, 0, 0, 1);
 }
 
-.story-shelf-button {
-  background: var(--panel, #fcf8f2);
-  border: 1px solid var(--line, rgba(150, 110, 80, 0.22));
-  color: var(--text, #34281e);
+.story-shelf-button,
+.asset-center-button {
+  background: transparent;
+  border: 1px solid transparent;
+  color: var(--muted);
 }
 
 .story-shelf-button:hover {
-  border-color: var(--accent, #b84435);
-  color: var(--accent, #b84435);
-  background: rgba(184, 68, 53, 0.04);
+  border-color: transparent;
+  color: var(--text);
+  background: var(--paper-soft);
 }
 
 body.story-launcher-open .story-shelf-button,
 .story-shelf-button.active {
-  background: rgba(184, 68, 53, 0.08);
-  border: 1.5px solid var(--accent, #b84435);
-  color: var(--accent, #b84435);
-  box-shadow: 0 2px 8px rgba(184, 68, 53, 0.12);
+  background: var(--nav-active-bg);
+  border: 1px solid var(--nav-active-border);
+  color: var(--text);
+  box-shadow: none;
 }
 
 .story-shelf-button .shelf-btn-icon {
   stroke: currentColor;
 }
 
-.asset-center-button {
-  background: var(--panel, #fcf8f2);
-  border: 1px solid var(--line, rgba(150, 110, 80, 0.22));
-  color: var(--text, #34281e);
-}
-
 .asset-center-button:hover {
-  border-color: #3b6b63;
-  color: #3b6b63;
-  background: rgba(59, 107, 99, 0.06);
+  border-color: transparent;
+  color: var(--text);
+  background: var(--paper-soft);
 }
 
 body.asset-center-open .asset-center-button,
 .asset-center-button.active {
-  background: #3b6b63;
-  border: 1.5px solid #3b6b63;
-  color: #ffffff;
-  box-shadow: 0 2px 8px rgba(59, 107, 99, 0.25);
+  background: var(--nav-active-bg);
+  border: 1px solid var(--nav-active-border);
+  color: var(--text);
+  box-shadow: none;
 }
 
 body.asset-center-open .asset-center-button .asset-btn-icon,
 .asset-center-button.active .asset-btn-icon {
-  stroke: #ffffff;
+  stroke: currentColor;
 }
 
 .user-profile-badge {

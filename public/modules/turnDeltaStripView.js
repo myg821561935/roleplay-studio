@@ -6,11 +6,25 @@ export function createTurnDeltaStripNode(message = {}, documentObject = globalTh
   const mvuChips = summarizeMvuPatches(message.mvuPatches);
   const adjudicationCount = resolveAdjudicationCount(message.adjudication);
   const loreEntries = resolveWorldBookActivationEntries(message.worldBookActivation);
+  const agentTrace = message.agentTrace && typeof message.agentTrace === 'object' ? message.agentTrace : null;
 
-  if (!mvuChips.length && !adjudicationCount && !loreEntries.length) return null;
+  if (!mvuChips.length && !adjudicationCount && !loreEntries.length && !agentTrace?.phaseLabel) return null;
 
   const strip = documentObject.createElement('div');
   strip.className = 'turn-delta-strip';
+
+  if (agentTrace?.phaseLabel) {
+    const badge = documentObject.createElement('span');
+    badge.className = 'turn-delta-chip tone-cognitive';
+    badge.textContent = `✦ ${agentTrace.phaseLabel}`;
+    badge.title = [
+      `局势张力：${Number(agentTrace.tensionScore || 0)}/100`,
+      agentTrace.recalledMemoryCount ? `记忆召回：${agentTrace.recalledMemoryCount} 条` : '',
+      agentTrace.dietSavedTokens > 0 ? `世界书瘦身：-${agentTrace.dietSavedTokens} tokens` : '',
+      agentTrace.antiEchoRulesCount ? `反套话护盾：启用 ${agentTrace.antiEchoRulesCount} 条约束` : ''
+    ].filter(Boolean).join(' · ');
+    strip.append(badge);
+  }
 
   mvuChips.slice(0, 5).forEach((chip) => {
     const badge = documentObject.createElement('span');

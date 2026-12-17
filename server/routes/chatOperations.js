@@ -75,6 +75,7 @@ async function streamChat({ agentService, body, res }) {
       onToken: async (content) => writeSse(res, 'token', { content }),
       onReasoning: async (content) => writeSse(res, 'reasoning', { content }),
       onPhase: async (phase) => writeSse(res, 'phase', { phase }),
+      onTrace: async (trace) => writeSse(res, 'trace', trace),
       onTurnReady: async (payload) => writeSse(res, 'turn', payload),
       signal: disconnectGuard?.signal || null
     });
@@ -102,6 +103,7 @@ async function streamContinue({ agentService, body, res }) {
       onToken: async (content) => writeSse(res, 'token', { content }),
       onReasoning: async (content) => writeSse(res, 'reasoning', { content }),
       onPhase: async (phase) => writeSse(res, 'phase', { phase }),
+      onTrace: async (trace) => writeSse(res, 'trace', trace),
       onTurnReady: async (payload) => writeSse(res, 'turn', payload),
       signal: disconnectGuard?.signal || null
     });

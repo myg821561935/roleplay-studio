@@ -1,11 +1,9 @@
 /**
  * 导演控场消息工具栏扩展：微调重掷（Guided Swipe）与正文局部选段改写。
  */
-export function appendAssistantDirectorTools({ wrap, messageId, createToolButton }) {
-  wrap.append(
-    createToolButton('guidedRegenerate', messageId, '微调重掷'),
-    createToolButton('partialRewrite', messageId, '局部改写')
-  );
+export function appendAssistantDirectorTools({ wrap, moreWrap = wrap, messageId, createToolButton }) {
+  wrap.append(createToolButton('guidedRegenerate', messageId, '微调重掷'));
+  moreWrap.append(createToolButton('partialRewrite', messageId, '局部改写'));
 }
 
 export function readSelectedMessageFragment(control, windowObject = globalThis.window) {

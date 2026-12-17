@@ -151,7 +151,7 @@ export async function handleHeavyFrontendRuntimeRoute({ req, res, url, service }
         id: instance.provider.model,
         object: 'model',
         created: 0,
-        owned_by: 'roleplay-studio'
+        owned_by: 'lingshu-studio'
       }]
     }, commonHeaders);
     return true;

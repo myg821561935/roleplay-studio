@@ -312,7 +312,10 @@ export function createStoryOpeningController({
   renderStoryPackGrid,
   getAppliedContentPackId,
   getMostRecentSessionSummary,
-  setStoryLauncherBackground
+  setStoryLauncherBackground,
+  onBeforeOpen = () => {},
+  onOpen = () => {},
+  onClose = () => {}
 } = {}) {
   function renderStoryLauncher() {
     if (!els.storyLauncher) return;
@@ -326,6 +329,7 @@ export function createStoryOpeningController({
 
   function openStoryLauncher(options = {}) {
     if (!els.storyLauncher) return;
+    onBeforeOpen?.(options);
     renderStoryLauncher();
     const packId = getAppliedContentPackId()
       || getMostRecentSessionSummary()?.packId
@@ -334,7 +338,10 @@ export function createStoryOpeningController({
     setStoryLauncherBackground(packId);
     els.storyLauncher.classList.remove('is-hidden');
     els.storyLauncher.setAttribute('aria-hidden', 'false');
+    els.openStoryLauncher?.classList?.add('active');
+    els.openStoryLauncher?.setAttribute?.('aria-pressed', 'true');
     document.body.classList.add('story-launcher-open');
+    onOpen?.(options);
     if (options.focusSearch !== false) {
       window.setTimeout(() => els.storyPackSearch?.focus(), 0);
     }
@@ -345,7 +352,10 @@ export function createStoryOpeningController({
     if (els.storyCustomDialog?.open) els.storyCustomDialog.close();
     els.storyLauncher.classList.add('is-hidden');
     els.storyLauncher.setAttribute('aria-hidden', 'true');
+    els.openStoryLauncher?.classList?.remove('active');
+    els.openStoryLauncher?.setAttribute?.('aria-pressed', 'false');
     document.body.classList.remove('story-launcher-open');
+    onClose?.();
   }
 
   function initializeStoryLauncherVisibility() {

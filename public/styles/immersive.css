@@ -23,23 +23,23 @@
   width: min(420px, 36vw);
   min-width: 320px;
   overflow: hidden;
-  border: 1px solid rgba(214, 166, 74, 0.38);
-  border-radius: 8px;
-  background: rgba(13, 16, 18, 0.88);
-  box-shadow: 0 18px 42px rgba(0, 0, 0, 0.36);
-  backdrop-filter: blur(10px);
+  border: 1px solid color-mix(in srgb, var(--gold) 36%, var(--line));
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--card-bg, var(--paper)) 96%, transparent);
+  box-shadow: var(--card-shadow, 0 18px 42px rgba(0, 0, 0, 0.24));
+  backdrop-filter: blur(14px);
   pointer-events: auto;
 }
 
 .immersive-sidebar-close {
   position: absolute;
-  top: 8px;
-  right: 10px;
+  top: 10px;
+  right: 12px;
   width: 28px;
   height: 28px;
-  border: 1px solid rgba(214, 166, 74, 0.28);
+  border: 1px solid var(--line);
   border-radius: 999px;
-  background: rgba(0, 0, 0, 0.22);
+  background: var(--paper-soft);
   color: var(--muted);
   cursor: pointer;
 }
@@ -47,8 +47,8 @@
 .immersive-sidebar-title {
   margin: 0;
   padding: 16px 44px 12px 16px;
-  border-bottom: 1px solid rgba(214, 166, 74, 0.22);
-  color: #f5deb0;
+  border-bottom: 1px solid var(--line);
+  color: var(--text);
   font-family: var(--display);
   font-size: 17px;
   line-height: 1.3;
@@ -175,30 +175,25 @@
   gap: 12px;
   min-width: 0;
   padding: 12px;
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  border: 1px solid var(--line);
   border-radius: 12px;
-  background: rgba(255, 255, 255, 0.035);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05), 0 4px 12px rgba(0, 0, 0, 0.15);
-  transition: transform 0.3s cubic-bezier(0.2, 0.8, 0.2, 1), background 0.3s, border-color 0.3s, box-shadow 0.3s;
+  background: var(--panel-raised, var(--paper));
+  box-shadow: var(--shadow-soft, 0 4px 12px rgba(0, 0, 0, 0.08));
+  transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.2s ease, box-shadow 0.2s ease;
 }
 
 .immersive-character-card:hover {
   transform: translateY(-2px);
-  background: rgba(255, 255, 255, 0.06);
-  border-color: rgba(214, 166, 74, 0.4);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 6px 16px rgba(0, 0, 0, 0.2);
+  border-color: color-mix(in srgb, var(--gold) 48%, var(--line));
+  box-shadow: var(--shadow, 0 8px 20px rgba(0, 0, 0, 0.12));
 }
 
 .immersive-protagonist-card {
   overflow: hidden;
-  border: 1px solid rgba(129, 212, 202, 0.3);
+  border: 1px solid color-mix(in srgb, var(--teal) 30%, var(--line));
   border-radius: 12px;
-  background: rgba(6, 11, 14, 0.76);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1), 0 8px 24px rgba(0, 0, 0, 0.3);
+  background: var(--panel, var(--paper));
+  box-shadow: var(--shadow-soft, 0 8px 24px rgba(0, 0, 0, 0.1));
 }
 
 .immersive-protagonist-hero {
@@ -207,19 +202,19 @@
   gap: 14px;
   align-items: end;
   padding: 14px;
-  border-bottom: 1px solid rgba(214, 166, 74, 0.18);
+  border-bottom: 1px solid var(--line);
   background:
-    linear-gradient(115deg, rgba(129, 212, 202, 0.12), transparent 58%),
-    rgba(255, 255, 255, 0.025);
+    linear-gradient(115deg, color-mix(in srgb, var(--teal) 10%, transparent), transparent 58%),
+    var(--panel-deep, var(--paper));
 }
 
 .immersive-protagonist-portrait,
 .immersive-protagonist-monogram {
   width: 94px;
   aspect-ratio: 3 / 4;
-  border: 1px solid rgba(214, 166, 74, 0.34);
-  border-radius: 6px;
-  background: rgba(8, 12, 14, 0.82);
+  border: 1px solid color-mix(in srgb, var(--gold) 36%, var(--line));
+  border-radius: 8px;
+  background: var(--panel-deep, var(--paper));
 }
 
 .immersive-protagonist-portrait {
@@ -404,9 +399,9 @@
 .immersive-character-monogram {
   width: 76px;
   aspect-ratio: 3 / 4;
-  border: 1px solid rgba(214, 166, 74, 0.3);
-  border-radius: 6px;
-  background: rgba(8, 12, 14, 0.72);
+  border: 1px solid color-mix(in srgb, var(--gold) 32%, var(--line));
+  border-radius: 8px;
+  background: var(--panel-deep, var(--paper));
 }
 
 .immersive-character-portrait {
@@ -418,12 +413,12 @@
 .immersive-character-monogram {
   display: grid;
   place-items: center;
-  color: rgba(217, 243, 239, 0.82);
+  color: var(--teal);
   font-family: var(--display);
   font-size: 30px;
   background:
-    linear-gradient(180deg, rgba(129, 212, 202, 0.12), rgba(6, 12, 15, 0.84)),
-    rgba(8, 12, 14, 0.72);
+    linear-gradient(180deg, color-mix(in srgb, var(--teal) 10%, transparent), transparent),
+    var(--panel-deep, var(--paper));
 }
 
 .immersive-character-copy {
@@ -546,26 +541,26 @@
 
 .immersive-dossier-header {
   padding: 14px 14px 13px;
-  border: 1px solid rgba(129, 212, 202, 0.18);
-  border-radius: 8px 8px 0 0;
+  border: 1px solid color-mix(in srgb, var(--teal) 24%, var(--line));
+  border-radius: 10px 10px 0 0;
   background:
-    linear-gradient(112deg, rgba(129, 212, 202, 0.11), transparent 58%),
-    rgba(7, 12, 15, 0.88);
+    linear-gradient(112deg, color-mix(in srgb, var(--teal) 10%, transparent), transparent 58%),
+    var(--panel-raised, var(--paper));
 }
 
 .immersive-dossier-header > div > span {
   display: block;
   margin-bottom: 5px;
-  color: rgba(129, 212, 202, 0.78);
-  font-size: 9px;
-  font-weight: 760;
+  color: var(--teal);
+  font-size: 10px;
+  font-weight: 700;
 }
 
 .immersive-dossier-header h3 {
   margin: 0;
   color: var(--text);
   font-family: var(--display);
-  font-size: 21px;
+  font-size: 20px;
   line-height: 1.25;
 }
 
@@ -582,9 +577,9 @@
   gap: 1px;
   margin: 0;
   padding: 1px;
-  border-right: 1px solid rgba(129, 212, 202, 0.14);
-  border-left: 1px solid rgba(129, 212, 202, 0.14);
-  background: rgba(255, 255, 255, 0.065);
+  border-right: 1px solid var(--line);
+  border-left: 1px solid var(--line);
+  background: var(--line-soft, var(--line));
 }
 
 .immersive-dossier-metrics > div {
@@ -593,12 +588,12 @@
   align-items: baseline;
   gap: 6px;
   padding: 8px 9px;
-  background: rgba(8, 13, 15, 0.96);
+  background: var(--panel, var(--paper));
 }
 
 .immersive-dossier-metrics dd {
   margin: 0;
-  color: #e4ca8d;
+  color: var(--gold);
   font-family: var(--display);
   font-size: 16px;
   line-height: 1;
@@ -608,7 +603,7 @@
   min-width: 0;
   overflow: hidden;
   color: var(--muted);
-  font-size: 9px;
+  font-size: 10px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -622,22 +617,22 @@
 .immersive-ledger-section,
 .immersive-memory-block {
   overflow: hidden;
-  border: 1px solid rgba(255, 255, 255, 0.075);
-  border-radius: 8px;
-  background: rgba(7, 11, 13, 0.7);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel-raised, var(--paper));
 }
 
 .immersive-ledger-section > h4,
 .immersive-memory-block-title {
   margin: 0;
   padding: 9px 11px;
-  border-bottom: 1px solid rgba(214, 166, 74, 0.16);
-  background: rgba(255, 255, 255, 0.025);
+  border-bottom: 1px solid var(--line-soft, var(--line));
+  background: var(--paper-soft);
 }
 
 .immersive-ledger-section > h4 {
-  color: #e5ce9b;
-  font-size: 11px;
+  color: var(--text);
+  font-size: 11.5px;
 }
 
 .immersive-ledger-list,
@@ -764,15 +759,15 @@
   margin: 0;
   padding: 1px;
   overflow: hidden;
-  border: 1px solid rgba(129, 212, 202, 0.16);
-  border-radius: 8px;
-  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--line-soft, var(--line));
 }
 
 .immersive-progress-facts > div {
   min-width: 0;
   padding: 10px;
-  background: rgba(8, 13, 15, 0.94);
+  background: var(--panel, var(--paper));
 }
 
 .immersive-progress-facts > .is-wide {
@@ -781,9 +776,9 @@
 
 .immersive-progress-facts dt {
   margin-bottom: 4px;
-  color: rgba(129, 212, 202, 0.72);
-  font-size: 9px;
-  font-weight: 760;
+  color: var(--teal);
+  font-size: 10px;
+  font-weight: 700;
 }
 
 .immersive-progress-facts dd {
@@ -796,27 +791,27 @@
 }
 
 .immersive-dossier-community.is-warning .immersive-dossier-header {
-  border-color: rgba(196, 90, 72, 0.3);
+  border-color: color-mix(in srgb, var(--accent) 36%, var(--line));
 }
 
 .immersive-dossier-community.is-active .immersive-dossier-header,
 .immersive-dossier-community.is-resource .immersive-dossier-header {
-  border-color: rgba(129, 212, 202, 0.3);
+  border-color: color-mix(in srgb, var(--teal) 36%, var(--line));
 }
 
 .immersive-community-prose {
   overflow: hidden;
-  border: 1px solid rgba(255, 255, 255, 0.075);
-  border-radius: 8px;
-  background: rgba(7, 11, 13, 0.7);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel-raised, var(--paper));
 }
 
 .immersive-community-prose > h4 {
   margin: 0;
   padding: 9px 11px;
-  border-bottom: 1px solid rgba(214, 166, 74, 0.16);
-  color: #e5ce9b;
-  font-size: 11px;
+  border-bottom: 1px solid var(--line-soft, var(--line));
+  color: var(--text);
+  font-size: 11.5px;
 }
 
 .immersive-community-prose > div {
@@ -845,20 +840,20 @@
 
 .immersive-memory-block-title h4 {
   margin: 0;
-  color: #e5ce9b;
-  font-size: 11px;
+  color: var(--text);
+  font-size: 11.5px;
 }
 
 .immersive-memory-block-title span {
-  color: rgba(129, 212, 202, 0.76);
-  font-size: 9px;
+  color: var(--teal);
+  font-size: 10px;
 }
 
 .immersive-memory-long-term > p {
   margin: 0;
   padding: 12px;
   color: var(--muted);
-  font-size: 11px;
+  font-size: 11.5px;
   line-height: 1.75;
 }
 
@@ -868,14 +863,15 @@
   gap: 9px;
   min-width: 0;
   padding: 10px 11px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.055);
+  border-bottom: 1px solid var(--line-soft, var(--line));
 }
 
 .immersive-memory-row > span {
   padding-top: 1px;
-  color: rgba(129, 212, 202, 0.66);
-  font-family: var(--mono);
-  font-size: 9px;
+  color: var(--teal);
+  font-family: var(--ui-sans);
+  font-variant-numeric: tabular-nums;
+  font-size: 10px;
 }
 
 :root[data-theme="xianxia-scroll"] .immersive-dossier-header {

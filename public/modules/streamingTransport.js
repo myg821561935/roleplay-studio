@@ -11,6 +11,7 @@ export async function readSseResponse(response, {
   onToken = () => {},
   onReasoning = () => {},
   onPhase = () => {},
+  onTrace = () => {},
   onTurnReady = () => {},
   missingBodyMessage = '当前浏览器不支持流式响应',
   missingDoneMessage = '流式响应缺少完成事件'
@@ -40,6 +41,10 @@ export async function readSseResponse(response, {
     if (event.event === 'phase') {
       const phase = String(event.data?.phase || '').trim();
       if (phase) await onPhase(phase);
+      return;
+    }
+    if (event.event === 'trace') {
+      await onTrace(event.data || {});
       return;
     }
     if (event.event === 'turn') {

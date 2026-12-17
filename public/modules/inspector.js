@@ -1,18 +1,21 @@
 export const INSPECTOR_GROUPS = {
   core: {
-    label: '核心',
-    description: '角色、世界与叙事素材',
-    tabs: ['authoring', 'character', 'worldbook', 'prompt', 'persona', 'quickreplies', 'sources']
+    mode: 'settings',
+    label: '故事圣经',
+    description: '角色、世界与章纲设定',
+    tabs: ['authoring', 'character', 'worldbook', 'persona']
   },
   advanced: {
-    label: '高级',
-    description: '宏、模拟与外部能力',
-    tabs: ['status', 'macro']
+    mode: 'settings',
+    label: '编排与引擎',
+    description: 'Prompt、快捷宏与模型扩展',
+    tabs: ['prompt', 'quickreplies', 'macro', 'engine', 'sources']
   },
   debug: {
-    label: '调试',
-    description: '健康、记忆、事实与调用观测',
-    tabs: ['health', 'memory', 'facts', 'usage']
+    mode: 'debug',
+    label: '观测与演进',
+    description: '世界沙盘、时间线、记忆与健康',
+    tabs: ['status', 'timeline', 'memory', 'facts', 'usage', 'health']
   }
 };
 
@@ -72,10 +75,12 @@ export function createInspectorController({
   syncTabSelect,
   activateResourceView,
   openAdvancedTool,
+  onOpenSources,
   onGroupChange
 } = {}) {
   function activateGroup(groupName, options = {}) {
     const safeGroup = INSPECTOR_GROUPS[groupName] ? groupName : 'core';
+    const targetMode = INSPECTOR_GROUPS[safeGroup].mode || 'settings';
     if (panel) panel.dataset.inspectorGroup = safeGroup;
 
     const groupButtons = Array.from(panel?.querySelectorAll('.inspector-group-button[data-inspector-group]') || []);
@@ -87,7 +92,9 @@ export function createInspectorController({
 
     const tabButtons = Array.from(panel?.querySelectorAll('.tab-button[data-tab]') || []);
     tabButtons.forEach((button) => {
-      button.hidden = getInspectorGroupForTab(button.dataset.tab) !== safeGroup;
+      const buttonGroup = getInspectorGroupForTab(button.dataset.tab);
+      const buttonMode = INSPECTOR_GROUPS[buttonGroup]?.mode || 'settings';
+      button.hidden = buttonMode !== targetMode;
     });
 
     if (options.activateDefault !== false) {
@@ -99,6 +106,13 @@ export function createInspectorController({
   }
 
   function activateTab(tab, options = {}) {
+    if (tab === 'sources' && typeof onOpenSources === 'function') {
+      const targetPane = panel?.querySelector?.('.tab-pane[data-pane="sources"]');
+      if (!targetPane) {
+        onOpenSources();
+        return true;
+      }
+    }
     const tabButtons = Array.from(panel?.querySelectorAll('.tab-button[data-tab]') || []);
     const tabPanes = Array.from(panel?.querySelectorAll('.tab-pane[data-pane]') || []);
     if (!tabButtons.some((button) => button.dataset.tab === tab)
@@ -139,6 +153,9 @@ export function createInspectorController({
     });
     Array.from(panel?.querySelectorAll('[data-open-provider-section]') || []).forEach((button) => {
       button.addEventListener('click', () => openAdvancedTool?.(button.dataset.openProviderSection));
+    });
+    Array.from(panel?.querySelectorAll('[data-open-asset-center]') || []).forEach((button) => {
+      button.addEventListener('click', () => globalThis.document?.getElementById?.('open-asset-center')?.click?.());
     });
   }
 

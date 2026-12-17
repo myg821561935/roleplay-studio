@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { createTimelineController } from '../public/modules/timeline.js';
+import { cleanTimelinePreviewText, createTimelineController } from '../public/modules/timeline.js';
 
 function dataAttributeToProperty(attribute) {
   return attribute.replace(/^data-/, '').replace(/-([a-z])/g, (_match, letter) => letter.toUpperCase());
@@ -292,4 +292,26 @@ test('timeline errors surface a humanized status message', async () => {
   const errorStatuses = harness.statuses.filter((status) => status.tone === 'error');
   assert.equal(errorStatuses.length, 1);
   assert.ok(errorStatuses[0].message.includes('切换分支失败'));
+});
+
+test('cleanTimelinePreviewText strips Markdown headers, bold markers, and HTML tags in branch previews', async () => {
+  const raw = '# 故事时间 | 所在地点\n**元会历 3726 年 · 腊月二十三**\n<details><summary>场景</summary>**南离火洲**</details>';
+  const cleaned = cleanTimelinePreviewText(raw);
+  assert.doesNotMatch(cleaned, /^#/);
+  assert.doesNotMatch(cleaned, /\*\*/);
+  assert.doesNotMatch(cleaned, /<\/?details>/);
+  assert.match(cleaned, /故事时间 \| 所在地点 · 元会历 3726 年 · 腊月二十三/);
+
+  const harness = createHarness({
+    timelinePayload: {
+      branches: [
+        { id: 'root', label: '主线', messageCount: 6, isActive: true, isRoot: true, lastMessagePreview: raw }
+      ],
+      activeBranchId: 'root'
+    }
+  });
+  await harness.controller.loadTimeline();
+  const preview = findByClassName(harness.els.timelineBranchList, 'timeline-branch-preview')[0];
+  assert.ok(preview);
+  assert.doesNotMatch(preview.textContent, /\*\*|#/);
 });

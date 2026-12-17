@@ -8,6 +8,7 @@ export function parseJsonFromTextarea(textarea, label) {
 
 export function setStatus(element, text, tone = '') {
   element.textContent = text;
+  if (element && 'title' in element) element.title = String(text || '');
   element.classList.remove('is-error', 'is-ok', 'is-busy', 'is-warning');
   if (tone === 'error') element.classList.add('is-error');
   if (tone === 'ok') element.classList.add('is-ok');

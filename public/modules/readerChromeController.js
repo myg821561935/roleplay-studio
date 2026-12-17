@@ -25,7 +25,7 @@ export function createReaderChromeController({
     const currentSessionId = getCurrentSessionId();
     const sessionTitle = String(getSessionDisplayTitle(currentSessionId, state.sessionSummaries) || '').trim();
     if (nameEl) {
-      nameEl.textContent = sessionTitle || '角色剧场';
+      nameEl.textContent = sessionTitle || '灵枢';
     }
     const arc = String(state.session?.memory?.narrativeState?.activeArc || '').trim();
     if (chapterEl) {
@@ -79,6 +79,12 @@ export function createReaderChromeController({
           ? '会话健康：本地兼容模式运行正常（点击查看详情）'
           : '会话健康：全部检查通过';
     }
+
+    const appStatusEl = documentObject.getElementById('app-status');
+    if (appStatusEl?.dataset) {
+      const txt = String(appStatusEl.textContent || '').trim();
+      appStatusEl.dataset.quietIdle = (!txt || /^(?:工作台已就绪|对话已更新|已继续生成|正在载入本地状态)/.test(txt)) ? 'true' : 'false';
+    }
   }
 
   function syncActiveRailBtn(tabId) {
@@ -95,7 +101,7 @@ export function createReaderChromeController({
   }
 
   function openReaderTab(tab) {
-    const mode = ['memory', 'health', 'status', 'facts', 'usage'].includes(tab) ? 'debug' : 'settings';
+    const mode = ['memory', 'health', 'status', 'timeline', 'facts', 'usage'].includes(tab) ? 'debug' : 'settings';
     activateWorkMode(mode, { activateDefaultTab: false });
     setWorkspacePanelExpanded('inspector', true, { syncActiveView: true });
     activateTab(tab);

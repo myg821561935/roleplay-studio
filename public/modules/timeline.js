@@ -6,6 +6,28 @@
 import { humanizeApiError } from './utils.js';
 import { renderTimelineTopologyCanvas } from './storyTopologyCanvas.js';
 
+export function cleanTimelinePreviewText(raw, maxLength = 140) {
+  let text = String(raw || '');
+  if (!text.trim()) return '';
+  text = text
+    .replace(/<(style|script)[^>]*>[\s\S]*?<\/\1>/gi, ' ')
+    .replace(/<\/?[^>]+>/g, ' ')
+    .replace(/^#{1,6}\s+/gm, '')
+    .replace(/^>\s?/gm, '')
+    .replace(/^\s*[-*_]{3,}\s*$/gm, ' ')
+    .replace(/(\*\*|__|~~)/g, '')
+    .replace(/(^|\s)\*([^*\n]+)\*(?=\s|$)/g, '$1$2')
+    .replace(/`([^`]*)`/g, '$1')
+    .replace(/\r?\n+/g, ' · ')
+    .replace(/\s{2,}/g, ' ')
+    .replace(/^(\s*·\s*)+|(\s*·\s*)+$/g, '')
+    .trim();
+  if (maxLength > 0 && text.length > maxLength) {
+    return `${text.slice(0, Math.max(1, maxLength - 1)).trimEnd()}…`;
+  }
+  return text;
+}
+
 export function createTimelineController({
   state,
   els,
@@ -96,7 +118,7 @@ export function createTimelineController({
       row.append(main);
 
       const preview = createElement('div', 'timeline-branch-preview');
-      preview.textContent = branch.lastMessagePreview || '（暂无消息）';
+      preview.textContent = cleanTimelinePreviewText(branch.lastMessagePreview) || '（暂无消息）';
       row.append(preview);
 
       const tools = createElement('div', 'timeline-branch-tools');
@@ -241,7 +263,7 @@ export function createTimelineController({
 
     const header = createElement('div', 'timeline-compare-header');
     header.textContent = payload.forkMessage
-      ? `分叉于「${payload.forkMessage.content || payload.forkMessage.id}」之后（第 ${payload.forkIndex} 条消息）`
+      ? `分叉于「${cleanTimelinePreviewText(payload.forkMessage.content, 60) || payload.forkMessage.id}」之后（第 ${payload.forkIndex} 条消息）`
       : '两分支没有共同消息';
     box.append(header);
 
@@ -275,7 +297,7 @@ export function createTimelineController({
     }
     tail.forEach((message) => {
       const item = createElement('div', 'timeline-compare-message ' + (message.role === 'assistant' ? 'assistant' : 'user'));
-      item.textContent = message.content || '（无内容）';
+      item.textContent = cleanTimelinePreviewText(message.content, 240) || '（无内容）';
       item.title = `${message.role} · ${message.createdAt || ''}`;
       col.append(item);
     });

@@ -171,8 +171,8 @@ export function buildTimelineTreeLayout({ branches = [], activeBranchId = 'root'
       isActive: branch.isActive === true || branch.id === activeBranchId,
       parentBranchId: branch.parentBranchId || '',
       depth,
-      x: 52 + depth * 124,
-      y: 34 + laneY * 52
+      x: 72 + depth * 148,
+      y: 34 + laneY * 54
     });
     return laneY;
   };
@@ -187,8 +187,8 @@ export function buildTimelineTreeLayout({ branches = [], activeBranchId = 'root'
     });
 
   return {
-    width: Math.max(320, 120 + maxDepth * 124),
-    height: Math.max(88, 36 + nextLane * 52),
+    width: Math.max(340, 152 + maxDepth * 148),
+    height: Math.max(82, 28 + Math.max(1, nextLane) * 54),
     nodes,
     edges
   };
@@ -226,12 +226,23 @@ export function renderTimelineTopologyCanvas({ container, branches = [], activeB
     return null;
   }
   container.hidden = false;
+
+  const header = documentObject.createElement('div');
+  header.className = 'timeline-topology-header';
+  const title = documentObject.createElement('span');
+  title.textContent = '剧情分支拓扑';
+  const hint = documentObject.createElement('small');
+  hint.textContent = layout.nodes.length <= 1
+    ? '主线单轨 · 从消息栏点击「分支」可分叉剧情'
+    : '点击节点可切换活跃分支';
+  header.append(title, hint);
+
   const svg = renderInteractiveSvg(layout, {
     documentObject,
     isTree: true,
     onNodeClick: (node) => { if (!node.isActive) void onSelectBranch(node.id); }
   });
-  container.append(svg);
+  container.append(header, svg);
   return svg;
 }
 
@@ -244,6 +255,8 @@ function renderInteractiveSvg(layout, { documentObject, isTree = false, onNodeCl
   }
   const svg = documentObject.createElementNS(SVG_NS, 'svg');
   svg.setAttribute('class', isTree ? 'topology-svg timeline-tree-svg' : 'topology-svg world-topology-svg');
+  svg.setAttribute('width', String(layout.width));
+  svg.setAttribute('height', String(layout.height));
   svg.setAttribute('viewBox', `0 0 ${layout.width} ${layout.height}`);
 
   const byId = new Map(layout.nodes.map((n) => [n.id, n]));

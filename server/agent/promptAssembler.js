@@ -25,6 +25,7 @@ import {
   finalizeWorldBookActivation
 } from './worldBookActivator.js';
 import { applySmartWorldBookDiet } from './worldBookSlimmer.js';
+import { buildCognitiveTurnPlan } from './cognitiveTurnPlanner.js';
 import { expandMacros } from './macroEngine.js';
 import { buildNarrativeControlPrompt, resolveNarrativeContext } from './narrativeControl.js';
 import { buildPsychologicalProgressionPrompt } from './psychologicalProgression.js';
@@ -938,6 +939,33 @@ export function assemblePrompt({
   }
   const sourceConflicts = inspectSourceConflicts({ modules: expandedPromptModules, characterCard: expandedCharacterCard, messages: recentMessages });
   const journey = journeyMode && prepareJourney(assembledMessages, messages || [], userMessage, injectedCards);
+  const cognitivePlan = buildCognitiveTurnPlan({
+    messages: safeMessages,
+    userMessage,
+    memory,
+    sceneContinuity,
+    targetSpeaker,
+    characterCard: expandedCharacterCard,
+    pacingBeat: pacingDirective.beat,
+    faithful,
+    journey: Boolean(journey),
+    enhancements,
+    worldBookActivation: { activated: injectedCards, dietReport: smartDietResult.report },
+    memoryContext
+  });
+  if (cognitivePlan.directiveText) {
+    const insertAt = assembledMessages.findIndex((message) => (
+      message._promptKind === 'interaction-contract'
+      || message._promptKind === 'response-contract'
+      || String(message.content || '').startsWith('# 本轮演绎校准')
+    ));
+    assembledMessages.splice(insertAt >= 0 ? insertAt : Math.max(0, assembledMessages.length - 1), 0, {
+      role: 'system',
+      content: cognitivePlan.directiveText,
+      _promptKind: 'cognitive-turn-director',
+      _promptOptional: true
+    });
+  }
   const initialPromptBudgetCompilation = (preserveSources ? enforceFaithfulPromptBudget : enforcePromptMessageBudget)(assembledMessages, { maxTokens: maxPromptTokens });
   const integrityCompilation = removeIncompleteCommunityPresetBundles(
     initialPromptBudgetCompilation,
@@ -1004,6 +1032,10 @@ export function assemblePrompt({
       narrativeGenre: narrativeContext.genre,
       narrativeArc: narrativeContext.activeArc,
       pacingBeat: pacingDirective.beat,
+      cognitivePlan: {
+        ...cognitivePlan.trace,
+        triggeredLoreCount: retainedInjectedCardIds.length
+      },
       narrativeEnsemble: narrativeEnsemble.report,
       psychologicalProgression: psychologicalProgression.report,
       agentProfileId,

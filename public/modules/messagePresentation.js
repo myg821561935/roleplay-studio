@@ -220,21 +220,44 @@ export function createMessagePresentationController({
     wrap.className = 'message-tools';
     wrap.append(createToolButton('editMessage', message.id, '编辑'));
 
+    const moreDetails = documentObject.createElement('details');
+    moreDetails.className = 'message-tools-more';
+    const moreSummary = documentObject.createElement('summary');
+    moreSummary.className = 'message-tools-more-trigger';
+    moreSummary.textContent = '⋯';
+    moreSummary.title = '更多操作（改写、书签、分支等）';
+    moreSummary.setAttribute('aria-label', '更多消息操作');
+    const moreMenu = documentObject.createElement('div');
+    moreMenu.className = 'message-tools-more-menu';
+    moreMenu.addEventListener?.('click', () => {
+      moreDetails.open = false;
+    });
+    moreDetails.append(moreSummary, moreMenu);
+
     if (role === 'assistant') {
       wrap.append(createToolButton('regenerateMessage', message.id, '重生成'));
-      appendAssistantDirectorTools({ wrap, messageId: message.id, createToolButton });
+      appendAssistantDirectorTools({ wrap, moreWrap: moreMenu, messageId: message.id, createToolButton });
     }
-    wrap.append(
+    moreMenu.append(
       createToolButton('toggleVisibility', message.id, message.excluded ? '包含' : '排除'),
       createToolButton('toggleBookmark', message.id, message.bookmarked ? '取消书签' : '加书签'),
       createToolButton('forkTimeline', message.id, '分支')
     );
-    // 朗读按钮：仅语音可用时展示，朗读中显示停止态
-    if (canSpeakMessages()) {
-      const speaking = isMessageSpeaking(message.id);
-      const speakButton = createToolButton('speakMessage', message.id, speaking ? '停止朗读' : '朗读');
+
+    const speakAvailable = canSpeakMessages();
+    const speaking = speakAvailable && isMessageSpeaking(message.id);
+    if (speakAvailable && !speaking) {
+      const speakButton = createToolButton('speakMessage', message.id, '朗读');
       speakButton.classList.add('speak-button');
-      if (speaking) speakButton.classList.add('is-speaking');
+      moreMenu.append(speakButton);
+    }
+
+    wrap.append(moreDetails);
+
+    // 正在朗读时保持「停止朗读」主位一键直达；绘卷按钮同样保留在主位便于视觉创作
+    if (speaking) {
+      const speakButton = createToolButton('speakMessage', message.id, '停止朗读');
+      speakButton.classList.add('speak-button', 'is-speaking');
       wrap.append(speakButton);
     }
     if (role === 'assistant' && canIllustrateMessages()) {

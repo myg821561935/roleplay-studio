@@ -7,6 +7,7 @@ import { createStreamAbortManager, fetchRetainedSession, isAbortedError } from '
 import { originalOpeningStatus, parseSseEvent } from './sseProtocol.js';
 import { updateStreamingReasoningNode } from './messageReasoningView.js';
 import { consumePendingFateCheckPrefix } from './fateCheckRoller.js';
+import { markAgentPulseStreaming, renderStreamingAgentPulse } from './agentPulseView.js';
 
 export { readSseResponse, originalOpeningStatus, parseSseEvent };
 
@@ -83,6 +84,7 @@ export function createConversationStreamController({
 
   function updateStreamingPreview(preview, token) {
     if (!preview?.contentNode) return;
+    markAgentPulseStreaming(preview);
     const scrollState = captureScrollState();
     preview.content += token;
     const presentation = extractRoleplayPresentation(preview.content);
@@ -97,14 +99,14 @@ export function createConversationStreamController({
     restoreScrollState(scrollState);
   }
 
-  async function requestStream(path, body, onToken, onPhase, signal = null, onTurnReady = () => {}, onReasoning = () => {}) {
+  async function requestStream(path, body, onToken, onPhase, signal = null, onTurnReady = () => {}, onReasoning = () => {}, onTrace = () => {}) {
     const response = await fetchImpl(path, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify(body),
       signal
     });
-    return readSseResponse(response, { onToken, onReasoning, onPhase, onTurnReady });
+    return readSseResponse(response, { onToken, onReasoning, onPhase, onTrace, onTurnReady });
   }
 
   function renderMemorySnapshot() {
@@ -191,7 +193,8 @@ export function createConversationStreamController({
         refreshInspector();
         renderTargetSpeakerIndicator();
         setStatus(els.sessionStatus, '下一步行动已就绪，正在整理长期记忆…', 'busy');
-      }, (chunk) => updateStreamingReasoningNode(preview, chunk, documentObject));
+      }, (chunk) => updateStreamingReasoningNode(preview, chunk, documentObject),
+      (trace) => renderStreamingAgentPulse(preview, trace, documentObject));
 
       if (!isCurrentSession(requestSessionId)) return payload;
       replaceSession(payload.session, {
@@ -266,7 +269,8 @@ export function createConversationStreamController({
         refreshInspector();
         renderTargetSpeakerIndicator();
         setStatus(els.sessionStatus, '下一步行动已就绪，正在整理长期记忆…', 'busy');
-      }, (chunk) => updateStreamingReasoningNode(preview, chunk, documentObject));
+      }, (chunk) => updateStreamingReasoningNode(preview, chunk, documentObject),
+      (trace) => renderStreamingAgentPulse(preview, trace, documentObject));
 
       if (!isCurrentSession(requestSessionId)) return payload;
       replaceSession(payload.session, {

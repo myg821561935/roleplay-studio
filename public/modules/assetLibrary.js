@@ -33,9 +33,9 @@ export function createAssetLibraryController({
     }
   }
 
-  function openAssetCenter() {
+  function openAssetCenter(options = {}) {
     closeStoryLauncher();
-    getAssetCenterController()?.open();
+    return getAssetCenterController()?.open(options);
   }
 
   function openAssetImportPicker(kind = '') {
@@ -108,8 +108,7 @@ export function createAssetLibraryController({
   }
 
   function openAssetComposer(item = null) {
-    activateWorkMode('settings');
-    activateTab('sources');
+    openAssetCenter({ view: 'composer' });
     activateResourceView('composer');
     renderResourcePackBuilder();
     if (!item) return;

@@ -88,7 +88,12 @@ export function createAssetCenterController({
   onBatchMetadata,
   onExportAssets,
   onBatchDelete,
-  onReviewPackCompatibility
+  onReviewPackCompatibility,
+  onActivateWorkbenchView,
+  onOpenHeavyFrontend,
+  onBeforeOpen = () => {},
+  onOpen = () => {},
+  onClose = () => {}
 } = {}) {
   if (!root) return createNoopController();
 
@@ -97,6 +102,10 @@ export function createAssetCenterController({
     refresh: root.querySelector('#asset-center-refresh'),
     importMenu: root.querySelector('#asset-center-import'),
     importButtons: Array.from(root.querySelectorAll('[data-asset-import-kind]')),
+    hubTabs: Array.from(root.querySelectorAll('[data-asset-hub-view]')),
+    catalogLayout: root.querySelector('.asset-center-layout'),
+    workbenchPane: root.querySelector('.resource-workbench'),
+    openHeavyFrontendBtn: root.querySelector('[data-open-heavy-frontend]'),
     compose: root.querySelector('#asset-center-compose'),
     query: root.querySelector('#asset-center-query'),
     sort: root.querySelector('#asset-center-sort'),
@@ -132,7 +141,9 @@ export function createAssetCenterController({
     metricPacks: root.querySelector('#asset-metric-packs')
   };
 
+  const HUB_VIEWS = new Set(['catalog', 'online', 'composer', 'extensions']);
   const localState = {
+    hubView: 'catalog',
     kind: 'all',
     query: '',
     source: '',
@@ -155,6 +166,10 @@ export function createAssetCenterController({
   function bindEvents() {
     ui.close?.addEventListener('click', close);
     ui.refresh?.addEventListener('click', refresh);
+    ui.hubTabs.forEach((button) => {
+      button.addEventListener('click', () => setHubView(button.dataset.assetHubView));
+    });
+    ui.openHeavyFrontendBtn?.addEventListener('click', () => onOpenHeavyFrontend?.());
     ui.importButtons.forEach((button) => {
       button.addEventListener('click', () => {
         onImport?.(button.dataset.assetImportKind || '');
@@ -258,19 +273,52 @@ export function createAssetCenterController({
     render();
   }
 
-  async function open() {
+  function setHubView(view = 'catalog') {
+    const safeView = HUB_VIEWS.has(view) ? view : 'catalog';
+    localState.hubView = safeView;
+    ui.hubTabs.forEach((button) => {
+      const active = button.dataset.assetHubView === safeView;
+      button.classList.toggle('active', active);
+      button.setAttribute('aria-selected', String(active));
+    });
+    const isCatalog = safeView === 'catalog';
+    if (ui.catalogLayout) ui.catalogLayout.hidden = !isCatalog;
+    if (ui.workbenchPane) {
+      ui.workbenchPane.hidden = isCatalog;
+      ui.workbenchPane.classList.toggle('active', !isCatalog);
+    }
+    if (!isCatalog) {
+      onActivateWorkbenchView?.(safeView);
+    }
+  }
+
+  async function open(options = {}) {
+    onBeforeOpen?.(options);
+    if (options.view) setHubView(options.view);
+    else setHubView(localState.hubView || 'catalog');
     root.classList.remove('is-hidden');
     root.setAttribute('aria-hidden', 'false');
     document.body.classList.add('asset-center-open');
+    const topbarBtn = document.getElementById('open-asset-center');
+    topbarBtn?.classList?.add('active');
+    topbarBtn?.setAttribute('aria-pressed', 'true');
+    onOpen?.(options);
     render();
     await refresh({ announce: false });
-    window.setTimeout(() => ui.query?.focus(), 0);
+    window.setTimeout(() => {
+      if (localState.hubView === 'online') document.getElementById('source-query')?.focus();
+      else if (localState.hubView === 'catalog') ui.query?.focus();
+    }, 0);
   }
 
   function close() {
     root.classList.add('is-hidden');
     root.setAttribute('aria-hidden', 'true');
     document.body.classList.remove('asset-center-open');
+    const topbarBtn = document.getElementById('open-asset-center');
+    topbarBtn?.classList?.remove('active');
+    topbarBtn?.setAttribute('aria-pressed', 'false');
+    onClose?.();
   }
 
   async function refresh({ announce = true } = {}) {

@@ -100,6 +100,12 @@ export function createAppEventsController({
         }
       });
     });
+    Array.from(documentObject.querySelectorAll?.('[data-mobile-route]') || []).forEach((button) => {
+      bind(button, 'click', () => {
+        if (button.dataset.mobileRoute === 'shelf') call(actions.openStoryLauncher);
+        else if (button.dataset.mobileRoute === 'assets') call(actions.openAssetCenter);
+      });
+    });
   }
 
   function bindVectorEvents() {
@@ -165,6 +171,10 @@ export function createAppEventsController({
       if (event.key !== 'Escape') return;
       if (els.storyLauncher && !els.storyLauncher.classList.contains('is-hidden')) {
         call(actions.closeStoryLauncher);
+        return;
+      }
+      if (els.assetCenter && !els.assetCenter.classList.contains('is-hidden')) {
+        controllers.assetCenter?.close?.();
         return;
       }
       call(actions.closeModuleHint);

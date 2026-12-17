@@ -114,6 +114,7 @@ export function createResourceImportController({
   loadResourceLibrary = async () => {},
   activateTab = () => {},
   activateResourceView = () => {},
+  openAssetHubView = null,
   renderStoryLauncher = () => {},
   openStoryLauncher = () => {},
   openCustomStoryDialog = async () => {},
@@ -308,8 +309,13 @@ export function createResourceImportController({
       setStatus(statusTarget, resultText, 'ok');
       setStatus(els.resourceLibraryStatus, resultText, 'ok');
       setAssetCenterStatus(resultText, 'ok');
-      activateTab('sources');
-      activateResourceView(importKind === 'plugin-manifest' ? 'extensions' : importKind === 'content-pack' ? 'composer' : 'library');
+      const targetHubView = importKind === 'plugin-manifest' ? 'extensions' : importKind === 'content-pack' ? 'composer' : 'catalog';
+      if (typeof openAssetHubView === 'function') {
+        openAssetHubView(targetHubView);
+      } else {
+        activateTab('sources');
+        activateResourceView(targetHubView === 'catalog' ? 'library' : targetHubView);
+      }
     } catch (error) {
       const prefix = importIntent === 'create-story' ? '创建失败' : '导入失败';
       setStatus(statusTarget, `${prefix}：${humanizeApiError(error)}`, 'error');

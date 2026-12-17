@@ -340,6 +340,7 @@ export function enforcePromptMessageBudget(messages = [], { maxTokens } = {}) {
 
   const omittedKinds = {};
   const removalPriority = {
+    'cognitive-turn-director': 6,
     'preset-system': 10,
     'preset-relative': 12,
     'preset-in-chat': 14,

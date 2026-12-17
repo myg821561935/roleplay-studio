@@ -10,6 +10,7 @@ import {
 import { createFateBranchDrawerController } from './fateBranchDrawer.js';
 import { createAmbientSoundscapeController, pickVoiceForSpeaker } from './ambientSoundscape.js';
 import { createPacingDirectorController, formatHudDraftAction } from './pacingDirector.js';
+import { createComposerCoPilotController } from './composerCoPilot.js';
 
 export function enhanceDialogueSpeechButtons({
   messagesEl,
@@ -78,6 +79,11 @@ export function createTheaterStageEnhancementsController({
 
   const pacingDirector = createPacingDirectorController({
     state,
+    documentObject
+  });
+
+  const composerCoPilot = createComposerCoPilotController({
+    els,
     documentObject
   });
 
@@ -213,6 +219,7 @@ export function createTheaterStageEnhancementsController({
     branchDrawer.bind();
     soundscape.bind();
     pacingDirector.bind();
+    composerCoPilot.bind();
     els.messages?.addEventListener?.('click', handleMessageAreaClick);
     els.messages?.addEventListener?.('keydown', handleMessageAreaKeyDown);
   }
@@ -228,7 +235,8 @@ export function createTheaterStageEnhancementsController({
     branchDrawer.sync();
     soundscape.sync();
     pacingDirector.sync();
+    composerCoPilot.sync();
   }
 
-  return { bind, sync, vnStage, branchDrawer, soundscape, pacingDirector };
+  return { bind, sync, vnStage, branchDrawer, soundscape, pacingDirector, composerCoPilot };
 }

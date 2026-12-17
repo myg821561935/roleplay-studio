@@ -1,13 +1,14 @@
 export const WORK_MODES = {
   creative: { label: '创作', panelTitle: '检查器', defaultTab: 'status', activeView: 'chat' },
   immersive: { label: '沉浸', panelTitle: '检查器', defaultTab: 'status', activeView: 'chat' },
-  settings: { label: '设定', panelTitle: '内容设定', defaultTab: 'worldbook', activeView: 'inspector' },
-  debug: { label: '调试', panelTitle: '运行调试', defaultTab: 'memory', activeView: 'inspector' }
+  settings: { label: '设定', panelTitle: '故事与引擎设定', defaultTab: 'authoring', activeView: 'inspector' },
+  debug: { label: '调试', panelTitle: '运行观测与调试', defaultTab: 'status', activeView: 'inspector' }
 };
 
 export function createWorkspaceController({
   els,
-  activateTab
+  activateTab,
+  onActivateWorkMode = () => {}
 }) {
   function scrollInspectorIntoViewOnNarrowScreens() {
     if (!window.matchMedia('(max-width: 900px)').matches) return;
@@ -63,10 +64,24 @@ export function createWorkspaceController({
     syncMobileNavForView(safeView);
   }
 
+  function syncEnginePanelHost(mode) {
+    const providerPanel = els.providerPanel;
+    const engineHost = els.inspectorPanel?.querySelector?.('[data-engine-host]');
+    const providerScroll = providerPanel?.querySelector?.('.provider-scroll')
+      || engineHost?.querySelector?.('.provider-scroll');
+    if (!providerScroll) return;
+
+    const target = mode === 'settings' && engineHost ? engineHost : providerPanel;
+    if (target && providerScroll.parentElement !== target && typeof target.append === 'function') {
+      target.append(providerScroll);
+    }
+  }
+
   function setWorkspacePanelExpanded(panelName, expanded, options = {}) {
     const config = workspacePanelConfig(panelName);
     if (!config?.panel) return;
 
+    if (panelName === 'provider' && expanded) syncEnginePanelHost('creative');
     config.panel.classList.toggle('collapsed', !expanded);
     syncWorkspacePanelControls(panelName);
 
@@ -113,16 +128,19 @@ export function createWorkspaceController({
     if (els.inspectorPanelTitle) els.inspectorPanelTitle.textContent = config.panelTitle;
 
     if (safeMode === 'creative' || safeMode === 'immersive') {
+      syncEnginePanelHost(safeMode);
       setWorkspacePanelExpanded('provider', false);
       setWorkspacePanelExpanded('inspector', false);
       setWorkspaceActiveView('chat');
     } else {
+      syncEnginePanelHost(safeMode);
       setWorkspacePanelExpanded('provider', false);
       setWorkspacePanelExpanded('inspector', true);
       setWorkspaceActiveView('inspector');
     }
 
     if (options.activateDefaultTab !== false) activateTab(config.defaultTab);
+    onActivateWorkMode?.(safeMode, options);
     if (options.syncMobileNav !== false) syncMobileNavForWorkMode(safeMode);
     if (options.persist !== false) {
       try {
@@ -134,12 +152,13 @@ export function createWorkspaceController({
   }
 
   function openProviderSettings(sectionId = '') {
-    activateWorkMode('creative', { activateDefaultTab: false });
-    setWorkspacePanelExpanded('provider', true, { syncActiveView: true });
+    activateWorkMode('settings', { activateDefaultTab: false });
+    activateTab('engine');
     const section = sectionId ? document.getElementById(sectionId) : null;
     if (section instanceof HTMLDetailsElement) section.open = true;
     requestAnimationFrame(() => {
-      (section || els.providerPanel)?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+      const scrollTarget = section || els.inspectorPanel?.querySelector?.('[data-pane="engine"] .provider-scroll') || els.providerPanel;
+      scrollTarget?.scrollIntoView({ block: 'start', behavior: 'smooth' });
       const focusTarget = section?.querySelector('input, select, button') || els.providerPreset;
       focusTarget?.focus({ preventScroll: true });
     });

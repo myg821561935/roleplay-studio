@@ -242,7 +242,7 @@ export class AgentService {
     };
   }
 
-  async sendMessageStream({ sessionId = 'main', content, targetSpeaker, hideUserMessage = false, pacingBeat = '', onToken, onReasoning = null, onPhase, onTurnReady, signal = null }) {
+  async sendMessageStream({ sessionId = 'main', content, targetSpeaker, hideUserMessage = false, pacingBeat = '', onToken, onReasoning = null, onPhase, onTrace = null, onTurnReady, signal = null }) {
     const { globalConfig, session, activeConfig, provider, fallbackChain } = await this.prepareChatContext({ sessionId, taskKey: 'chat' });
     const continuation = isContinuationSignal(content);
     const userMessage = createMessage('user', content, {
@@ -289,6 +289,9 @@ export class AgentService {
       activationContext: { seed: session.id || sessionId, generationType: continuation ? 'continue' : 'normal' },
       options: pacingBeat ? { ...session.settings, pacingBeat } : session.settings
     });
+    if (typeof onTrace === 'function' && assembled.sections?.cognitivePlan) {
+      await onTrace(assembled.sections.cognitivePlan);
+    }
 
     const guardedAgreement = !!assembled.journey || agreementScope(session.memory, userMessage, session.settings).active || !!renderTurnGrounding(session.memory, userMessage);
     const streamFilter = createHiddenBlockStreamFilter(onToken);
@@ -777,6 +780,7 @@ export class AgentService {
       lifecycleReports: [...lifecycleReports, assistantLifecycle.report],
       roleplayPanels,
       worldBookActivation: assembled.sections.worldBookActivation,
+      agentTrace: assembled.sections.cognitivePlan || null,
       speaker,
       emotion,
       reasoning: assistantResult?.reasoning ? String(assistantResult.reasoning).trim() : ''
@@ -1075,7 +1079,7 @@ export class AgentService {
     return compareTimelineBranches(session, leftBranchId, rightBranchId);
   }
 
-  async continueMessage({ sessionId = 'main', onToken, onReasoning = null, onPhase, onTurnReady, signal = null }) {
+  async continueMessage({ sessionId = 'main', onToken, onReasoning = null, onPhase, onTrace = null, onTurnReady, signal = null }) {
     const { globalConfig, session, activeConfig, provider, fallbackChain } = await this.prepareChatContext({ sessionId, taskKey: 'chat' });
 
     const messages = Array.isArray(session.messages) ? session.messages : [];
@@ -1108,6 +1112,9 @@ export class AgentService {
       activationContext: { seed: session.id || sessionId, generationType: 'continue' },
       options: session.settings
     });
+    if (typeof onTrace === 'function' && assembled.sections?.cognitivePlan) {
+      await onTrace(assembled.sections.cognitivePlan);
+    }
 
     const agreementUserMessage = findLatestMeaningfulUserMessage(session.messages);
     const guardedAgreement = !!assembled.journey || agreementScope(session.memory, agreementUserMessage, session.settings).active || !!renderTurnGrounding(session.memory, agreementUserMessage);
@@ -1199,6 +1206,9 @@ export class AgentService {
       lastMessage.reasoning = lastMessage.reasoning ? `${lastMessage.reasoning}\n\n${nextReasoning}` : nextReasoning;
     }
     lastMessage.turnFrame = continuationFrame;
+    if (assembled.sections?.cognitivePlan) {
+      lastMessage.agentTrace = structuredClone(assembled.sections.cognitivePlan);
+    }
     if (!lastMessage.turnFrame) delete lastMessage.turnFrame;
     if (parsedContinuation.turnFrameError) lastMessage.turnFrameError = parsedContinuation.turnFrameError;
     else delete lastMessage.turnFrameError;

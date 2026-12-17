@@ -310,11 +310,11 @@
   z-index: 80;
   width: min(320px, calc(100vw - 24px));
   padding: 12px 14px 13px;
-  border: 1px solid rgba(129, 212, 202, 0.32);
+  border: 1px solid var(--line);
   border-radius: 10px;
-  background: rgba(13, 18, 22, 0.86);
-  color: rgba(233, 246, 243, 0.92);
-  box-shadow: 0 16px 36px rgba(0, 0, 0, 0.34);
+  background: color-mix(in srgb, var(--panel-raised) 94%, transparent);
+  color: var(--text);
+  box-shadow: var(--shadow);
   backdrop-filter: blur(12px);
   opacity: 0;
   pointer-events: auto;
@@ -329,14 +329,14 @@
 
 .module-hint-title {
   margin: 0 24px 5px 0;
-  color: var(--teal, #81d4ca);
+  color: var(--accent, #81d4ca);
   font-size: 13px;
   font-weight: 760;
 }
 
 .module-hint-popover p {
   margin: 0;
-  color: rgba(220, 230, 226, 0.76);
+  color: var(--muted);
   font-size: 12px;
   line-height: 1.65;
 }

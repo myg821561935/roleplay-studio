@@ -80,6 +80,9 @@ export function createMessage(role, content, extras = {}) {
   if (extras.worldBookActivation && typeof extras.worldBookActivation === 'object' && !Array.isArray(extras.worldBookActivation)) {
     message.worldBookActivation = structuredClone(extras.worldBookActivation);
   }
+  if (extras.agentTrace && typeof extras.agentTrace === 'object' && !Array.isArray(extras.agentTrace)) {
+    message.agentTrace = structuredClone(extras.agentTrace);
+  }
   message.swipeMetadata = [metadataFromMessage(message)];
   return message;
 }

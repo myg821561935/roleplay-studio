@@ -516,6 +516,6 @@ function writeApiError(res, error) {
     writeJson(res, error.statusCode, { error: error.code });
     return;
   }
-  console.error('[roleplay-studio] Unhandled API error', error);
+  console.error('[lingshu-studio] Unhandled API error', error);
   writeJson(res, 500, { error: 'INTERNAL_ERROR' });
 }
