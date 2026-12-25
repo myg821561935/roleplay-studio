@@ -1612,6 +1612,24 @@
   display: none;
 }
 
+@media (min-width: 901px) and (max-width: 1460px) {
+  .topbar {
+    gap: 6px;
+    padding: 0 12px;
+  }
+  .topbar .mode-pill,
+  .topbar #app-status[data-quiet-idle="true"] {
+    display: none;
+  }
+  .topbar .work-mode-button {
+    padding: 5px 10px;
+    font-size: 13px;
+  }
+  .topbar-primary-nav .topbar-route-button {
+    padding: 0 9px !important;
+  }
+}
+
 @media (max-width: 900px) {
   html,
   body {
@@ -1648,8 +1666,9 @@
     flex: 1 1 auto;
   }
 
+  .topbar-primary-nav,
   .work-mode-switch {
-    display: none;
+    display: none !important;
   }
 
   #refresh-state {

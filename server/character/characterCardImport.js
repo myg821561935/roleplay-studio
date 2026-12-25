@@ -1,4 +1,5 @@
 import { inflateRawSync, inflateSync } from 'node:zlib';
+import { splitKeywordTerms } from '../agent/memoryRetriever.js';
 import { normalizeWorldBookPosition } from '../agent/worldBookPosition.js';
 
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
@@ -638,16 +639,18 @@ function normalizeCharacterBook(book, sourceSpec = 'chara_card_v2') {
 
 function normalizeCharacterBookEntry(entry, index, fallbackDepth, sourceSpec) {
   const extensions = isPlainObject(entry.extensions) ? entry.extensions : {};
-  const primaryTerms = normalizeStringArray(entry.keys ?? entry.key);
-  const secondaryKeywords = normalizeStringArray(entry.secondary_keys ?? entry.keysecondary);
   const usesRegex = entry.use_regex === true || entry.useRegex === true;
+  const primaryTerms = normalizeStringArray(entry.keys ?? entry.key);
+  const secondaryKeywords = usesRegex
+    ? normalizeStringArray(entry.secondary_keys ?? entry.keysecondary)
+    : splitKeywordTerms(normalizeStringArray(entry.secondary_keys ?? entry.keysecondary));
   const usesSecondary = entry.selective === true && secondaryKeywords.length > 0;
 
   return {
     id: `character-book-${entry.id ?? index}-${slugify(entry.name || entry.comment || primaryTerms[0] || 'entry')}`,
     type: 'character-book',
     title: stringValue(entry.name || entry.comment || primaryTerms[0] || `角色书条目 ${index + 1}`),
-    keywords: usesRegex ? [] : primaryTerms,
+    keywords: usesRegex ? [] : splitKeywordTerms(primaryTerms),
     secondaryKeywords,
     secondaryMatchMode: usesRegex ? 'regex' : 'keyword',
     matchMode: usesSecondary ? 'selective' : usesRegex ? 'regex' : 'keyword',

@@ -253,7 +253,14 @@ export class MemoryService {
       .some((id) => currentSummaries.get(id)?.status !== 'confirmed');
     nextMemory.episodicMemory = nextState;
     nextMemory.sceneContinuity = this.buildContinuity(session, messages, nextMemory);
-    if (invalidatedSummary) nextMemory.rollingSummary = composeRollingSummary(nextState);
+    if (invalidatedSummary) {
+      const recomposed = composeRollingSummary(nextState);
+      if (recomposed) {
+        nextMemory.rollingSummary = recomposed;
+      } else if (messages.length < 2) {
+        nextMemory.rollingSummary = '';
+      }
+    }
     return nextMemory;
   }
 

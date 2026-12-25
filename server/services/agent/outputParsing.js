@@ -252,25 +252,32 @@ function parseRecommendedActions(value) {
 
 function extractLegacyRecommendedActions(source) {
   const lines = String(source || '').split(/\r?\n/);
-  const headingPattern = /^\s*(?:>\s*)?[【\[]\s*(?:(?:天机|互动|剧情|行动|抉择|下一步)\s*)?(?:选项|行动)\s*(?:[：:][^】\]]*)?[】\]]\s*$/u;
-  const optionPattern = /^\s*(?:[-*•·]\s*)?(?:(?:选项|行动)\s*)?(?:[A-FＡ-Ｆ]|\d{1,2})\s*(?:[:：.、)）-]\s*)(.+?)\s*$/iu;
-  const modelHeadingPattern = /^\s*(?:#{1,6}\s*)?(?:\*\*|__)?\s*推荐(?:动作|行动|选项)\s*(?:[（(][^）)]{0,80}[）)])?\s*(?:\*\*|__)?\s*[：:]?\s*$/u;
-  const modelOptionPattern = /^\s*[-*•·]\s+(.+?)\s*$/u;
-  const headingIndex = lines.findIndex((line) => headingPattern.test(line) || modelHeadingPattern.test(line));
-  if (headingIndex < 0) return { content: String(source || ''), actions: [], presentation: null };
-  const modelRecommendation = modelHeadingPattern.test(lines[headingIndex]);
+  const headingPattern = /^\s*(?:>\s*)?(?:#{1,6}\s*)?(?:\*\*|__)?\s*[【\[]?\s*(?:(?:天机|互动|剧情|行动|抉择|下一步)\s*)?(?:选项|行动)\s*(?:[：:][^】\]\n]*)?[】\]]?\s*(?:\*\*|__)?\s*[：:]?\s*$/u;
+  const optionPattern = /^\s*(?:>\s*)?(?:[-*•·]\s*)?(?:\*\*)?(?:(?:选项|行动)\s*)?(?:[A-FＡ-Ｆ]|\d{1,2}|[一二三四五六])(?:\*\*)?\s*(?:[:：.、)）-]\s*)(.+?)\s*$/iu;
+  const modelHeadingPattern = /^\s*(?:>\s*)?(?:#{1,6}\s*)?(?:\*\*|__)?\s*推荐(?:动作|行动|选项)\s*(?:[（(][^）)]{0,80}[）)])?\s*(?:\*\*|__)?\s*[：:]?\s*$/u;
+  const modelOptionPattern = /^\s*(?:>\s*)?[-*•·]\s+(.+?)\s*$/u;
+  let headingIndex = lines.findIndex((line) => headingPattern.test(line) || modelHeadingPattern.test(line));
+  let bareTailFallback = false;
+  if (headingIndex < 0) {
+    // 兜底识别：模型偶发省略“天机选项”标题，直接在文末输出连续“选项1：.../选项2：...”
+    const trailingStart = findTrailingOptionBlockStart(lines);
+    if (trailingStart < 0) return { content: String(source || ''), actions: [], presentation: null };
+    headingIndex = trailingStart;
+    bareTailFallback = true;
+  }
+  const modelRecommendation = !bareTailFallback && modelHeadingPattern.test(lines[headingIndex]);
 
   const actions = [];
-  let cursor = headingIndex + 1;
+  let cursor = bareTailFallback ? headingIndex : headingIndex + 1;
   while (cursor < lines.length) {
     const line = lines[cursor];
     if (!line.trim()) {
       cursor += 1;
       continue;
     }
-    const match = line.match(optionPattern) || line.match(modelOptionPattern);
+    const match = line.match(optionPattern) || (!bareTailFallback ? line.match(modelOptionPattern) : null);
     if (!match) break;
-    actions.push(match[1]);
+    actions.push(match[1].replace(/^\*\*(.+)\*\*$/u, '$1').trim());
     cursor += 1;
   }
 
@@ -287,8 +294,33 @@ function extractLegacyRecommendedActions(source) {
     actions: normalizedActions,
     presentation: modelRecommendation
       ? { source: 'model-recommendation-block', title: '', hint: '' }
-      : parseLegacyChoicePresentation(lines[headingIndex])
+      : bareTailFallback
+        ? { source: 'community-choice-block', title: '天机选项', hint: '' }
+        : parseLegacyChoicePresentation(lines[headingIndex])
   };
+}
+
+function findTrailingOptionBlockStart(lines) {
+  const labeledOption = /^\s*(?:>\s*)?(?:[-*•·]\s*)?(?:\*\*)?(?:选项|行动)\s*(?:\d{1,2}|[一二三四])(?:\*\*)?\s*[:：.、)）-]\s*\S+/u;
+  let end = lines.length - 1;
+  while (end >= 0 && !lines[end].trim()) end -= 1;
+  let start = end;
+  let count = 0;
+  while (start >= 0) {
+    const line = lines[start];
+    if (!line.trim()) {
+      if (count >= 2) break;
+      start -= 1;
+      continue;
+    }
+    if (labeledOption.test(line)) {
+      count += 1;
+      start -= 1;
+      continue;
+    }
+    break;
+  }
+  return count >= 2 ? start + 1 : -1;
 }
 
 function parseLegacyChoicePresentation(line) {

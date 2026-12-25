@@ -42,6 +42,8 @@ export function formatUsageTask(taskKey) {
   return ({
     chat: '叙事对话',
     rewrite: '文本改写',
+    impersonate: '灵犀代写',
+    suggest: '天机提词',
     fact: '事实提取',
     summary: '记忆总结'
   })[String(taskKey || '')] || String(taskKey || '其他任务');

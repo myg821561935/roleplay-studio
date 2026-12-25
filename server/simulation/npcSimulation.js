@@ -362,6 +362,16 @@ export function renderSimulationPrompt(memory, { targetSpeaker } = {}) {
   return lines.join('\n\n');
 }
 
+function isInvalidActorName(name) {
+  const value = String(name || '').trim();
+  if (!value || value.length < 2 || value.length > 30) return true;
+  if (/[:：]$/.test(value)) return true;
+  if (/^[《〈\[【].*[》〉\]】]/.test(value)) return true;
+  if (/^[a-zA-Z0-9_.-]+:?$/.test(value)) return true;
+  if (/^(?:check|debug|note|todo|system|prompt|rule|rules|meta|config|template|settings?|summary|status|panel|format|example|test|none|null|undefined)$/i.test(value)) return true;
+  return false;
+}
+
 function buildActorSeeds({ characterCard, groupMembers, characterPresets, worldBook } = {}) {
   const inputs = [];
   if (characterCard?.name) inputs.push(characterCard);
@@ -387,6 +397,7 @@ function buildActorSeeds({ characterCard, groupMembers, characterPresets, worldB
   })));
   const knownNames = new Set();
   return actors.filter((actor) => {
+    if (isInvalidActorName(actor.name)) return false;
     const nameKey = actor.name.trim().toLocaleLowerCase('zh-CN');
     if (knownNames.has(nameKey)) return false;
     knownNames.add(nameKey);
@@ -417,7 +428,7 @@ function extractWorldBookActorSeeds(worldBook = []) {
       || labeledName
       || normalizeWorldBookActorName(title)
     ).trim().slice(0, 80);
-    if (!name || name.length > 30) return [];
+    if (!name || isInvalidActorName(name)) return [];
     const role = String(explicitActor?.role || entry.role || extractLabeledWorldBookField(content, ['身份', '职业', '角色'])).trim();
     const location = String(explicitActor?.location || entry.location || extractLabeledWorldBookField(content, ['地点', '位置', '常驻地'])).trim();
     const goals = explicitActor?.goals || entry.goals || extractWorldBookGoals(content);

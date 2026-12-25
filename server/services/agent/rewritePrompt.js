@@ -14,6 +14,7 @@ export function buildRewriteMessages({ target, text, instruction, context = '' }
     '只输出改写后的文本，不要解释，不要加标题，不要使用 Markdown 代码块。',
     '保持原意、视角和用户已经决定的行动，不新增关键剧情事实，不替用户做新的核心选择。',
     '可以增强节奏、感官细节、语气、画面感和角色扮演可读性。',
+    normalizedTarget === 'chat-input' ? '请在保留原意的基础上切实优化表达与神态动作细节（贴合当前剧本语风，避免原封不动复述原文）。' : '',
     ...recommendedActionRules
   ].join('\n');
   const user = [

@@ -126,7 +126,14 @@ export function createWorldSimulationController({
     }
     const snapshot = getVisibleSimulationSnapshot();
     const simulation = snapshot?.simulation || {};
-    const actors = Array.isArray(simulation.actors) ? simulation.actors : [];
+    const rawActors = Array.isArray(simulation.actors) ? simulation.actors : [];
+    const actors = rawActors.filter((actor) => {
+      const name = String(actor?.name || '').trim();
+      if (!name || /[:：]$/.test(name)) return false;
+      if (/^[《〈\[【].*[》〉\]】]/.test(name)) return false;
+      if (/^[a-zA-Z0-9_.-]+:?$/.test(name)) return false;
+      return true;
+    });
     const events = Array.isArray(snapshot?.events) ? snapshot.events : [];
     const backstageEvents = Array.isArray(simulation.backstageEvents) ? simulation.backstageEvents : [];
     const clock = simulation.clock || {};
@@ -156,7 +163,7 @@ export function createWorldSimulationController({
 
     const minimapContainer = els.simulationMinimap || documentObject.getElementById('simulation-minimap');
     if (minimapContainer) {
-      renderSpaceTimeMap(snapshot, minimapContainer, directorView);
+      renderSpaceTimeMap({ ...snapshot, simulation: { ...simulation, actors } }, minimapContainer, directorView);
     }
 
     if (els.simulationActorCount) els.simulationActorCount.textContent = `${actors.length} 人`;

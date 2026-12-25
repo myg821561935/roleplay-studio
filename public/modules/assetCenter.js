@@ -90,6 +90,7 @@ export function createAssetCenterController({
   onBatchDelete,
   onReviewPackCompatibility,
   onActivateWorkbenchView,
+  onActivateInboxView,
   onOpenHeavyFrontend,
   onBeforeOpen = () => {},
   onOpen = () => {},
@@ -104,6 +105,7 @@ export function createAssetCenterController({
     importButtons: Array.from(root.querySelectorAll('[data-asset-import-kind]')),
     hubTabs: Array.from(root.querySelectorAll('[data-asset-hub-view]')),
     catalogLayout: root.querySelector('.asset-center-layout'),
+    inboxWorkspace: root.querySelector('[data-inbox-workspace]'),
     workbenchPane: root.querySelector('.resource-workbench'),
     openHeavyFrontendBtn: root.querySelector('[data-open-heavy-frontend]'),
     compose: root.querySelector('#asset-center-compose'),
@@ -141,7 +143,7 @@ export function createAssetCenterController({
     metricPacks: root.querySelector('#asset-metric-packs')
   };
 
-  const HUB_VIEWS = new Set(['catalog', 'online', 'composer', 'extensions']);
+  const HUB_VIEWS = new Set(['inbox', 'catalog', 'online', 'composer', 'extensions']);
   const localState = {
     hubView: 'catalog',
     kind: 'all',
@@ -282,12 +284,16 @@ export function createAssetCenterController({
       button.setAttribute('aria-selected', String(active));
     });
     const isCatalog = safeView === 'catalog';
+    const isInbox = safeView === 'inbox';
     if (ui.catalogLayout) ui.catalogLayout.hidden = !isCatalog;
+    if (ui.inboxWorkspace) ui.inboxWorkspace.hidden = !isInbox;
     if (ui.workbenchPane) {
-      ui.workbenchPane.hidden = isCatalog;
-      ui.workbenchPane.classList.toggle('active', !isCatalog);
+      ui.workbenchPane.hidden = isCatalog || isInbox;
+      ui.workbenchPane.classList.toggle('active', !isCatalog && !isInbox);
     }
-    if (!isCatalog) {
+    if (isInbox) {
+      onActivateInboxView?.();
+    } else if (!isCatalog) {
       onActivateWorkbenchView?.(safeView);
     }
   }

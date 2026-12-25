@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 
 const DEFAULT_MAX_UPLOAD_BYTES = 96 * 1024 * 1024;
 const DEFAULT_TTL_MS = 20 * 60 * 1000;
-const DEFAULT_MAX_PENDING = 6;
+const DEFAULT_MAX_PENDING = 24;
 
 export class ImportUploadService {
   constructor({

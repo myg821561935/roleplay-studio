@@ -1,4 +1,4 @@
-import { cleanJourneyOpening } from './journeyText.js';
+import { cleanJourneyOpening, narrativeGreeting } from './journeyText.js';
 import { truncateText } from './utils.js';
 
 const EMPTY_WORLDBOOK_SNAPSHOT = Object.freeze({
@@ -149,7 +149,8 @@ export function buildJourneyPrompt(
   });
 
   if (formData.selectedGreeting) {
-    promptText += `\n[ 指定开局切入点 ]\n${formData.selectedGreeting}\n`;
+    const cleanGreeting = narrativeGreeting(formData.selectedGreeting);
+    if (cleanGreeting) promptText += `\n[ 指定开局切入点 ]\n${cleanGreeting}\n`;
   }
 
   if (destinyCards.length) {

@@ -14,7 +14,7 @@ export const DOM_ELEMENT_IDS = Object.freeze(`
   provider-kind provider-id provider-base-url provider-api-key provider-model provider-model-custom provider-tts-model provider-stt-model
   provider-model-custom-row provider-temperature provider-max-tokens provider-reasoning-mode provider-reasoning-effort provider-reasoning-budget provider-prompt-caching provider-top-p provider-top-k provider-min-p provider-repetition-penalty provider-stop-sequences provider-headers test-provider save-provider
   provider-status provider-test-result release-version create-backup backup-select download-backup
-  restore-backup backup-status task-provider-chat task-provider-fact task-provider-summary fallback-chain-input
+  restore-backup backup-status task-provider-chat task-provider-suggest task-provider-fact task-provider-summary fallback-chain-input
   save-provider-routing vector-memory-enabled vector-memory-provider vector-memory-topk save-vector-memory rebuild-vector-index
   vector-stats-text vector-search-input vector-search-test vector-search-results databank-scope databank-title databank-file-input databank-content databank-add-doc databank-status databank-doc-list databank-search-input databank-search-btn databank-search-results image-gen-prompt image-gen-size
   generate-image insert-image-to-background image-gen-result mcp-servers-list mcp-edit-id mcp-edit-name

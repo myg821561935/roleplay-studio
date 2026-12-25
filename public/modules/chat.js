@@ -1,4 +1,5 @@
 import { shouldHideAuxiliaryMessage } from './messagePresentation.js';
+import { renderStoryCoverFolio } from './storyCoverFolio.js';
 
 const MASKED_SECRET = '********';
 
@@ -185,17 +186,6 @@ export function createChatController(deps) {
       }
 
       if (tpl) {
-        const title = document.createElement('h1');
-        title.textContent = tpl.title;
-        empty.dataset.prologueGenre = genre;
-
-        const subtitle = document.createElement('h2');
-        subtitle.textContent = tpl.subtitle;
-
-        const tagline = document.createElement('p');
-        tagline.className = 'epic-tagline';
-        tagline.textContent = tpl.tagline;
-
         const workflow = renderOpeningWorkflow(genre, tpl);
 
         const startBtn = document.createElement('button');
@@ -209,7 +199,15 @@ export function createChatController(deps) {
         actions.className = 'epic-cover-actions';
         actions.append(startBtn);
 
-        empty.append(title, subtitle, tagline, workflow, actions);
+        renderStoryCoverFolio({
+          container: empty,
+          state,
+          genre,
+          tpl,
+          workflowNode: workflow,
+          actionsNode: actions,
+          documentObject: document
+        });
       } else {
         empty.append(createQuickStartGuide({
           onOpenLibrary: openStoryLauncher,

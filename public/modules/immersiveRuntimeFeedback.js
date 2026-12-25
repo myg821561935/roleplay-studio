@@ -4,14 +4,17 @@ export function getImmersiveRuntimeFeedback(memory = {}) {
   const interaction = runtime?.interaction && typeof runtime.interaction === 'object'
     ? runtime.interaction
     : null;
+  const validOptions = Array.isArray(interaction?.options)
+    ? interaction.options.filter((opt) => !/\[mvu|事件播报|变量更新|原生运行契约/i.test(String(opt || '')))
+    : [];
   const interactionRecords = interaction?.latestIntent
     ? [{
         title: interaction.latestIntent.label || '本轮互动意图',
         detail: [
           interaction.latestIntent.text ? `玩家意图：${interaction.latestIntent.text}` : '',
           interaction.latestOutcome?.summary ? `结果：${interaction.latestOutcome.summary}` : '',
-          Array.isArray(interaction.options) && interaction.options.length
-            ? `可回应方向：${interaction.options.join('；')}`
+          validOptions.length
+            ? `可回应方向：${validOptions.join('；')}`
             : ''
         ].filter(Boolean).join('\n')
       }]

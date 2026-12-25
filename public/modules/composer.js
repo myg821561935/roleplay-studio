@@ -166,6 +166,7 @@ export function createComposerController({
     state.pendingQuickReply = pendingQuickReply;
     resizeInput();
     syncActionState();
+    try { if (typeof Event === 'function') els.chatInput.dispatchEvent?.(new Event('input', { bubbles: true })); } catch {}
     if (focus) els.chatInput.focus();
   }
 

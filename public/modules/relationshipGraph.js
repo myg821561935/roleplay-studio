@@ -17,7 +17,8 @@ export function buildImmersiveCharacterGroups({
   protagonistNames = [],
   characterCard = null,
   worldState = null,
-  configured = []
+  configured = [],
+  messages = []
 } = {}) {
   const knownProtagonists = new Set(protagonistNames.map(normalizeName).filter(Boolean));
   const registryRecords = Array.isArray(registry?.records) ? registry.records : [];
@@ -44,6 +45,56 @@ export function buildImmersiveCharacterGroups({
     });
     return knownProtagonists.has(normalizeName(member?.name)) ? null : member;
   }));
+
+  if (!currentAct.length && Array.isArray(messages) && messages.length) {
+    const recentAssistant = messages.filter((m) => m && m.role === 'assistant' && !m.excluded).slice(-2);
+    const recentProse = recentAssistant.map((m) => String(m.content || '')).join('\n');
+    const seenFallback = new Set();
+    const tryAddFallback = (rawName, role = '', sourceLabel = '本幕登场') => {
+      const name = normalizeName(rawName);
+      if (!name || name.length < 2 || name.length > 16 || knownProtagonists.has(name) || seenFallback.has(name)) return;
+      if (/^[《〈\[【]|[:：]$|^(?:旁白|系统|主角|天机选项|自己|对方|众人|那人|这人|他们|她们|我们|你们|门外|屋内|眼前|身后|面前|此刻|此时)$/.test(name)) return;
+      seenFallback.add(name);
+      activeNames.add(name);
+      currentAct.push({
+        id: `scene-${name}`,
+        name,
+        role: role || '本幕在场人物',
+        description: '',
+        sourceKind: 'scene-detected',
+        sourceLabel,
+        rosterStatus: '本幕提及 / 在场',
+        relationship: '',
+        status: '在场'
+      });
+    };
+    for (const msg of recentAssistant) {
+      const actors = [
+        ...(Array.isArray(msg?.turnFrame?.scene?.presentActors) ? msg.turnFrame.scene.presentActors : []),
+        ...(Array.isArray(msg?.sceneContinuityActors) ? msg.sceneContinuityActors : [])
+      ];
+      for (const actor of actors) tryAddFallback(typeof actor === 'string' ? actor : actor?.name, '', '场景在场');
+    }
+    const initNpcBlock = String(characterCard?.firstMessage || characterCard?.first_mes || '').match(/\bNPC:\s*\n([\s\S]*?)(?=<\/initvar>|\n\S|$)/i);
+    if (initNpcBlock) {
+      for (const match of initNpcBlock[1].matchAll(/^  ([^\s:：]+)\s*[:：]/gm)) {
+        if (recentProse.includes(match[1])) tryAddFallback(match[1], '角色卡登记 NPC', '本幕在场');
+      }
+    }
+    for (const record of registryRecords) {
+      const candidate = normalizeName(record?.name);
+      if (candidate && candidate.length >= 2 && recentProse.includes(candidate)) {
+        tryAddFallback(candidate, record?.role || '', '世界书登场');
+      }
+    }
+    if (!currentAct.length) {
+      const roleTitles = recentProse.match(/太爷爷|三叔公|二叔公|大伯|老太太|掌柜|管家|店小二|女仆长|学姐|学妹|班长|妹妹|姐姐|哥哥|弟弟|老板娘|师姐|师妹|师兄/gu) || [];
+      for (const hit of roleTitles) {
+        tryAddFallback(hit, '', '本幕互动角色');
+        if (currentAct.length >= 6) break;
+      }
+    }
+  }
 
   const declaredByName = new Map();
   const addDeclared = (record, fallbackSourceKind = '') => {
@@ -197,6 +248,9 @@ function createFallbackProtagonist(characterCard, worldState, protagonistNames) 
   const protagonist = worldState && typeof worldState === 'object' ? worldState.protagonist : null;
   const name = protagonist?.name || characterCard?.name || protagonistNames.find(Boolean);
   if (!normalizeName(name)) return null;
+  const rawPersonality = String(protagonist?.personality || characterCard?.personality || '').trim();
+  const isGenreTagList = /(?:恐怖|压抑|跑团|NSFW|纯文字|高武|大世界|MVU|EJS)/i.test(rawPersonality)
+    && rawPersonality.split(/[、,，\s/]+/).filter(Boolean).length >= 2;
   return {
     id: 'protagonist:fallback',
     name,
@@ -205,7 +259,7 @@ function createFallbackProtagonist(characterCard, worldState, protagonistNames) 
     profile: {
       role: protagonist?.role || protagonist?.realm || characterCard?.role || '',
       description: protagonist?.description || characterCard?.description || '',
-      personality: protagonist?.personality || characterCard?.personality || '',
+      personality: isGenreTagList ? '' : rawPersonality,
       portrait: protagonist?.portrait || characterCard?.portrait || characterCard?.avatar || ''
     },
     session: { encountered: true }

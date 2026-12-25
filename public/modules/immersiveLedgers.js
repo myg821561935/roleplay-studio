@@ -62,17 +62,22 @@ export function createImmersiveLedgerController({
       presentation
     );
     const worldbookClues = buildImmersiveWorldBookRecords(/任务|主线|剧情|事件|线索|谜|证据|开局|传闻/, 6);
-    const factRecords = filterCustomStoryRecords(
+    const allVisibleFacts = filterCustomStoryRecords(
       normalizeImmersiveRecords(
         Array.isArray(memory.memoryCards)
           ? memory.memoryCards.filter((card) => (
-            String(card?.extensions?.stability || card?.stability || 'confirmed') === 'confirmed'
+            !['rejected', 'superseded', 'archived'].includes(String(card?.extensions?.stability || card?.stability || 'confirmed'))
           ))
           : Array.isArray(memory.facts) ? memory.facts : [],
         '事实'
       ),
       presentation
-    ).filter((record) => /线索|证据|发现|调查|谜|秘密|异常|失踪|任务|承诺|去向/.test(`${record.title || ''} ${record.detail || ''}`));
+    );
+    const keywordFacts = allVisibleFacts.filter((record) => /线索|证据|发现|调查|谜|秘密|异常|失踪|任务|承诺|去向|异物|筹码|对峙/.test(`${record.title || ''} ${record.detail || ''}`));
+    const continuityQuestions = (Array.isArray(memory.sceneContinuity?.questions) ? memory.sceneContinuity.questions : [])
+      .map((q) => ({ title: '未解疑问', detail: cleanImmersiveSidebarText(typeof q === 'string' ? q : q?.question || q?.text || ''), meta: '本幕' }))
+      .filter((item) => item.detail);
+    const factRecords = keywordFacts.length ? keywordFacts : allVisibleFacts;
     const turnEvidence = (Array.isArray(turnFrame?.evidence) ? turnFrame.evidence : [])
       .filter((entry) => entry?.source !== 'accepted-prose-fallback')
       .map((entry) => ({
@@ -90,13 +95,16 @@ export function createImmersiveLedgerController({
         : '只呈现能帮助下一步决策的任务、证据、未解问题与已载入依据，不重复展示当前状态或人物关系。',
       metrics: [
         ['任务', quests.length],
-        ['底稿', worldbookClues.length],
+        ['底稿', worldbookClues.length + continuityQuestions.length],
         ['线索', factRecords.length]
       ]
     });
 
     if (crisisSections.length) {
       appendImmersiveLedgerSection(view.body, '未解异动', crisisSections, { tone: 'warning' });
+    }
+    if (continuityQuestions.length) {
+      appendImmersiveLedgerSection(view.body, '待解疑问', continuityQuestions, { tone: 'warning' });
     }
     if (turnEvidence.length) {
       appendImmersiveLedgerSection(view.body, '本轮决策依据', turnEvidence, { numbered: true, tone: 'active' });
@@ -238,6 +246,10 @@ export function createImmersiveLedgerController({
       .filter((entry) => entry && entry.enabled !== false)
       .filter((entry) => committedActivationIds === null || committedActivationIds.has(String(entry.id || '')))
       .filter((entry) => {
+        const title = String(entry.title || entry.name || '');
+        if (/\[mvu|变量(?:列表|更新|输出)|格式强调|原生运行契约|事件播报|系统规则|状态栏|播放器美化|schema初始化|宏定义/i.test(title)) {
+          return false;
+        }
         const visibility = entry?.extensions?.visibility || entry?.visibility || 'player';
         return visibility !== 'gm' && entry?.extensions?.gmOnly !== true;
       })

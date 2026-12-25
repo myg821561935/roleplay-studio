@@ -196,12 +196,16 @@ export function normalizeSwipeMetadata(message, swipes) {
     : [];
   while (metadata.length < swipes.length) metadata.push(emptySwipeMetadata());
   const activeIndex = Number(message?.activeSwipeIndex || 0);
-  if (metadata[activeIndex]
-    && !metadata[activeIndex].actionEnvelope
-    && !metadata[activeIndex].mvuPatches?.length
-    && !metadata[activeIndex].worldBookActivation
-    && (message?.actionEnvelope || message?.mvuPatches?.length || message?.worldBookActivation)) {
-    metadata[activeIndex] = metadataFromMessage(message);
+  if (metadata[activeIndex]) {
+    const entry = metadata[activeIndex];
+    const needsFullBackfill = !entry.actionEnvelope && !entry.mvuPatches?.length && !entry.worldBookActivation
+      && (message?.actionEnvelope || message?.mvuPatches?.length || message?.worldBookActivation);
+    if (needsFullBackfill) {
+      metadata[activeIndex] = metadataFromMessage(message);
+    } else {
+      if (!entry.reasoning && message?.reasoning) entry.reasoning = String(message.reasoning);
+      if (!entry.usage && message?.usage) entry.usage = structuredClone(message.usage);
+    }
   }
   return metadata.slice(0, swipes.length);
 }
@@ -227,6 +231,7 @@ export function normalizeSwipeMetadataEntry(value) {
     worldBookActivation: value.worldBookActivation ? structuredClone(value.worldBookActivation) : null,
     speaker: value.speaker ? String(value.speaker).slice(0, 30) : '',
     reasoning: value.reasoning ? String(value.reasoning) : '',
+    usage: value.usage && typeof value.usage === 'object' ? structuredClone(value.usage) : null,
     emotion: value.emotion ? String(value.emotion).slice(0, 40) : '',
     directorGuidance: value.directorGuidance ? String(value.directorGuidance).slice(0, 400) : ''
   };
@@ -252,6 +257,7 @@ export function metadataFromMessage(message) {
     worldBookActivation: message?.worldBookActivation,
     speaker: message?.speaker,
     reasoning: message?.reasoning,
+    usage: message?.usage,
     emotion: message?.emotion,
     directorGuidance: message?.directorGuidance
   });
@@ -276,6 +282,7 @@ export function emptySwipeMetadata() {
     worldBookActivation: null,
     speaker: '',
     reasoning: '',
+    usage: null,
     emotion: '',
     directorGuidance: ''
   };
@@ -311,6 +318,7 @@ export function applySwipeMetadata(message, metadata) {
   if (normalized.worldBookActivation) message.worldBookActivation = normalized.worldBookActivation;
   if (normalized.speaker) message.speaker = normalized.speaker;
   if (normalized.reasoning) message.reasoning = normalized.reasoning;
+  if (normalized.usage) message.usage = normalized.usage;
   if (normalized.emotion) message.emotion = normalized.emotion;
   if (normalized.directorGuidance) message.directorGuidance = normalized.directorGuidance;
 }
@@ -332,6 +340,7 @@ export function clearMessageWorldUpdate(message) {
   delete message.worldBookActivation;
   delete message.speaker;
   delete message.reasoning;
+  delete message.usage;
   delete message.emotion;
   delete message.directorGuidance;
 }

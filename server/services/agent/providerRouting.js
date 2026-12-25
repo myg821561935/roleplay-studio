@@ -1,7 +1,7 @@
 import { resolveTieredProvider } from '../../provider/tieredTaskEngine.js';
 
 export const INTERACTIVE_PROVIDER_TASKS = new Set(['chat', 'rewrite']);
-export const FAST_BACKGROUND_PROVIDER_TASKS = new Set(['fact', 'summary']);
+export const FAST_BACKGROUND_PROVIDER_TASKS = new Set(['fact', 'summary', 'suggest']);
 
 export function isPlainObject(value) {
   return typeof value === 'object' && value !== null && !Array.isArray(value);

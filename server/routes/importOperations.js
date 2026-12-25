@@ -149,7 +149,9 @@ export async function commitImport({ assetService, configService, sessionService
   }
 
   if (preview.kind === 'world-book') {
-    const worldBook = await assetService.saveWorldBook(null, preview.title || '导入的世界书', preview.importData.worldBook);
+    const fileStem = String(source.fileName || '').split(/[\\/]/).pop().replace(/\.(?:json|ya?ml|txt)$/i, '').trim();
+    const derivedTitle = fileStem && !/^(?:world|world[-_]?book|lore[-_]?book|import)$/i.test(fileStem) ? fileStem : '';
+    const worldBook = await assetService.saveWorldBook(null, preview.title || derivedTitle || '导入的世界书', preview.importData.worldBook);
     return {
       preview,
       applyMode: 'active-config',

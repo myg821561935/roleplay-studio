@@ -207,7 +207,8 @@ function resolveSecondarySessionBadge(session) {
 
 function extractSessionLocationBadge(session) {
   const worldState = session?.memory?.worldState || {};
-  const explicitLocation = String(worldState.currentLocation || worldState.location || '').trim();
+  const rawLocation = worldState.currentLocation ?? worldState.location?.current ?? worldState.location;
+  const explicitLocation = typeof rawLocation === 'string' ? rawLocation.trim() : '';
   if (explicitLocation) return compactLocationLabel(explicitLocation);
 
   const messages = Array.isArray(session?.messages) ? session.messages : [];

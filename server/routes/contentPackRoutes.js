@@ -1,4 +1,5 @@
 import { writeJson } from '../lib/http.js';
+import { estimateTokens } from '../agent/token.js';
 import { getContentPack, getRuleSystemForGenre, listContentPackCharacters, listContentPackSummaries } from '../config/contentPacks.js';
 import { normalizeLightFrontendRuntime } from '../compat/lightFrontendRuntime.js';
 import { executeDeclarativeLifecycle } from '../compat/declarativeLifecycle.js';
@@ -100,9 +101,12 @@ export async function createSessionFromContentPack({ sessionService, worldSimula
     storyProjectId: project?.id || '',
     basePackId: pack.id
   });
+  const settings = {
+    ...resolvePackInitialSettings(session, config.promptModules, config.worldBook, config.characterCard),
+    ...(project?.runtimePolicy || {})
+  };
   session.settings = {
-    ...session.settings,
-    ...(project?.runtimePolicy || {}),
+    ...settings,
     visualContentPack: visualPackId,
     ...(pack.stageBackground?.url ? {
       backgroundImage: pack.stageBackground.url,
@@ -208,12 +212,7 @@ async function applyContentPack({ sessionService, body, packId, resourceLibraryS
       },
       memory: await withLightFrontendMemory(sessionService, withPackRuleSystem(pack.memory, pack.ruleSystem), pack.lightFrontend),
       messages: Array.isArray(session.messages) ? session.messages : [],
-      settings: session.settings || {
-        recentPairs: 8,
-        maxPromptTokens: 8000,
-        maxInjectedCards: 5,
-        narrativeMode: 'stable'
-      }
+      settings: resolvePackInitialSettings(session, promptModules, pack.worldBook, pack.characterCard)
     };
     worldSimulationService.prepareSession(candidate, {
       characterCard,
@@ -275,6 +274,44 @@ async function withLightFrontendMemory(sessionService, memory, lightFrontend) {
     lightFrontendState: structuredClone(imported.state),
     lightFrontendLifecycleReports: [imported.report]
   };
+}
+
+function estimatePackBaselineTokens({ promptModules = [], worldBook = [], characterCard = {} } = {}) {
+  const moduleTokens = (Array.isArray(promptModules) ? promptModules : [])
+    .filter((module) => module && module.enabled !== false)
+    .reduce((sum, module) => sum + estimateTokens(module.content || ''), 0);
+  const constantLoreTokens = (Array.isArray(worldBook) ? worldBook : [])
+    .filter((entry) => entry && entry.enabled !== false && entry.constant === true)
+    .reduce((sum, entry) => sum + estimateTokens(entry.content || ''), 0);
+  const cardText = [
+    characterCard?.description,
+    characterCard?.personality,
+    characterCard?.scenario,
+    characterCard?.firstMessage ?? characterCard?.first_mes,
+    characterCard?.systemPrompt ?? characterCard?.system_prompt
+  ].filter(Boolean).join('\n');
+  return moduleTokens + constantLoreTokens + estimateTokens(cardText);
+}
+
+function resolvePackInitialSettings(session, promptModules = [], worldBook = [], characterCard = {}) {
+  const baselineTokens = estimatePackBaselineTokens({ promptModules, worldBook, characterCard });
+  const recommendedBudget = baselineTokens > 3000
+    ? Math.max(48000, Math.ceil((baselineTokens * 2.8) / 1000) * 1000)
+    : 32000;
+  if (!session?.settings) {
+    return {
+      recentPairs: 8,
+      maxPromptTokens: recommendedBudget,
+      maxInjectedCards: 15,
+      narrativeMode: 'stable'
+    };
+  }
+  const hasMessages = Array.isArray(session.messages) && session.messages.length > 0;
+  const currentBudget = Number(session.settings.maxPromptTokens || 0);
+  if (!hasMessages && currentBudget === 8000) {
+    return { ...session.settings, maxPromptTokens: recommendedBudget };
+  }
+  return session.settings;
 }
 
 function matchContentPackApplyRoute(pathname) {

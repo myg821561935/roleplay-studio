@@ -365,7 +365,9 @@ export function createStoryCatalogController({
 
       const chapter = documentObject.createElement('span');
       chapter.className = 'story-project-chapter';
-      chapter.textContent = project.currentChapter || '尚未记录章节';
+      const fallbackTurnCount = Number(project.turnCount || project.messageCount || 0);
+      chapter.textContent = project.currentChapter
+        || (fallbackTurnCount > 0 ? `已推进 ${fallbackTurnCount} 回` : (Number(project.sessionCount || 0) > 0 ? '已开局' : '尚未记录章节'));
 
       const time = documentObject.createElement('span');
       time.className = 'story-project-time';

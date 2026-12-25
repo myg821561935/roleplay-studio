@@ -75,6 +75,7 @@ export function planRecommendedActions({
     context.kind === 'open'
     && context.actor === ''
     && !hasActionableAffordances(context.affordances)
+    && !/[“”"「」『』？?]|(?:逼近|拔剑|威胁|冷笑|盯着|盯住|对峙|冲突|追上|拦住|围住|退路|裂口|悬念)/u.test(context.closing || '')
     && !(Array.isArray(context.memory?.worldState?.foreshadowing) && context.memory.worldState.foreshadowing.some((f) => f && f.status === 'open' && f.content))
     && !(allowUngroundedModelActions && normalizedModelActions.length >= 2)
   ) {
@@ -1133,13 +1134,13 @@ function pickAffordance(context, key, { preferRelevant = false } = {}) {
 }
 
 function classifyActionStrategy(action) {
-  if (/(?:假意|佯装|装作|诱导)/u.test(action)) return 'deceive';
-  if (/(?:迎击|反击|攻击|拔剑|抽刀|对抗|阻止|硬接|迎上|不退反进|正面迎|悍然|主动迎|出手|动手|斩出|劈出|刺出|挥出|拍出|轰出|击出)/u.test(action)) return 'confront';
+  if (/(?:假意|佯装|装作|诱导|赌|冒险|诈|要挟|威胁|拼一把|搏一搏)/u.test(action)) return 'deceive';
+  if (/(?:迎击|反击|攻击|拔剑|抽刀|对抗|阻止|硬接|迎上|不退反进|正面迎|悍然|主动迎|出手|动手|斩出|劈出|刺出|挥出|拍出|轰出|击出|冲撞|扑向|抢先|突袭|偷袭|硬闯|强夺|夺取|引爆|自爆|搏命|拼命|砸向|撞开)/u.test(action)) return 'confront';
   if (/(?:反问|追问|询问|核对|比对)/u.test(action)) return 'clarify';
   if (/(?:拒绝|不答|沉默|暂不|不先报明|绕开|避开|暴退|退开|退后|撤离|离开|抽身|闪退|掠开|窜开|滚开|退走|退避|撤退)/u.test(action)) return 'withhold';
   if (/(?:回答|回应|应声|说明|报明|答应|开口|出言|说道|喊道|问道|笑道|怒道|厉声|低声|沉声|轻声|冷声)/u.test(action)) return 'engage';
   if (/(?:观察|检查|确认|寻找|记录|标记|判断|回看|审视|打量|凝视|紧盯|瞪视|瞥向|望向|看向|盯住|查看|端详|翻看|搜寻|勘查|查验|鉴别|辨识|嗅闻|聆听|倾听|感知|感应|探查|探测|鉴定)/u.test(action)) return 'observe';
-  if (/(?:试探|触碰|进入|靠近|行动|利用|阻断|抄起|取出|拿起|举起|挥动|运转|提起|凝聚|催动|施展|步法|身法|纵身|跃起|俯身|蹲下|凑近|上前|侧身|回头|折返|绕行|穿过|越过|跨过|迈进|沿着|循着)/u.test(action)) return 'act';
+  if (/(?:试探|触碰|进入|靠近|行动|利用|阻断|抄起|取出|拿起|举起|挥动|运转|提起|凝聚|催动|施展|步法|身法|纵身|跃起|俯身|蹲下|凑近|上前|侧身|回头|折返|绕行|穿过|越过|跨过|迈进|沿着|循着|潜入|趁机)/u.test(action)) return 'act';
   return normalizeComparableText(action).slice(0, 12);
 }
 
@@ -1148,6 +1149,11 @@ function buildStructuredActionOption(text, context) {
   const resolvesNode = context.requiresPlayerResponse === true
     && ['engage', 'withhold', 'clarify', 'deceive', 'confront'].includes(intent);
   const anchors = resolveAffordanceAnchors(text, context.affordances);
+  const risk = intent === 'confront'
+    ? 'high'
+    : (intent === 'deceive' || intent === 'act' || /(?:赌|险|趁机|强|拼)/u.test(text))
+      ? 'medium'
+      : 'low';
   return {
     text,
     intent,
@@ -1156,7 +1162,7 @@ function buildStructuredActionOption(text, context) {
     worldValid: isActionAligned(text, context),
     playerControlled: !/(?:替你决定|你不由自主|你只能|你必然|对方必然)/u.test(text),
     resolvesNode,
-    risk: ['confront', 'deceive'].includes(intent) ? 'high' : intent === 'act' ? 'medium' : 'low',
+    risk,
     anchors,
     groundingSources: [...new Set(anchors.map((anchor) => anchor.source))],
     guaranteedOutcome: false

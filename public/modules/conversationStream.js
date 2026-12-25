@@ -28,6 +28,7 @@ export function createConversationStreamController({
   serializeValue = (value) => JSON.stringify(value, null, 2),
   setStatus = () => {},
   humanizeApiError = (error) => error?.message || String(error),
+  onTurnCompleted = () => {},
   documentObject = globalThis.document
 } = {}) {
   function isStreaming() {
@@ -208,6 +209,7 @@ export function createConversationStreamController({
       refreshInspector();
       renderTargetSpeakerIndicator();
       setStatus(els.appStatus, '对话已更新', 'ok');
+      onTurnCompleted(payload);
       return payload;
     } catch (error) {
       if (!isCurrentSession(requestSessionId)) return null;
@@ -282,6 +284,7 @@ export function createConversationStreamController({
       refreshInspector();
       renderTargetSpeakerIndicator();
       setStatus(els.appStatus, '已继续生成', 'ok');
+      onTurnCompleted(payload);
       return payload;
     } catch (error) {
       if (!isCurrentSession(requestSessionId)) return null;

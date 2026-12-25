@@ -1731,7 +1731,14 @@ function buildPreviewCandidates(preview, source) {
   }
 
   if (preview?.kind === 'world-book') {
-    return [buildWorldBookCandidate(preview.importData?.worldBook || [], source.title || preview.title || '导入的世界书')];
+    const fileStem = String(source.fileName || '')
+      .split(/[\\/]/).pop()
+      .replace(/\.(?:json|ya?ml|txt)$/i, '')
+      .trim();
+    const derivedTitle = fileStem && !/^(?:world|world[-_]?book|lore[-_]?book|import)$/i.test(fileStem)
+      ? fileStem
+      : '';
+    return [buildWorldBookCandidate(preview.importData?.worldBook || [], source.title || preview.title || derivedTitle || '导入的世界书')];
   }
 
   if (preview?.kind === 'prompt-module') {

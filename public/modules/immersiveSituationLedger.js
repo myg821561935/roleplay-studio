@@ -52,9 +52,26 @@ export function createImmersiveSituationLedger({
     const recentEvents = buildImmersiveImmediateTurnRecords(memory.eventLedger, { truncateText });
     const { records: runtimeFeedbackRecords, interactionRecords } = getImmersiveRuntimeFeedback(memory);
     const simulationTime = String(memory.simulation?.calendar?.label || memory.simulation?.clock?.label || '').trim();
+    const narrativeTime = String(
+      turnFrame?.scene?.time
+      || communityScene.time
+      || worldState.flags?.time
+      || worldState.location?.time
+      || ''
+    ).trim();
+    const isAncientOrXianxia = /(?:元会历|仙|修真|玄幻|武侠|古风|道渊|[子丑寅卯辰巳午未申酉戌亥]时)/u.test(
+      `${narrativeTime} ${presentation.title} ${worldState.genre || ''} ${genre || ''}`
+    );
+    const displaySimulationTime = isAncientOrXianxia
+      ? simulationTime
+        .replace(/\s*·\s*周[一二三四五六日天]/gu, '')
+        .replace(/\s*·\s*(?:工作日|休息日)/gu, '')
+        .trim()
+      : simulationTime;
+    const displayTime = narrativeTime || displaySimulationTime;
     const facts = mergeImmersiveFacts([
       ['地点', formatImmersiveLocation(worldState.location) || communityScene.location],
-      ['时间', simulationTime || String(worldState.flags?.time || worldState.location?.time || '').trim() || communityScene.time],
+      ['时间', displayTime],
       ['当前任务', quests[0]?.title],
       ['在场人物', presentCharacters],
       ['本轮状态', cleanImmersiveSidebarText(panels.sceneStatus)],

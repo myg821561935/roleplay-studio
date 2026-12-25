@@ -26,7 +26,7 @@ export async function runGuidedRegenerateAction({
   const message = findMessage(messageId);
   if (!message || message.role !== 'assistant') return null;
   if (isBusy()) { reportBusy(); return null; }
-  const guidance = requestPrompt('输入本轮重生成的导演微调指令（仅本次生效，不写入设置）', '', '无法打开微调输入框');
+  const guidance = await requestPrompt('输入本轮重生成的导演微调指令（仅本次生效，不写入设置）', '', '无法打开微调输入框');
   if (guidance === null || guidance === undefined || !String(guidance).trim()) return null;
   return runMutation({
     path: `/api/messages/${encodeURIComponent(messageId)}/regenerate`,
@@ -53,7 +53,7 @@ export async function runPartialRewriteAction({
   if (!message || message.role !== 'assistant') return null;
   if (isBusy()) { reportBusy(); return null; }
   const preselected = readSelectedMessageFragment(control, windowObject);
-  const selectedText = preselected || requestPrompt(
+  const selectedText = preselected || await requestPrompt(
     '请确认或输入需要局部改写的原文片段',
     String(message.content || '').slice(0, 120),
     '无法打开片段选择框'
@@ -63,7 +63,7 @@ export async function runPartialRewriteAction({
     setStatus(els.sessionStatus, '未在消息正文找到匹配的原文片段，请精准选取片段', 'error');
     return null;
   }
-  const instruction = requestPrompt('输入针对该片段的改写要求（留空则仅润色文笔与细节）', '', '无法打开改写要求框');
+  const instruction = await requestPrompt('输入针对该片段的改写要求（留空则仅润色文笔与细节）', '', '无法打开改写要求框');
   if (instruction === null || instruction === undefined) return null;
   return runMutation({
     path: `/api/messages/${encodeURIComponent(messageId)}/rewrite-selection`,

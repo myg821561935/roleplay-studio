@@ -2,6 +2,10 @@ import { writeJson } from '../lib/http.js';
 import { assemblePrompt } from '../agent/promptAssembler.js';
 import { buildPromptComparison } from '../agent/promptComparison.js';
 import { listAgentProfiles } from '../authoring/agentProfiles.js';
+import {
+  applyPromiseQuickAction,
+  buildSessionDirectorRadarSnapshot
+} from '../memory/foreshadowingRadar.js';
 import { buildEditableSessionConfig, buildSessionScopedConfig } from '../config/sessionScopedConfig.js';
 import { expandMacros } from '../agent/macroEngine.js';
 import { summarizeAllUsage, summarizeSessionUsage } from '../services/usageService.js';
@@ -185,6 +189,52 @@ export async function handleSessionSubRoutes({
     validateMutatingRequest(req);
     const body = await readRequestJson(req);
     writeJson(res, 200, await authoringService.saveBySession(sessionId, body));
+    return true;
+  }
+
+  if (subPath === 'authoring/radar' && req.method === 'GET') {
+    const [session, globalConfig] = await Promise.all([
+      getApiSession(sessionService, sessionId),
+      configService.getAll()
+    ]);
+    const scopedConfig = buildSessionScopedConfig(globalConfig, session);
+    const radar = buildSessionDirectorRadarSnapshot(session, scopedConfig, {
+      query: url.searchParams.get('q') || ''
+    });
+    writeJson(res, 200, { radar });
+    return true;
+  }
+
+  if (subPath === 'authoring/promises/quick-action' && req.method === 'POST') {
+    validateMutatingRequest(req);
+    const body = await readRequestJson(req);
+    const action = String(body?.action || '');
+    if (!['adopt', 'advance', 'fulfill'].includes(action)) {
+      throw new ApiError(400, 'INVALID_PROMISE_ACTION');
+    }
+    const current = await authoringService.getBySession(sessionId);
+    let mutated;
+    try {
+      mutated = applyPromiseQuickAction(current.ledger, body);
+    } catch (error) {
+      if (['EMPTY_PROMISE_TITLE', 'INVALID_PROMISE_ACTION'].includes(error.message)) {
+        throw new ApiError(400, error.message);
+      }
+      if (error.message === 'PROMISE_NOT_FOUND') {
+        throw new ApiError(404, error.message);
+      }
+      throw error;
+    }
+    const saved = await authoringService.saveBySession(sessionId, {
+      ledger: mutated.ledger,
+      agentProfileId: current.agentProfileId
+    });
+    const globalConfig = await configService.getAll();
+    const scopedConfig = buildSessionScopedConfig(globalConfig, saved.session);
+    const radar = buildSessionDirectorRadarSnapshot(saved.session, scopedConfig, {
+      query: url.searchParams.get('q') || ''
+    });
+    writeJson(res, 200, { ...saved, affectedId: mutated.affectedId, radar });
     return true;
   }
 

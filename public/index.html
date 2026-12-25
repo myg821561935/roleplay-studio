@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>灵枢 · LingShu Studio</title>
     <link rel="icon" href="data:,">
-    <link rel="stylesheet" href="/styles.css?v=20261217-8">
+    <link rel="stylesheet" href="/styles.css?v=20261225-3">
   </head>
   <body>
     <div class="app-shell">
@@ -42,6 +42,7 @@
               <line x1="12" y1="22.08" x2="12" y2="12"></line>
             </svg>
             <span>素材</span>
+            <span class="topbar-inbox-badge is-hidden" data-inbox-topbar-badge>0</span>
           </button>
         </nav>
         <div class="topbar-right-actions">
@@ -195,6 +196,7 @@
             <h2 id="asset-center-title">素材中心</h2>
           </div>
           <div class="asset-hub-tabs" role="tablist" aria-label="素材中心视图">
+            <button class="asset-hub-tab" type="button" data-asset-hub-view="inbox" role="tab" aria-selected="false"><span>收件箱雷达</span><b class="asset-hub-tab-badge is-hidden" data-inbox-tab-badge>0</b></button>
             <button class="asset-hub-tab active" type="button" data-asset-hub-view="catalog" role="tab" aria-selected="true">本地资产库</button>
             <button class="asset-hub-tab" type="button" data-asset-hub-view="online" role="tab" aria-selected="false">在线采集</button>
             <button class="asset-hub-tab" type="button" data-asset-hub-view="composer" role="tab" aria-selected="false">剧本工坊</button>
@@ -381,6 +383,8 @@
             <div class="asset-detail-empty"><strong>选择一项素材</strong><span>这里会显示评定、来源、Token 与内容结构。</span></div>
           </aside>
         </div>
+
+        <section class="asset-inbox-workspace" data-inbox-workspace hidden aria-label="本地下载目录收件箱雷达"></section>
 
         <section class="tab-pane resource-workbench" data-pane="sources" role="tabpanel" hidden>
           <header class="resource-workbench-header">
@@ -895,10 +899,14 @@
           <details id="provider-routing-panel" class="provider-tool-panel">
             <summary>任务路由 &amp; <span class="wb-term" data-help-key="termFallbackChain" role="button" tabindex="0" aria-label="回退链（点击查看说明）">回退链</span></summary>
             <div class="provider-tool-body">
-              <p class="tool-lead">为不同任务指定专用 Provider（留空则用全局默认）。会话绑定只覆盖对话与改写，不会挤占事实提取和记忆总结模型。</p>
+              <p class="tool-lead">为不同任务指定专用 Provider（留空则复用全局默认，一套免费/通用引擎即可开箱即玩；若主模型较慢或计费较高，推荐将天机提词、事实抽取与滚动摘要绑定免费或轻量快模型）。会话绑定只覆盖对话与改写，不会挤占后台轻任务。</p>
               <label class="tool-field">
                 <span>对话生成 (chat)</span>
                 <select id="task-provider-chat" class="form-input"></select>
+              </label>
+              <label class="tool-field">
+                <span>天机提词 (suggest)</span>
+                <select id="task-provider-suggest" class="form-input"></select>
               </label>
               <label class="tool-field">
                 <span>事实抽取 (fact)</span>
@@ -2161,6 +2169,14 @@
         </footer>
       </div>
     </dialog>
+    <div class="global-drop-overlay is-hidden" data-global-drop-overlay aria-hidden="true">
+      <div class="global-drop-frame">
+        <span class="workspace-view-kicker">HOT INGEST · BATCH PAIRING</span>
+        <strong>松手即可批量热入库</strong>
+        <p>支持同时拖入角色卡 PNG/CharX、世界书 JSON、推荐预设与 Discord 发卡帖说明（.txt/.md），自动识别配对并绑定游玩配方。</p>
+      </div>
+    </div>
+    <dialog class="dialog batch-drop-dialog" data-batch-drop-dialog aria-label="批量热入库与配方配对"></dialog>
     <script>
       // 全局错误兜底：捕获未处理的运行时错误与 Promise rejection，避免静默失败
       (function () {
@@ -2188,6 +2204,6 @@
         });
       })();
     </script>
-    <script type="module" src="/app.js?v=20261217-5"></script>
+    <script type="module" src="/app.js?v=20261225-3"></script>
   </body>
 </html>

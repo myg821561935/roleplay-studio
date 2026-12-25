@@ -94,6 +94,19 @@ export function rebuildMemoryFromMessages({ memory, messages }) {
     } : {})
   };
 
+  let summarizedTurnIndex = 0;
+  if (previous.rollingSummary) {
+    const confirmedScenes = Array.isArray(previous.episodicMemory?.summaries?.scenes)
+      ? previous.episodicMemory.summaries.scenes.filter((item) => item?.status === 'confirmed' && Number.isFinite(Number(item?.validToTurn)))
+      : [];
+    const maxValidTo = confirmedScenes.reduce((max, item) => Math.max(max, Number(item.validToTurn || 0)), 0);
+    if (maxValidTo > 0) {
+      summarizedTurnIndex = Math.min(safeMessages.length, maxValidTo);
+    } else if (Number.isFinite(Number(previous.unsummarizedTurnCount))) {
+      summarizedTurnIndex = Math.max(0, safeMessages.length - Number(previous.unsummarizedTurnCount) * 2);
+    }
+  }
+
   for (let index = 0; index < safeMessages.length - 1; index += 1) {
     const userMessage = safeMessages[index];
     const assistantMessage = safeMessages[index + 1];
@@ -105,7 +118,9 @@ export function rebuildMemoryFromMessages({ memory, messages }) {
         adjudication: replayed.results.get(assistantMessage.id),
         actionError: assistantMessage.actionError
       }));
-      next.unsummarizedTurnCount += 1;
+      if (index + 1 >= summarizedTurnIndex) {
+        next.unsummarizedTurnCount += 1;
+      }
       index += 1;
     }
   }

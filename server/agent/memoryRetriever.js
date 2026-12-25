@@ -120,7 +120,7 @@ export function scoreCard(card, query, defaults = {}) {
   } else {
     const primary = countMatches({
       query,
-      terms: normalizeArray(card.keywords),
+      terms: splitKeywordTerms(card.keywords),
       matchMode: 'keyword',
       caseSensitive,
       matchWholeWords
@@ -140,10 +140,12 @@ export function scoreCard(card, query, defaults = {}) {
     primaryTotal += regexAsPrimary.total;
 
     if (effectiveMatchMode === 'selective') {
+      const secondaryMatchMode = String(card.secondaryMatchMode || 'keyword').toLowerCase();
+      const rawSecondaryTerms = card.secondaryKeywords ?? card.secondary_keys;
       const secondary = countMatches({
         query,
-        terms: normalizeArray(card.secondaryKeywords ?? card.secondary_keys),
-        matchMode: String(card.secondaryMatchMode || 'keyword').toLowerCase(),
+        terms: secondaryMatchMode === 'regex' ? normalizeArray(rawSecondaryTerms) : splitKeywordTerms(rawSecondaryTerms),
+        matchMode: secondaryMatchMode,
         caseSensitive,
         matchWholeWords
       });
@@ -246,6 +248,22 @@ function resolveMatchBoolean(card, names, fallback) {
 
 function escapeRegExp(value) {
   return String(value || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+export function splitKeywordTerms(value) {
+  const result = [];
+  for (const item of normalizeArray(value)) {
+    const raw = String(item ?? '').trim();
+    if (!raw) continue;
+    const isSentenceOrRegex = /[\r\n。！？!?：:]|^\/[\s\S]+\/[dgimsuvy]*$/.test(raw);
+    const parts = !isSentenceOrRegex && /[,，、；;]/.test(raw)
+      ? raw.split(/[,，、；;]+/).map((part) => part.trim()).filter(Boolean)
+      : [raw];
+    for (const part of parts) {
+      if (!result.includes(part)) result.push(part);
+    }
+  }
+  return result;
 }
 
 function normalizeArray(value) {

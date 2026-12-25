@@ -21,6 +21,7 @@ import {
 import { createWorldBookRuntimeBudgetRow, formatWorldBookResourceMeta, summarizeWorldBookRuntimeBudget } from './worldBookRuntimeBudget.js';
 import { createWorldBookTagMappingController } from './worldBookTagMapping.js';
 import { resolvePlaybookBoundResources } from './cardPlaybookView.js';
+import { syncCustomStoryPlaybookBanners } from './customStoryPlaybookBanner.js';
 import { CUSTOM_BASELINE_TEMPLATES } from './customStoryBaselineTemplates.js';
 export { CUSTOM_BASELINE_TEMPLATES } from './customStoryBaselineTemplates.js';
 export { createCompatibilityUpgradeAssemblySignature } from './customStoryCompatibilityUpgrade.js';
@@ -58,6 +59,7 @@ export function createCustomStoryDraft(value = {}) {
       ? Array.from(new Set(value.promptResourceIds.map((id) => String(id || '')).filter(Boolean)))
       : [],
     promptSelectionConfirmed: value.promptSelectionConfirmed === true,
+    initialGreetingIndex: Math.max(0, Number.isInteger(Number(value.initialGreetingIndex)) ? Number(value.initialGreetingIndex) : 0),
     worldBookMergeMode: ['smart', 'base-first', 'resources-only'].includes(value.worldBookMergeMode)
       ? value.worldBookMergeMode
       : 'smart',
@@ -155,6 +157,7 @@ export function createCustomStoryBuilderController({
       const previousCompanions = new Set(getCompanionWorldBooks(previousCharacter, resources).map((item) => item.id));
       const clearedPromptCount = state.customStoryDraft.promptResourceIds.length;
       state.customStoryDraft.characterResourceId = els.storyCustomCharacter.value;
+      state.customStoryDraft.initialGreetingIndex = 0;
       const nextCharacter = resources.find((item) => item.id === state.customStoryDraft.characterResourceId);
       const { promptIds: preferredPromptIds, worldBookIds: preferredWorldBookIds } = resolvePlaybookBoundResources(nextCharacter, resources);
       state.customStoryDraft.promptResourceIds = preferredPromptIds;
@@ -459,16 +462,18 @@ export function createCustomStoryBuilderController({
     heading.append(title);
     if (match?.score !== null && match?.score !== undefined) {
       const badge = document.createElement('em');
-      badge.className = `story-custom-match-badge is-${match.level || 'unrated'}`;
+      badge.className = `story-custom-match-badge is-${match.level || 'unrated'}${match.playbookBound ? ' is-playbook-bound' : ''}`;
       badge.textContent = `${match.label} · ${match.score}%`;
       badge.title = match.reasons?.join('；') || match.label;
       heading.append(badge);
     }
     if (match?.recommended) {
       const recommendation = document.createElement('em');
-      recommendation.className = 'story-custom-match-badge is-recommended';
+      recommendation.className = `story-custom-match-badge is-recommended${match.playbookBound ? ' is-playbook-bound' : ''}`;
       recommendation.textContent = match.recommendationLabel || '推荐';
-      recommendation.title = '无角色原生预设时优先推荐；不会覆盖原生匹配资源';
+      recommendation.title = match.playbookBound
+        ? '来自角色游玩配方显式绑定'
+        : '无角色原生预设时优先推荐；不会覆盖原生匹配资源';
       heading.append(recommendation);
     }
     copy.append(heading, meta);
@@ -508,7 +513,7 @@ export function createCustomStoryBuilderController({
       title: resolvedTitle,
       sessionTitle: resolvedTitle,
       description: isOriginal
-        ? `原创世界《${baseline.worldName || resolvedTitle}》，由本地素材组装生成。`
+        ? `原创世界《${String(baseline.worldName || resolvedTitle).replace(/^《+|》+$/gu, '').trim()}》，由本地素材组装生成。`
         : hasImportedStack
           ? '由本地素材创建，仅继承所选内容包的通用题材规则与视觉，不继承固定剧情。'
           : '由所选内容包完整派生，继承规则、主题与叙事基线。',
@@ -708,6 +713,7 @@ export function createCustomStoryBuilderController({
     }
 
     if (els.storyCustomWorldbookMode) els.storyCustomWorldbookMode.value = state.customStoryDraft.worldBookMergeMode;
+    syncCustomStoryPlaybookBanners({ els, state, selectedCharacter, resources, invalidateInspection: invalidateCustomStoryInspection, persistDraft: persistCustomStoryDraft, renderBuilder: renderCustomStoryBuilder, setStatus });
     renderCustomBaselineEditor();
     if (!state.customStoryDraft.title) {
       state.customStoryDraft.title = getCustomStorySuggestedTitle();
@@ -1207,7 +1213,14 @@ export function createCustomStoryBuilderController({
             }
           : request
       });
+      const chosenGreetingIndex = Number(state.customStoryDraft.initialGreetingIndex || 0);
       const result = await createAndOpenStoryProject(packPayload.pack, { title });
+      if (chosenGreetingIndex > 0 && result?.session?.id) {
+        await apiRequest(`/api/sessions/${encodeURIComponent(result.session.id)}/opening-greeting`, {
+          method: 'POST',
+          body: { greetingIndex: chosenGreetingIndex }
+        }).catch(() => null);
+      }
       state.customStoryDraft = createCustomStoryDraft({ basePackId: CUSTOM_STORY_BASE_PACK_ID });
       state.customStoryCompatibilityUpgrade = null;
       invalidateCustomStoryInspection();

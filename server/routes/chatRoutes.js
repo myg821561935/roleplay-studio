@@ -59,6 +59,14 @@ export async function handleChatRoutes({
     return true;
   }
 
+  if (messageRoute && req.method === 'POST' && messageRoute.action === 'suggest-actions') {
+    validateMutatingRequest(req);
+    const body = await readRequestJson(req);
+    const result = await operations.suggestMessageActions({ agentService, body, messageId: messageRoute.messageId });
+    writeJson(res, 200, result);
+    return true;
+  }
+
   if (messageRoute && req.method === 'POST' && messageRoute.action === 'rewrite-selection') {
     validateMutatingRequest(req);
     const body = await readRequestJson(req);

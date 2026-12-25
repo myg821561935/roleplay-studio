@@ -39,6 +39,7 @@ import { renderSimulationPrompt } from '../simulation/npcSimulation.js';
 import { renderCardRuntimePrompt } from './cardRuntime.js';
 import { buildAgentProfilePrompt, normalizeAgentProfileId } from '../authoring/agentProfiles.js';
 import { renderAuthoringLedgerPrompt } from '../authoring/authoringLedger.js';
+import { detectTriggeredPromises } from '../memory/foreshadowingRadar.js';
 import { buildNarrativeEnsemblePrompt } from './narrativeEnsemble.js';
 import {
   buildSceneAffordanceSnapshot,
@@ -344,7 +345,17 @@ export function assemblePrompt({
   const mvuPatchPrompt = buildMvuPatchPrompt({ memory });
   const agentProfileId = normalizeAgentProfileId(options.activeAgentProfileId);
   const agentProfilePrompt = buildAgentProfilePrompt(agentProfileId);
-  const authoringLedgerPrompt = renderAuthoringLedgerPrompt(authoring);
+  const foreshadowingRadar = enhancements.memoryRecall
+    ? detectTriggeredPromises({
+        authoring,
+        memory,
+        userMessage,
+        recentMessages: rawSafeMessages.slice(-3)
+      })
+    : { triggeredPromises: [], activeCount: 0 };
+  const authoringLedgerPrompt = renderAuthoringLedgerPrompt(authoring, {
+    triggeredPromises: foreshadowingRadar.triggeredPromises
+  });
   const defaultPromptLayer = renderDefaultPromptLayerContract({
     characterCard,
     worldBook: safeWorldBook,
@@ -999,6 +1010,7 @@ export function assemblePrompt({
       executionMode,
       protagonistIdentity,
       sceneContinuity,
+      foreshadowingRadar,
       preserveSources,
       narrationPerspective,
       enhancements,

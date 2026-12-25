@@ -65,6 +65,8 @@ import {
   resourceKindLabel
 } from './modules/resourceWorkbench.js';
 import { createPluginRegistryController } from './modules/pluginRegistry.js';
+import { createInboxRadarWorkspaceController } from './modules/inboxRadarWorkspace.js';
+import { createGlobalDropImportController } from './modules/globalDropImport.js';
 import { createContentPackController } from './modules/contentPack.js';
 import { createImmersiveDossierToolkit } from './modules/immersiveDossier.js';
 import { createImmersiveLedgerController } from './modules/immersiveLedgers.js';
@@ -116,6 +118,8 @@ import {
   setStatus
 } from './modules/uiPrimitives.js';
 import { createDisplayPreferencesController } from './modules/displayPreferences.js';
+import { openInAppPromptDialog } from './modules/promptDialog.js';
+import { createActionSuggesterClient } from './modules/actionSuggesterClient.js';
 import { createTheaterStageEnhancementsController } from './modules/theaterStageEnhancements.js';
 
 const {
@@ -195,6 +199,7 @@ const state = {
 };
 
 let currentSessionId = localStorage.getItem('localRoleplaySessionId') || 'main';
+const getActiveSessionId = () => state.session?.id || currentSessionId || 'main';
 
 const els = createDomElements(document);
 const syncInspectorTabSelect = createInspectorTabSelectSync({
@@ -294,9 +299,14 @@ const inspectorController = createInspectorController({
   activateResourceView: (...args) => resourceWorkbenchController.activateResourceView(...args),
   openAdvancedTool: openProviderSettings,
   onOpenSources: () => openAssetCenter({ view: 'catalog' }),
-  onGroupChange: (group) => activateWorkMode(group === 'debug' ? 'debug' : 'settings', {
-    activateDefaultTab: false
-  })
+  onGroupChange: (group) => {
+    if (group === 'debug') {
+      void sessionHealthController.refresh({ announce: false, includeRepairPlan: false, includeConfigMigrationPlan: false });
+    }
+    activateWorkMode(group === 'debug' ? 'debug' : 'settings', {
+      activateDefaultTab: false
+    });
+  }
 });
 const usageInspectorController = createUsageInspectorController({
   state,
@@ -552,7 +562,7 @@ const sessionHealthController = createSessionHealthController({
   state,
   els,
   apiRequest,
-  getSessionId: () => currentSessionId,
+  getSessionId: getActiveSessionId,
   setStatus,
   humanizeError: humanizeApiError,
   onOpenScriptAudit: openScriptAudit,
@@ -993,6 +1003,7 @@ assetCenterController = createAssetCenterController({
     activateResourceView(view);
     if (view === 'composer') renderResourcePackBuilder();
   },
+  onActivateInboxView: () => inboxRadarWorkspace.scan({ silent: true }),
   onOpenHeavyFrontend: () => heavyFrontendRuntimeController.open(),
   onBeforeOpen: () => storyOpeningController?.closeStoryLauncher?.(),
   onOpen: () => syncWorkModeAriaForOverlay(true),
@@ -1069,7 +1080,7 @@ messageActionsController = createMessageActionsController({
     // 朗读后重渲染消息列表，让按钮切换为「停止朗读」态
     Promise.resolve(messagePlaybackController.toggleMessage(message)).then(renderMessages);
   },
-  promptUser: (message, initialValue) => window.prompt(message, initialValue)
+  promptUser: (message, initialValue) => openInAppPromptDialog({ title: message, initialValue, documentObject: document })
 });
 const {
   bindEvents: bindMessageActionEvents,
@@ -1079,12 +1090,12 @@ const timelineController = createTimelineController({
   state,
   els,
   apiRequest,
-  getCurrentSessionId: () => currentSessionId,
+  getCurrentSessionId: getActiveSessionId,
   replaceSession: updateSession,
   renderMessages,
   refreshInspector: renderInspector,
   setStatus,
-  promptUser: (message, initialValue) => window.prompt(message, initialValue),
+  promptUser: (message, initialValue) => openInAppPromptDialog({ title: message, initialValue, documentObject: document }),
   confirmUser: (message) => window.confirm(message)
 });
 composerController = createComposerController({
@@ -1120,6 +1131,18 @@ const {
   setStreamingState,
   syncActionState: syncComposerState
 } = composerController;
+const actionSuggesterClient = createActionSuggesterClient({
+  state,
+  els,
+  apiRequest,
+  getActiveSessionId,
+  replaceSession: updateSession,
+  renderMessages,
+  setStatus,
+  humanizeApiError,
+  documentObject: document
+});
+actionSuggesterClient.bindEvents();
 conversationStreamController = createConversationStreamController({
   state,
   els,
@@ -1137,6 +1160,10 @@ conversationStreamController = createConversationStreamController({
   serializeValue: prettyJson,
   setStatus,
   humanizeApiError,
+  onTurnCompleted: () => {
+    actionSuggesterClient.maybeAutoSuggestLatest();
+    void sessionHealthController.refresh({ announce: false, includeRepairPlan: false, includeConfigMigrationPlan: false });
+  },
   documentObject: document
 });
 
@@ -1293,13 +1320,27 @@ const theaterStageEnhancements = createTheaterStageEnhancementsController({
   humanizeApiError,
   isProviderConfigured,
   onSpeakLine: ({ id, content, voiceOverride }) => messagePlaybackController.toggleMessage({ id, content }, { voiceOverride }),
-  onInspectCharacters: () => selectImmersiveSidebarTab('角色档案')
+  onInspectCharacters: () => selectImmersiveSidebarTab('角色档案'),
+  onTargetSpeakerChanged: () => renderTargetSpeakerIndicator(),
+  onOpenAuthoring: () => { activateWorkMode('settings', { activateDefaultTab: false }); activateTab('authoring'); }
+});
+
+const inboxRadarWorkspace = createInboxRadarWorkspaceController({
+  root: els.assetCenter, apiRequest, setStatus: (...args) => assetCenterController?.setStatus?.(...args), humanizeApiError,
+  onAfterIngest: async () => { await loadResourceLibrary(); renderStoryLauncher(); assetCenterController?.render(); },
+  onQuickLaunch: (id) => { assetCenterController?.close(); return customStoryBuilderController.quickLaunchCharacterStory(id); }
+});
+const globalDropImport = createGlobalDropImportController({
+  apiRequest, inferMimeType, setStatus: (text, tone) => setStatus(els.appStatus, text, tone), humanizeApiError,
+  onAfterIngest: async () => { await loadResourceLibrary(); renderStoryLauncher(); await inboxRadarWorkspace.scan({ silent: true }); },
+  onQuickLaunch: (id) => { assetCenterController?.close(); return customStoryBuilderController.quickLaunchCharacterStory(id); }
 });
 
 document.addEventListener('DOMContentLoaded', () => {
   displayPreferencesController.init();
   theaterStageEnhancements.bind();
-  appStateController.initialize();
+  globalDropImport.bindEvents();
+  Promise.resolve(appStateController.initialize()).then(() => inboxRadarWorkspace.scan({ silent: true }));
 });
 
 function renderMessages() {

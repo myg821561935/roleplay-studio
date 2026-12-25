@@ -11,13 +11,13 @@ export function chooseRecommendedActionPresentation(message = {}, presentation =
     : [];
   const storedPresentation = message?.recommendedActionPresentation || null;
   const storedSource = String(storedPresentation?.source || '');
+  const hasSwipes = Array.isArray(message?.swipes) && message.swipes.length > 1;
   const suppressedLegacyActions = storedActions.length > 0
     && !embeddedChoicesAreAuthoritative
     && (
       embeddedSource === 'model-recommendation-block'
-      ||
-      storedSource === 'model-recommendation-block'
-      || (Boolean(message?.decisionNode) && !storedSource)
+      || storedSource === 'model-recommendation-block'
+      || (!hasSwipes && Boolean(message?.decisionNode) && !storedSource)
     );
   return {
     actions: embeddedChoicesAreAuthoritative

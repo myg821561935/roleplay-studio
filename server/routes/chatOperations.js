@@ -9,6 +9,7 @@ export const chatOperations = {
   matchMessageRoute,
   editMessage,
   regenerateMessage,
+  suggestMessageActions,
   rewriteMessageSelection,
   toggleMessageVisibility,
   switchMessageSwipe,
@@ -188,6 +189,20 @@ async function regenerateMessage({ agentService, body, messageId }) {
   }
 }
 
+async function suggestMessageActions({ agentService, body, messageId }) {
+  try {
+    return await agentService.suggestMessageActions({
+      sessionId: body.sessionId || 'main',
+      messageId,
+      force: body.force === true
+    });
+  } catch (error) {
+    if (error.message === 'MESSAGE_NOT_FOUND') throw new ApiError(404, 'MESSAGE_NOT_FOUND');
+    if (error.message === 'MESSAGE_NOT_ASSISTANT') throw new ApiError(400, 'MESSAGE_NOT_ASSISTANT');
+    throw wrapProviderError(error);
+  }
+}
+
 async function rewriteMessageSelection({ agentService, body, messageId }) {
   try {
     return await agentService.rewriteMessageSelection({
@@ -249,6 +264,8 @@ function matchMessageRoute(pathname) {
   if (editMatch) return { action: 'edit', messageId: decodeURIComponent(editMatch[1]) };
   const regenerateMatch = pathname.match(/^\/api\/messages\/([^/]+)\/regenerate$/);
   if (regenerateMatch) return { action: 'regenerate', messageId: decodeURIComponent(regenerateMatch[1]) };
+  const suggestMatch = pathname.match(/^\/api\/messages\/([^/]+)\/suggest-actions$/);
+  if (suggestMatch) return { action: 'suggest-actions', messageId: decodeURIComponent(suggestMatch[1]) };
   const rewriteSelMatch = pathname.match(/^\/api\/messages\/([^/]+)\/rewrite-selection$/);
   if (rewriteSelMatch) return { action: 'rewrite-selection', messageId: decodeURIComponent(rewriteSelMatch[1]) };
   const visibilityMatch = pathname.match(/^\/api\/messages\/([^/]+)\/visibility$/);

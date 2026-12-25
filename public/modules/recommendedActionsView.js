@@ -36,13 +36,25 @@ export function createRecommendedActionsViewNode({
   const heading = documentObject.createElement('strong');
   heading.className = 'recommended-actions-label';
   heading.textContent = presentation.title;
+  const headerActions = documentObject.createElement('div');
+  headerActions.className = 'recommended-actions-tools';
   const fateTrigger = documentObject.createElement('button');
   fateTrigger.type = 'button';
   fateTrigger.className = 'fate-check-trigger';
   fateTrigger.dataset.fateCheckRoll = 'true';
   fateTrigger.title = '抽取天机灵签（D20 命运检定）并可带入本轮行动';
   fateTrigger.textContent = '🎲 天机灵签';
-  header.append(heading, fateTrigger);
+  headerActions.append(fateTrigger);
+  if (message?.id) {
+    const suggestTrigger = documentObject.createElement('button');
+    suggestTrigger.type = 'button';
+    suggestTrigger.className = 'fate-check-trigger action-suggest-trigger';
+    suggestTrigger.dataset.suggestActions = String(message.id);
+    suggestTrigger.title = '调用轻量模型结合本幕细节重新推演天机选项';
+    suggestTrigger.textContent = '✨ 换一批';
+    headerActions.append(suggestTrigger);
+  }
+  header.append(heading, headerActions);
 
   const situation = documentObject.createElement('p');
   situation.className = 'recommended-actions-situation';
@@ -91,7 +103,7 @@ export function isCustomRecommendedAction(value) {
 }
 
 function createSuggestedActionButton(documentObject, text, index, optionMeta = null) {
-  const strategy = resolveActionStrategy(text);
+  const strategy = String(optionMeta?.strategy || '').trim() || resolveActionStrategy(text);
   const button = documentObject.createElement('button');
   button.type = 'button';
   button.className = 'recommendation-button';
@@ -199,11 +211,12 @@ function resolveRiskBadge(risk) {
 
 export function resolveActionStrategy(value) {
   const text = String(value || '').replace(/^\s*[【\[][^】\]]+[】\]]\s*/u, '').trim();
+  if (/(?:攻击|出手|拔剑|反击|威胁|阻拦|强行|正面对抗|迎战|冲撞|扑向|抢先|突袭|引爆|拼命|搏命|砸向|硬闯)/u.test(text)) return '对抗';
+  if (/(?:假意|佯装|装作|诱导|赌|冒险|诈|要挟)/u.test(text)) return '博弈';
   if (/(?:回答|回应|说明|承认|表明|坦白|告诉|开口|答应|点头)/u.test(text)) return '回应';
   if (/(?:询问|反问|追问|试探|打听|套话|确认|求证)/u.test(text)) return '试探';
   if (/(?:观察|查看|检查|辨认|感知|倾听|等待|留意|分析)/u.test(text)) return '观察';
-  if (/(?:沉默|隐瞒|掩饰|躲|藏|退|离开|避开|绕开|装作|假装)/u.test(text)) return '回避';
-  if (/(?:攻击|出手|拔剑|反击|威胁|阻拦|强行|正面对抗|迎战)/u.test(text)) return '对抗';
+  if (/(?:沉默|隐瞒|掩饰|躲|藏|退|离开|避开|绕开)/u.test(text)) return '回避';
   if (/(?:帮助|协助|配合|交付|递给|接受|同行|跟随)/u.test(text)) return '合作';
   if (/(?:前往|走向|进入|推门|起身|靠近|返回|追上|移动)/u.test(text)) return '行动';
   return '行动';

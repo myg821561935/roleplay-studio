@@ -1,3 +1,5 @@
+import { matchPlaybookPresets, resolveEffectivePlaybook } from './cardPlaybookView.js';
+
 const GENRE_SIGNALS = [
   ['xianxia', '仙侠', /仙侠|修仙|修真|灵根|宗门|金丹|元婴|飞升|渡劫|灵气|炉鼎|双修|师尊|徒儿|剑尊|魔尊|合欢|天道|洞府|长生/],
   ['wuxia', '武侠', /武侠|江湖|门派|侠客|刀客|剑客|武林|内力|镖局|锦衣卫|六扇门|宗师|暗器/],
@@ -48,6 +50,33 @@ export function getResourceImportBatchKey(resource) {
 export function evaluateResourceMatch(character, resource, { kind = resource?.kind || '' } = {}) {
   if (!character || character.kind !== 'character') return createUnratedMatch();
   const normalizedKind = kind === 'prompt' || kind === 'prompt-bundle' ? 'prompt' : 'worldbook';
+  const playbook = resolveEffectivePlaybook(character);
+  if (normalizedKind === 'worldbook' && resource?.id && playbook.preferredWorldBookIds.includes(String(resource.id))) {
+    return {
+      score: 100,
+      level: 'native',
+      label: '配方绑定',
+      reasons: ['角色游玩配方已绑定该专属世界书'],
+      conflict: false,
+      native: true,
+      playbookBound: true,
+      recommended: true,
+      recommendationLabel: '🎯 配方已绑定'
+    };
+  }
+  if (normalizedKind === 'prompt' && resource?.id && playbook.preferredPromptIds.includes(String(resource.id))) {
+    return {
+      score: 100,
+      level: 'native',
+      label: '配方绑定',
+      reasons: ['角色游玩配方已绑定该专属预设'],
+      conflict: false,
+      native: true,
+      playbookBound: true,
+      recommended: true,
+      recommendationLabel: '🎯 配方已绑定'
+    };
+  }
   const characterText = buildCharacterText(character);
   const targetText = buildResourceText(resource, normalizedKind);
   const characterBatch = getResourceImportBatchKey(character);
@@ -116,10 +145,18 @@ export function evaluateResourceMatch(character, resource, { kind = resource?.ki
   }
 
   score = Math.max(0, Math.min(95, Math.round(score)));
-  const level = resolveMatchLevel(score, {
-    conflict: genreConflict,
-    genericPrompt: normalizedKind === 'prompt' && reasons.length === 0
-  });
+  const playbookHit = normalizedKind === 'prompt'
+    && matchPlaybookPresets(playbook, [resource]).matchedPrompts.length > 0;
+  if (playbookHit) {
+    score = Math.max(score, 96);
+    reasons.unshift('命中角色卡作者推荐预设清单');
+  }
+  const level = playbookHit
+    ? 'high'
+    : resolveMatchLevel(score, {
+      conflict: genreConflict,
+      genericPrompt: normalizedKind === 'prompt' && reasons.length === 0
+    });
   if (!reasons.length) {
     reasons.push(normalizedKind === 'prompt'
       ? '通用预设，未发现角色专属约束'
@@ -130,24 +167,61 @@ export function evaluateResourceMatch(character, resource, { kind = resource?.ki
     level,
     label: matchLevelLabel(level),
     reasons: reasons.slice(0, 3),
-    conflict: genreConflict,
-    native: false
+    conflict: playbookHit ? false : genreConflict,
+    native: false,
+    ...(playbookHit ? { playbookRecommended: true, recommended: true, recommendationLabel: '⭐ 作者推荐' } : {})
   };
 }
 
 export function evaluatePromptGroupMatch(character, group = {}) {
   if (!character || character.kind !== 'character') return createUnratedMatch();
+  const playbook = resolveEffectivePlaybook(character);
   const resources = Array.isArray(group.resources) ? group.resources : [];
+  const candidateIds = [
+    ...(Array.isArray(group.resourceIds) ? group.resourceIds : []),
+    ...resources.map((item) => item?.id)
+  ].map((id) => String(id || '')).filter(Boolean);
+  if (candidateIds.some((id) => playbook.preferredPromptIds.includes(id))) {
+    return {
+      score: 100,
+      level: 'native',
+      label: '配方绑定',
+      conflict: false,
+      native: true,
+      playbookBound: true,
+      recommended: true,
+      recommendationLabel: '🎯 配方已绑定',
+      reasons: ['角色游玩配方已绑定该专属预设组']
+    };
+  }
+  const presetMatchTargets = resources.length
+    ? resources
+    : [{ id: group.key || 'group', kind: 'prompt', title: group.title }];
+  const playbookRecommended = matchPlaybookPresets(playbook, presetMatchTargets).matchedPrompts.length > 0;
   if (!resources.length) {
-    return evaluateResourceMatch(character, {
+    const fallback = evaluateResourceMatch(character, {
       kind: 'prompt',
       title: group.title,
       payload: { content: group.title }
     }, { kind: 'prompt' });
+    if (playbookRecommended) {
+      return {
+        ...fallback,
+        score: Math.max(Number(fallback.score || 0), 96),
+        level: 'high',
+        label: matchLevelLabel('high'),
+        conflict: false,
+        playbookRecommended: true,
+        recommended: true,
+        recommendationLabel: '⭐ 作者推荐',
+        reasons: ['命中角色卡作者推荐预设清单', ...(fallback.reasons || [])].slice(0, 3)
+      };
+    }
+    return fallback;
   }
   const allMatches = resources.map((resource) => evaluateResourceMatch(character, resource, { kind: 'prompt' }));
   const native = allMatches.find((match) => match.native);
-  if (native) return { ...native, recommended: false, recommendationLabel: '' };
+  if (native) return { ...native, recommended: Boolean(native.recommended), recommendationLabel: native.recommendationLabel || '' };
 
   const promptModules = resources.filter((resource) => !resource.payload?.extensions?.sillyTavernRuntimeCompanion);
   const activeModules = promptModules.filter((resource) => resource.payload?.enabled !== false);
@@ -157,31 +231,41 @@ export function evaluatePromptGroupMatch(character, group = {}) {
       ? promptModules
       : resources;
   const matches = matchedModules.map((resource) => evaluateResourceMatch(character, resource, { kind: 'prompt' }));
-  const score = Math.round(matches.reduce((sum, match) => sum + match.score, 0) / matches.length);
+  const rawScore = Math.round(matches.reduce((sum, match) => sum + match.score, 0) / matches.length);
+  const score = playbookRecommended ? Math.max(rawScore, 96) : rawScore;
   const conflictCount = matches.filter((match) => match.conflict).length;
-  const conflict = conflictCount > matches.length / 2;
-  const genericPrompt = matches.every((match) => match.level === 'general');
-  const level = resolveMatchLevel(score, { conflict, genericPrompt });
+  const conflict = playbookRecommended ? false : conflictCount > matches.length / 2;
+  const genericPrompt = playbookRecommended ? false : matches.every((match) => match.level === 'general');
+  const level = playbookRecommended ? 'high' : resolveMatchLevel(score, { conflict, genericPrompt });
   const best = [...matches].sort((left, right) => right.score - left.score)[0];
   const reasons = [`按 ${Number(group.moduleCount || matches.length)} 个启用模块综合评估`];
-  if (conflictCount) reasons.push(`${conflictCount} 个模块存在题材信号冲突`);
-  const supportingReason = best.reasons.find((reason) => !reason.includes('题材信号不一致'));
+  if (playbookRecommended) reasons.unshift('命中角色卡作者推荐预设清单');
+  if (conflictCount && !playbookRecommended) reasons.push(`${conflictCount} 个模块存在题材信号冲突`);
+  const supportingReason = best.reasons.find((reason) => !reason.includes('题材信号不一致') && !reason.includes('命中角色卡作者推荐预设清单'));
   if (supportingReason) reasons.push(supportingReason);
+  const classbrainPreferred = isPreferredClassbrainPreset(group);
   return {
     score,
     level,
     label: matchLevelLabel(level),
     conflict,
     native: false,
+    ...(playbookRecommended ? { playbookRecommended: true } : {}),
     reasons: applyPromptRecommendationReasons(reasons, group),
-    recommended: isPreferredClassbrainPreset(group),
-    recommendationLabel: isPreferredClassbrainPreset(group) ? '类脑通用首选' : ''
+    recommended: playbookRecommended || classbrainPreferred,
+    recommendationLabel: playbookRecommended
+      ? '⭐ 作者推荐'
+      : (classbrainPreferred ? '类脑通用首选' : '')
   };
 }
 
 export function compareMatchedResources(left, right) {
+  const playbookBoundDiff = Number(Boolean(right?.match?.playbookBound)) - Number(Boolean(left?.match?.playbookBound));
+  if (playbookBoundDiff) return playbookBoundDiff;
   const nativeDiff = Number(Boolean(right?.match?.native)) - Number(Boolean(left?.match?.native));
   if (nativeDiff) return nativeDiff;
+  const playbookRecDiff = Number(Boolean(right?.match?.playbookRecommended)) - Number(Boolean(left?.match?.playbookRecommended));
+  if (playbookRecDiff) return playbookRecDiff;
   const recommendationDiff = Number(Boolean(right?.match?.recommended)) - Number(Boolean(left?.match?.recommended));
   if (recommendationDiff) return recommendationDiff;
   const scoreDiff = Number(right?.match?.score ?? -1) - Number(left?.match?.score ?? -1);

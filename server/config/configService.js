@@ -226,7 +226,8 @@ function normalizeProviders(value) {
       chat: String(source.taskProviders?.chat || ''),
       rewrite: String(source.taskProviders?.rewrite || ''),
       fact: String(source.taskProviders?.fact || ''),
-      summary: String(source.taskProviders?.summary || '')
+      summary: String(source.taskProviders?.summary || ''),
+      suggest: String(source.taskProviders?.suggest || '')
     },
     taskFallbackChains: normalizeTaskFallbackChains(source.taskFallbackChains),
     fallbackChain: Array.isArray(source.fallbackChain) ? source.fallbackChain.map((id) => String(id || '')).filter(Boolean) : [],
@@ -250,7 +251,7 @@ function normalizeProviders(value) {
 
 function normalizeTaskFallbackChains(value) {
   const source = isPlainObject(value) ? value : {};
-  return Object.fromEntries(['chat', 'rewrite', 'fact', 'summary'].map((taskKey) => [
+  return Object.fromEntries(['chat', 'rewrite', 'fact', 'summary', 'suggest'].map((taskKey) => [
     taskKey,
     Array.isArray(source[taskKey])
       ? source[taskKey].map((id) => String(id || '')).filter(Boolean)

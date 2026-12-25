@@ -1,4 +1,5 @@
 import { inspectJourney, reconcileJourneyMenu } from '../agent/journeyGuard.js';
+import { buildActionSuggesterMessages, parseActionSuggesterResponse } from '../agent/actionSuggester.js';
 import { agreementScope, enforceAgreementReply } from '../agent/agreementGuard.js';
 import { renderTurnGrounding } from '../agent/turnGrounding.js';
 import { resolveProtagonistIdentity, normalizeProtagonistPresentation } from '../agent/protagonistIdentity.js';
@@ -7,6 +8,7 @@ import { buildFactEvidenceContext } from '../agent/factProvenance.js';
 import { resolveEnhancements } from '../agent/enhancements.js';
 import { BackgroundMaintenance } from './backgroundMaintenance.js';
 import { assemblePrompt } from '../agent/promptAssembler.js';
+import { estimateTokens } from '../agent/token.js';
 import { selectGroupSpeaker } from '../agent/groupSpeakerSelector.js';
 import { buildSummaryPrompt, parseSummaryResult, shouldSummarize } from '../agent/summaryScheduler.js';
 import { applyFactExtractionResult, buildFactExtractionPrompt, normalizeDynamicWorldBookEntries, parseFactExtractionResult } from '../agent/factExtractor.js';
@@ -180,6 +182,30 @@ export class AgentService {
       this.sessionService.getSession(sessionId)
     ]);
     const activeConfig = await this.resolveSessionConfig(session, globalConfig);
+    if (taskKey === 'chat') {
+      const moduleTokens = (Array.isArray(activeConfig.promptModules) ? activeConfig.promptModules : [])
+        .filter((module) => module && module.enabled !== false)
+        .reduce((sum, module) => sum + estimateTokens(module.content || ''), 0);
+      const constantLoreTokens = (Array.isArray(activeConfig.worldBook) ? activeConfig.worldBook : [])
+        .filter((entry) => entry && entry.enabled !== false && entry.constant === true)
+        .reduce((sum, entry) => sum + estimateTokens(entry.content || ''), 0);
+      const card = activeConfig.characterCard || {};
+      const cardTokens = estimateTokens([
+        card.description,
+        card.personality,
+        card.scenario,
+        card.firstMessage ?? card.first_mes,
+        card.systemPrompt ?? card.system_prompt
+      ].filter(Boolean).join('\n'));
+      const baselineTokens = moduleTokens + constantLoreTokens + cardTokens;
+      const currentBudget = Number(session.settings?.maxPromptTokens || 0);
+      if (currentBudget === 8000 && baselineTokens > 3000) {
+        session.settings = {
+          ...(session.settings || {}),
+          maxPromptTokens: Math.max(48000, Math.ceil((baselineTokens * 2.8) / 1000) * 1000)
+        };
+      }
+    }
     this.worldSimulationService.prepareSession(session, {
       characterCard: activeConfig.characterCard,
       characterPresets: activeConfig.characterPresets,
@@ -493,6 +519,9 @@ export class AgentService {
     message.activeSwipeIndex = targetIndex;
     message.content = swipes[targetIndex];
     applySwipeMetadata(message, message.swipeMetadata[targetIndex]);
+    if (Array.isArray(message.recommendedActions) && message.recommendedActions.length && !message.recommendedActionPresentation) {
+      message.recommendedActionPresentation = { title: '天机选项', source: 'swipe-restored' };
+    }
     message.updatedAt = new Date().toISOString();
     session.memory = this.memoryService.rebuildRange({ session, messages: session.messages });
     session.turnViewSnapshot = buildTurnViewSnapshot({ session, assistantMessage: message });
@@ -500,6 +529,83 @@ export class AgentService {
     this.invalidateVectorIndex(session);
     await this.sessionService.saveSession(session);
     return { session };
+  }
+
+  async suggestMessageActions({ sessionId = 'main', messageId, force = false }) {
+    const [globalConfig, session] = await Promise.all([
+      this.configService.getAll(),
+      this.sessionService.getSession(sessionId)
+    ]);
+    const index = findMessageIndex(session, messageId);
+    const assistantMessage = session.messages[index];
+    if (assistantMessage.role !== 'assistant') throw new Error('MESSAGE_NOT_ASSISTANT');
+
+    const source = String(assistantMessage.recommendedActionPresentation?.source || '').trim();
+    const hasActions = Array.isArray(assistantMessage.recommendedActions) && assistantMessage.recommendedActions.length >= 2;
+    if (!force && hasActions && ['community-choice-block', 'model-recommended-actions', 'llm-action-suggester'].includes(source)) {
+      return { session, reply: assistantMessage, suggested: false, skipped: true };
+    }
+
+    const activeConfig = await this.resolveSessionConfig(session, globalConfig);
+    const userMessage = [...session.messages.slice(0, index)].reverse().find((m) => m?.role === 'user') || null;
+    const primaryBase = getProviderForTask(globalConfig, session, 'suggest');
+    const fallbackBases = getProviderChain(globalConfig, session, primaryBase, 'suggest').slice(1);
+    const tuneForSuggest = (provider) => ({
+      ...provider,
+      reasoningMode: 'disabled',
+      maxTokens: Math.min(Math.max(Number(provider.maxTokens || 800), 512), 1024),
+      temperature: 0.78
+    });
+    const primaryProvider = tuneForSuggest(primaryBase);
+    const fallbackChain = fallbackBases.map(tuneForSuggest);
+    const messages = buildActionSuggesterMessages({
+      session,
+      assistantMessage,
+      userMessage,
+      characterCard: activeConfig.characterCard,
+      persona: activeConfig.persona,
+      avoidActions: force ? (assistantMessage.recommendedActions || []) : []
+    });
+    const result = await this.completeWithFallback({
+      primaryProvider,
+      fallbackChain,
+      messages,
+      taskKey: 'suggest'
+    });
+    const usage = buildUsageSnapshot({ provider: primaryProvider, messages, content: result.content, providerResult: result });
+    appendUsageLedgerEntry(session, {
+      taskKey: 'suggest',
+      messageId: assistantMessage.id,
+      usage,
+      routing: result.routing
+    });
+
+    const fallbackTitle = assistantMessage.recommendedActionPresentation?.title || (session.messages.some((m) => /天机选项|天机抉择/u.test(String(m?.content || ''))) ? '天机选项' : '下一步行动');
+    const parsed = parseActionSuggesterResponse(result.content, { fallbackTitle });
+    if (!parsed) {
+      session.updatedAt = new Date().toISOString();
+      await this.sessionService.saveSession(session);
+      return { session, reply: assistantMessage, suggested: false, usage };
+    }
+
+    assistantMessage.recommendedActions = parsed.actions;
+    assistantMessage.recommendedActionOptions = parsed.actionOptions;
+    assistantMessage.recommendedActionPresentation = parsed.presentation;
+    assistantMessage.swipes = normalizeSwipes(assistantMessage.swipes, assistantMessage.content);
+    assistantMessage.activeSwipeIndex = Number.isInteger(assistantMessage.activeSwipeIndex)
+      ? Math.min(Math.max(0, assistantMessage.activeSwipeIndex), assistantMessage.swipes.length - 1)
+      : Math.max(0, assistantMessage.swipes.indexOf(assistantMessage.content));
+    assistantMessage.swipeMetadata = normalizeSwipeMetadata(assistantMessage, assistantMessage.swipes);
+    assistantMessage.swipeMetadata[assistantMessage.activeSwipeIndex] = metadataFromMessage(assistantMessage);
+    assistantMessage.updatedAt = new Date().toISOString();
+
+    const isLatestAssistant = index === session.messages.reduce((last, item, idx) => (item?.role === 'assistant' ? idx : last), -1);
+    if (isLatestAssistant) {
+      session.turnViewSnapshot = buildTurnViewSnapshot({ session, assistantMessage });
+    }
+    session.updatedAt = new Date().toISOString();
+    await this.sessionService.saveSession(session);
+    return { session, reply: assistantMessage, suggested: true, actions: parsed.actions, usage };
   }
 
   async regenerateAssistantMessage({ sessionId = 'main', messageId, directorGuidance = '' }) {
@@ -746,7 +852,9 @@ export class AgentService {
         groupMembers,
         turnFrame,
         executionMode: assembled.sections.executionMode,
-        actionSuggestions: assembled.sections.enhancements?.actionSuggestions,
+        actionSuggestions: typeof session.settings?.agentEnhancements?.actionSuggestions === 'boolean'
+          ? session.settings.agentEnhancements.actionSuggestions
+          : Boolean(assembled.sections.enhancements?.actionSuggestions || assembled.journey),
         recommendationPresentation: parsedReply.recommendedActionPresentation
       })
       : emptyRecommendationPlan();
@@ -785,6 +893,9 @@ export class AgentService {
       emotion,
       reasoning: assistantResult?.reasoning ? String(assistantResult.reasoning).trim() : ''
     });
+    assistantMessage.swipes = normalizeSwipes(assistantMessage.swipes, assistantMessage.content);
+    assistantMessage.activeSwipeIndex = 0;
+    assistantMessage.swipeMetadata = [metadataFromMessage(assistantMessage)];
     attachNarrativeQuality(assistantMessage, {
       userMessage,
       messages: session.messages,
@@ -885,11 +996,12 @@ export class AgentService {
     const activeConfig = await this.resolveSessionConfig(session);
     const provider = getProviderForTask(config, session, 'rewrite');
     const fallbackChain = getProviderChain(config, session, provider, 'rewrite').slice(1);
+    const normalizedTarget = normalizeRewriteTarget(target);
     const messages = buildRewriteMessages({
       target,
       text: sourceText,
       instruction,
-      context: normalizeRewriteTarget(target) === 'recommended-action'
+      context: ['recommended-action', 'chat-input'].includes(normalizedTarget)
         ? buildRecommendedActionContext({ session, characterCard: activeConfig.characterCard })
         : ''
     });
@@ -1263,7 +1375,9 @@ export class AgentService {
         groupMembers: activeConfig?.groupMembers,
         turnFrame: continuationFrame,
         executionMode: assembled.sections.executionMode,
-        actionSuggestions: assembled.sections.enhancements?.actionSuggestions,
+        actionSuggestions: typeof session.settings?.agentEnhancements?.actionSuggestions === 'boolean'
+          ? session.settings.agentEnhancements.actionSuggestions
+          : Boolean(assembled.sections.enhancements?.actionSuggestions || assembled.journey),
         recommendationPresentation: parsedContinuation.reply.recommendedActionPresentation
       }
     );
@@ -1436,7 +1550,8 @@ export class AgentService {
       });
       const summary = parseSummaryResult(result.content);
       if (!summary.rollingSummary) throw new Error('SUMMARY_OUTPUT_EMPTY');
-      session.memory.rollingSummary = summary.rollingSummary;
+      const nextRollingSummary = summary.rollingSummary;
+      session.memory.rollingSummary = nextRollingSummary;
       if (summary.sceneSummary) {
         this.memoryService.recordSceneSummary({
           session,
@@ -1445,6 +1560,7 @@ export class AgentService {
           messages: recent
         });
       }
+      session.memory.rollingSummary = nextRollingSummary;
       session.memory.unsummarizedTurnCount = 0;
       session.memory.lastSummaryError = '';
       session.memory.consecutiveSummaryFailures = 0;
@@ -1539,6 +1655,7 @@ const SESSION_LOCKED_METHODS = [
   'editMessage',
   'switchMessageSwipe',
   'regenerateAssistantMessage',
+  'suggestMessageActions',
   'rewriteText',
   'impersonateUser',
   'rewriteMessageSelection',

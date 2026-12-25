@@ -190,7 +190,7 @@ export function createTimelineController({
       setStatus(els.sessionStatus, '上一项操作仍在处理中，请稍候', 'busy');
       return null;
     }
-    const label = promptUser('为分支命名（可留空，默认自动编号）', '');
+    const label = await promptUser('为分支命名（可留空，默认自动编号）', '');
     if (label === null || label === undefined) return null;
     const switchTo = confirmUser
       ? confirmUser('是否立即切换到新分支继续剧情？（取消则留在当前分支）')
@@ -212,7 +212,7 @@ export function createTimelineController({
   async function renameBranch(branchId) {
     const row = els.timelineBranchList?.querySelector?.(`[data-branch-id="${branchId}"]`);
     const currentLabel = row?.querySelector?.('.timeline-branch-name')?.textContent?.replace(/（\d+ 条）$/, '') || '';
-    const label = promptUser('为分支命名', currentLabel);
+    const label = await promptUser('为分支命名', currentLabel);
     if (label === null || label === undefined || !String(label).trim()) return null;
     return runTimelineMutation({
       path: `${timelineBase()}/branches/${encodeURIComponent(branchId)}`,

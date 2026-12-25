@@ -53,13 +53,14 @@ export function normalizeAuthoringLedger(input = {}) {
   };
 }
 
-export function renderAuthoringLedgerPrompt(input) {
+export function renderAuthoringLedgerPrompt(input, options = {}) {
   const ledger = normalizeAuthoringLedger(input);
   const scene = ledger.scene;
   const hasScene = Object.entries(scene).some(([, value]) => Array.isArray(value) ? value.length : Boolean(value));
   const activePromises = ledger.promises.filter((item) => ['open', 'advanced'].includes(item.status));
   const activeDecisions = ledger.decisions.filter((item) => item.status === 'active');
-  if (!hasScene && !activePromises.length && !activeDecisions.length) return '';
+  const triggeredPromises = Array.isArray(options?.triggeredPromises) ? options.triggeredPromises : [];
+  if (!hasScene && !activePromises.length && !activeDecisions.length && !triggeredPromises.length) return '';
 
   const sections = ['# 创作账本（作者约束）'];
   if (hasScene) {
@@ -98,6 +99,19 @@ export function renderAuthoringLedgerPrompt(input) {
         return `- ${item.title}：${item.decision}${motivation}${risk}`;
       }),
       '这些决策是作者已经确认的方向，不得在正文中静默推翻。'
+    ].join('\n'));
+  }
+
+  if (triggeredPromises.length) {
+    sections.push([
+      '## ⚡ 本幕触达的重点伏笔（主动记忆召回）',
+      ...triggeredPromises.slice(0, 3).map((item) => {
+        const reasons = Array.isArray(item.matchReasons) && item.matchReasons.length
+          ? `（触达依据：${item.matchReasons.join('、')}）`
+          : '';
+        return `- [${item.importance || 'major'}/${item.status || 'open'}] ${item.title}${reasons}`;
+      }),
+      '以上伏笔与当前在场人物或行动直接相关：请自然呼应细节或推进线索张力，但除非水到渠成，禁止强行一步完结。'
     ].join('\n'));
   }
 

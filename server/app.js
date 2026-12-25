@@ -58,6 +58,8 @@ import { handleMcpRoutes } from './routes/mcpRoutes.js';
 import { handleChatRoutes } from './routes/chatRoutes.js';
 import { handleStoryProjectRoutes } from './routes/storyProjectRoutes.js';
 import { handleImportRoutes } from './routes/importRoutes.js';
+import { InboxRadarService } from './services/inboxRadarService.js';
+import { handleInboxRoutes } from './routes/inboxRoutes.js';
 import { handleScriptGovernanceRoutes } from './routes/scriptGovernanceRoutes.js';
 import { handleSessionHealthRoutes } from './routes/sessionHealthRoutes.js';
 import { handleTimelineRoutes } from './routes/timelineRoutes.js';
@@ -118,6 +120,16 @@ export function createApp({ rootDir = process.cwd(), providerClient: providerCli
   });
   const importSourceService = new ImportSourceService({ fetchImpl });
   const importUploadService = new ImportUploadService();
+  const inboxRadarService = new InboxRadarService({
+    store,
+    assetService,
+    configService,
+    sessionService,
+    resourceLibraryService,
+    previewImport,
+    commitImport,
+    importUploadService
+  });
   const providerClient = providerClientOverride || buildProviderClient();
   const heavyFrontendRuntimeService = new HeavyFrontendRuntimeService({
     rootDir: appRoot,
@@ -223,6 +235,7 @@ export function createApp({ rootDir = process.cwd(), providerClient: providerCli
           dataBankService,
           importSourceService,
           importUploadService,
+          inboxRadarService,
           mcpRegistry,
           backupService,
           heavyFrontendRuntimeService,
@@ -247,10 +260,12 @@ export function createApp({ rootDir = process.cwd(), providerClient: providerCli
   return app;
 }
 
-async function handleApi({ req, res, url, appRoot, configService, sessionService, storyProjectService, authoringService, agentService, worldSimulationService, assetService, resourceLibraryService, sessionHealthService, contentLifecycleService, referenceRepairService, sessionConfigMigrationService, knowledgeGraphService, dataBankService, importSourceService, importUploadService, mcpRegistry, backupService, heavyFrontendRuntimeService, providerClient, fetchImpl, dnsLookup }) {
+async function handleApi({ req, res, url, appRoot, configService, sessionService, storyProjectService, authoringService, agentService, worldSimulationService, assetService, resourceLibraryService, sessionHealthService, contentLifecycleService, referenceRepairService, sessionConfigMigrationService, knowledgeGraphService, dataBankService, importSourceService, importUploadService, inboxRadarService, mcpRegistry, backupService, heavyFrontendRuntimeService, providerClient, fetchImpl, dnsLookup }) {
   assertLocalRequestBoundary(req, { isApi: true });
 
   if (await handleBackupRoutes({ req, res, url, appRoot, backupService })) return;
+
+  if (await handleInboxRoutes({ req, res, url, inboxRadarService })) return;
 
   if (await handleMediaRoutes({ req, res, url, assetService, configService, sessionService, fetchImpl, dnsLookup })) return;
 

@@ -353,8 +353,15 @@ export function createConversationActionsController({
           instruction: '更适合沉浸式角色扮演，保留用户意图，不替用户做新的核心决定。'
         }
       });
-      setComposerInputValue(payload.text || text, { focus: false });
-      setStatus(els.sessionStatus, '输入已润色，可直接发送或继续修改', 'ok');
+      const nextText = String(payload.text || '').trim();
+      const unchanged = !nextText || nextText === text;
+      setComposerInputValue(nextText || text, { focus: false });
+      const feedback = unchanged ? '润色完成（原句已较贴切，未作大幅改动）' : '✨ 输入已润色，可直接发送或继续修改';
+      setStatus(els.sessionStatus, feedback, 'ok');
+      if (els.composerStatus) {
+        els.composerStatus.hidden = false;
+        els.composerStatus.textContent = feedback;
+      }
       return payload;
     } catch (error) {
       setStatus(els.sessionStatus, `润色失败：${humanizeApiError(error)}`, 'error');

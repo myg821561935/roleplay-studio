@@ -1,3 +1,5 @@
+import { sanitizeDoubleGuillemets } from './storyCoverFolio.js';
+
 export function createOpeningWorkflowController({
   state = {},
   els = {},
@@ -170,7 +172,7 @@ export function createOpeningWorkflowController({
     const scriptTitle = documentObject.createElement('strong');
     scriptTitle.textContent = boundPack?.title || selected.title;
     const scriptDescription = documentObject.createElement('p');
-    scriptDescription.textContent = boundPack?.description || selected.hint;
+    scriptDescription.textContent = sanitizeDoubleGuillemets(boundPack?.description || selected.hint || '');
     scriptCopy.append(scriptLabel, scriptTitle, scriptDescription);
 
     const scriptStats = documentObject.createElement('div');

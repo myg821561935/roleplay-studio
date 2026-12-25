@@ -72,9 +72,9 @@ export function createMessageActionsController({
     );
   }
 
-  function requestPrompt(message, initialValue, errorPrefix) {
+  async function requestPrompt(message, initialValue, errorPrefix) {
     try {
-      return promptUser(message, initialValue);
+      return await promptUser(message, initialValue);
     } catch (error) {
       setStatus(els.sessionStatus, `${errorPrefix}：${humanizeApiError(error)}`, 'error');
       return undefined;
@@ -129,7 +129,7 @@ export function createMessageActionsController({
       return null;
     }
 
-    const content = requestPrompt('编辑消息', message.content || '', '无法打开消息编辑框');
+    const content = await requestPrompt('编辑消息', message.content || '', '无法打开消息编辑框');
     if (content === null || content === undefined) return null;
     if (!String(content).trim()) {
       setStatus(els.sessionStatus, '消息内容不能为空', 'error');
@@ -191,7 +191,7 @@ export function createMessageActionsController({
 
     const label = message.bookmarked
       ? ''
-      : requestPrompt('为该书签命名（可留空）', message.bookmarkLabel || '', '无法打开书签命名框');
+      : await requestPrompt('为该书签命名（可留空）', message.bookmarkLabel || '', '无法打开书签命名框');
     if (label === null || label === undefined) return null;
     return runMutation({
       path: `/api/messages/${encodeURIComponent(messageId)}/bookmark`,

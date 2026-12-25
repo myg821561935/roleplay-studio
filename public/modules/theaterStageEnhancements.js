@@ -11,6 +11,7 @@ import { createFateBranchDrawerController } from './fateBranchDrawer.js';
 import { createAmbientSoundscapeController, pickVoiceForSpeaker } from './ambientSoundscape.js';
 import { createPacingDirectorController, formatHudDraftAction } from './pacingDirector.js';
 import { createComposerCoPilotController } from './composerCoPilot.js';
+import { createEnsembleForeshadowingBarController } from './ensembleForeshadowingBar.js';
 
 export function enhanceDialogueSpeechButtons({
   messagesEl,
@@ -44,6 +45,8 @@ export function createTheaterStageEnhancementsController({
   isProviderConfigured = () => false,
   onSpeakLine = async () => {},
   onInspectCharacters = () => {},
+  onTargetSpeakerChanged = () => {},
+  onOpenAuthoring = () => {},
   documentObject = globalThis.document,
   windowObject = globalThis.window,
   storage = globalThis.localStorage
@@ -84,6 +87,19 @@ export function createTheaterStageEnhancementsController({
 
   const composerCoPilot = createComposerCoPilotController({
     els,
+    documentObject
+  });
+
+  const ensembleRadar = createEnsembleForeshadowingBarController({
+    state,
+    els,
+    apiRequest,
+    getCurrentSessionId,
+    replaceSession,
+    setStatus,
+    humanizeApiError,
+    onTargetSpeakerChanged,
+    onOpenAuthoring,
     documentObject
   });
 
@@ -220,6 +236,7 @@ export function createTheaterStageEnhancementsController({
     soundscape.bind();
     pacingDirector.bind();
     composerCoPilot.bind();
+    ensembleRadar.bind();
     els.messages?.addEventListener?.('click', handleMessageAreaClick);
     els.messages?.addEventListener?.('keydown', handleMessageAreaKeyDown);
   }
@@ -236,7 +253,8 @@ export function createTheaterStageEnhancementsController({
     soundscape.sync();
     pacingDirector.sync();
     composerCoPilot.sync();
+    ensembleRadar.sync();
   }
 
-  return { bind, sync, vnStage, branchDrawer, soundscape, pacingDirector, composerCoPilot };
+  return { bind, sync, vnStage, branchDrawer, soundscape, pacingDirector, composerCoPilot, ensembleRadar };
 }

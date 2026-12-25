@@ -1,3 +1,4 @@
+import { splitKeywordTerms } from '../agent/memoryRetriever.js';
 import {
   normalizeWorldBookTagRegistry,
   resolveWorldBookCharacterFilter
@@ -26,8 +27,8 @@ function readWorldBookEntries(rawBook) {
 }
 
 function normalizeWorldBookEntry(entry, index, fallbackScanDepth, tagRegistry) {
-  const keywords = normalizeStringArray(entry.keys ?? entry.key);
-  const secondaryKeywords = normalizeStringArray(entry.secondary_keys ?? entry.keysecondary);
+  const keywords = splitKeywordTerms(normalizeStringArray(entry.keys ?? entry.key));
+  const secondaryKeywords = splitKeywordTerms(normalizeStringArray(entry.secondary_keys ?? entry.keysecondary));
   const title = stringValue(entry.name || entry.comment || keywords[0] || `世界书条目 ${index + 1}`);
   const extensions = normalizeWorldBookExtensions(entry, fallbackScanDepth);
   const entryTagRegistry = [

@@ -888,8 +888,8 @@ test('immersive visual direction makes the stage feel game-like instead of gener
   assert.match(css, /\.chat-panel::before\s*\{[\s\S]*border:\s*1px solid rgba\(129,\s*212,\s*202,\s*0\.22\);/);
   assert.match(css, /\.chat-panel::after\s*\{[\s\S]*linear-gradient\(120deg,\s*transparent 0 38%,\s*rgba\(129,\s*212,\s*202,\s*0\.1\) 38% 39%,/);
   assert.match(css, /\.chat-panel > \*\s*\{[\s\S]*position:\s*relative;[\s\S]*z-index:\s*1;/);
-  assert.match(css, /\.epic-cover-page\s*\{[\s\S]*radial-gradient\(circle at 50% 0%,\s*rgba\(129,\s*212,\s*202,\s*0\.16\),\s*transparent 44%\);/);
-  assert.match(css, /\.epic-cover-page::before,[\s\S]*\.epic-cover-page::after\s*\{[\s\S]*border:\s*1px solid rgba\(214,\s*166,\s*74,\s*0\.4\);/);
+  assert.match(css, /\.epic-cover-folio\s*\{[\s\S]*grid-template-columns:\s*216px minmax\(0,\s*1fr\);/);
+  assert.match(css, /\.epic-cover-poster-frame\s*\{[\s\S]*aspect-ratio:\s*3 \/ 4;/);
   assert.match(css, /\.composer::before\s*\{[\s\S]*background:\s*linear-gradient\(90deg,\s*transparent,\s*rgba\(129,\s*212,\s*202,\s*0\.44\),\s*transparent\);/);
   assert.match(css, /\.stage-actions\s*\{[\s\S]*background:\s*rgba\(2,\s*8,\s*10,\s*0\.34\);/);
   assert.match(css, /\.immersive-sidebar-tab\s*\{[\s\S]*min-width:\s*42px;[\s\S]*border-radius:\s*14px 5px 5px 14px;/);

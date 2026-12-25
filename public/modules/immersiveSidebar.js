@@ -386,13 +386,13 @@ export function createImmersiveSidebarController({
     profile.append(hero);
 
     const facts = mergeImmersiveFacts([
-      ['身份', identity],
-      ['性格', opening.personality || character.personality || worldState.protagonist?.traits],
-      ['当前目标', opening.goal],
-      ['关系模式', opening.relationshipStyle],
+      ['身份', cleanImmersiveSidebarText(identity)],
+      ['性格', cleanImmersiveSidebarText(Array.isArray(opening.personality || character.personality || worldState.protagonist?.traits) ? (opening.personality || character.personality || worldState.protagonist?.traits).join('、') : (opening.personality || character.personality || worldState.protagonist?.traits))],
+      ['当前目标', cleanImmersiveSidebarText(opening.goal)],
+      ['关系模式', cleanImmersiveSidebarText(opening.relationshipStyle)],
       ['当前地点', worldState.location?.current || findImmersiveStatusValue(statusFields, ['地点'])],
       ['随身物品', worldState.inventory || findImmersiveStatusValue(statusFields, ['拥有物品', '物品栏', '物品'])],
-      ...statusFields.map(({ label, value }) => [label, value])
+      ...statusFields.map(({ label, value }) => [label, cleanImmersiveSidebarText(value)])
     ], 12);
     appendImmersiveFactGrid(profile, facts, 'immersive-protagonist-facts');
 
@@ -407,19 +407,22 @@ export function createImmersiveSidebarController({
   function renderImmersiveCharacterCards(tpl) {
     if (!els.immersiveSidebarBody) return;
     const panels = getLatestPanels();
+    const activeCharacterCard = state.session?.config?.characterCard || state.config?.characterCard;
+    const activeGroupMembers = state.session?.config?.groupMembers || state.config?.groupMembers;
     const protagonistNames = [
       inferStatusProtagonistName(panels.characterStatus),
       state.session?.memory?.worldState?.protagonist?.name,
-      state.config?.characterCard?.name
+      activeCharacterCard?.name
     ].filter(Boolean);
     const characterPanels = splitCharacterStatus(panels.characterStatus, protagonistNames);
     const castTab = Object.values(tpl?.tabs || {}).find((tab) => /互动|角色/.test(tab?.label || ''));
     const groups = buildImmersiveCharacterGroups({
-      configured: state.config?.groupMembers,
+      configured: activeGroupMembers,
       protagonistNames,
       registry: state.session?.memory?.characterRegistry,
-      characterCard: state.config?.characterCard,
-      worldState: state.session?.memory?.worldState
+      characterCard: activeCharacterCard,
+      worldState: state.session?.memory?.worldState,
+      messages: state.session?.messages
     });
     els.immersiveSidebarBody.innerHTML = '';
     const roster = documentObject.createElement('div');
@@ -499,12 +502,12 @@ export function createImmersiveSidebarController({
 
     const statusFields = parseImmersiveStatusFields(status);
     const facts = mergeImmersiveFacts([
-      ['身份', member.role],
+      ['身份', cleanImmersiveSidebarText(member.role)],
       ['本幕', member.actState === 'on-stage' ? '当前在场' : member.actState === 'off-stage' ? '暂未在场' : member.actState === 'mentioned' ? '本幕提及' : member.actState === 'pending' ? '待登场' : ''],
       ['资料来源', member.sourceLabel],
       ['状态', member.rosterStatus],
-      ['性格', member.personality],
-      ...statusFields.map(({ label, value }) => [label, value])
+      ['性格', cleanImmersiveSidebarText(member.personality)],
+      ...statusFields.map(({ label, value }) => [label, cleanImmersiveSidebarText(value)])
     ], 7);
     appendImmersiveFactGrid(content, facts, 'immersive-character-facts');
 

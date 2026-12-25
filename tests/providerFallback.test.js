@@ -136,6 +136,7 @@ test('normalizeProviders preserves taskProviders and fallbackChain fields', asyn
       assert.equal(value.taskProviders.summary, 'provider-summary');
       assert.equal(value.taskProviders.chat, 'provider-chat');
       assert.equal(value.taskProviders.rewrite, 'provider-rewrite');
+      assert.equal(value.taskProviders.suggest, 'provider-suggest');
       assert.deepEqual(value.fallbackChain, ['provider-b']);
       assert.deepEqual(value.taskFallbackChains.fact, ['provider-b']);
       return value;
@@ -144,16 +145,46 @@ test('normalizeProviders preserves taskProviders and fallbackChain fields', asyn
   const service = new ConfigService(store);
   await service.saveProviders({
     activeProviderId: 'provider-chat',
-    taskProviders: { chat: 'provider-chat', rewrite: 'provider-rewrite', fact: 'provider-fact', summary: 'provider-summary' },
+    taskProviders: {
+      chat: 'provider-chat',
+      rewrite: 'provider-rewrite',
+      fact: 'provider-fact',
+      summary: 'provider-summary',
+      suggest: 'provider-suggest'
+    },
     taskFallbackChains: { fact: ['provider-b'] },
     fallbackChain: ['provider-b'],
     providers: [
       { id: 'provider-chat', kind: 'openai-compatible', baseUrl: 'http://x', apiKey: 'k', model: 'm' },
       { id: 'provider-fact', kind: 'openai-compatible', baseUrl: 'http://x', apiKey: 'k', model: 'm' },
       { id: 'provider-summary', kind: 'openai-compatible', baseUrl: 'http://x', apiKey: 'k', model: 'm' },
+      { id: 'provider-suggest', kind: 'openai-compatible', baseUrl: 'http://x', apiKey: 'k', model: 'm' },
       { id: 'provider-b', kind: 'openai-compatible', baseUrl: 'http://x', apiKey: 'k', model: 'm' }
     ]
   });
+});
+
+test('getProviderForTask routes suggest via explicit taskProviders.suggest then fast lane then active', async () => {
+  const { getProviderForTask } = await import('../server/services/agent/providerRouting.js');
+  const providerChat = { id: 'chat', kind: 'openai-compatible' };
+  const providerFast = { id: 'fast', kind: 'openai-compatible' };
+  const providerSuggest = { id: 'suggest', kind: 'openai-compatible' };
+  const baseConfig = {
+    providers: {
+      activeProviderId: 'chat',
+      providers: [providerChat, providerFast, providerSuggest],
+      taskProviders: { chat: 'chat', fact: '', summary: '', suggest: 'suggest' }
+    }
+  };
+  assert.equal(getProviderForTask(baseConfig, { settings: { fastTaskProviderId: 'fast' } }, 'suggest').id, 'suggest');
+  const fallbackConfig = {
+    providers: {
+      ...baseConfig.providers,
+      taskProviders: { chat: 'chat', fact: '', summary: '', suggest: '' }
+    }
+  };
+  assert.equal(getProviderForTask(fallbackConfig, { settings: { fastTaskProviderId: 'fast' } }, 'suggest').id, 'fast');
+  assert.equal(getProviderForTask(fallbackConfig, { settings: {} }, 'suggest').id, 'chat');
 });
 
 test('runMemoryMaintenanceIfNeeded uses task-routed providers for fact and summary', async () => {

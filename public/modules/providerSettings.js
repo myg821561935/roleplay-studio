@@ -56,12 +56,7 @@ export const PROVIDER_PRESETS = [
     kind: 'openai-compatible',
     baseUrl: 'https://api.siliconflow.cn/v1',
     model: 'deepseek-ai/DeepSeek-V3',
-    models: [
-      'deepseek-ai/DeepSeek-V3',
-      'deepseek-ai/DeepSeek-R1',
-      'Qwen/Qwen3-235B-A22B-Instruct-2507',
-      'moonshotai/Kimi-K2-Instruct'
-    ],
+    models: ['deepseek-ai/DeepSeek-V3', 'deepseek-ai/DeepSeek-R1', 'Qwen/Qwen3-235B-A22B-Instruct-2507', 'moonshotai/Kimi-K2-Instruct'],
     headers: {}
   },
   {
@@ -70,12 +65,7 @@ export const PROVIDER_PRESETS = [
     kind: 'openai-compatible',
     baseUrl: 'https://openrouter.ai/api/v1',
     model: 'openai/gpt-4o-mini',
-    models: [
-      'openai/gpt-4o-mini',
-      'anthropic/claude-sonnet-4',
-      'google/gemini-2.5-flash',
-      'deepseek/deepseek-chat'
-    ],
+    models: ['openai/gpt-4o-mini', 'anthropic/claude-sonnet-4', 'google/gemini-2.5-flash', 'deepseek/deepseek-chat'],
     headers: {}
   },
   {
@@ -133,7 +123,7 @@ export function buildProviderSaveConfig(currentConfig = {}, provider = {}) {
     activeProviderId: provider.id,
     taskProviders: isPlainObject(currentConfig.taskProviders)
       ? currentConfig.taskProviders
-      : { chat: '', rewrite: '', fact: '', summary: '' },
+      : { chat: '', rewrite: '', fact: '', summary: '', suggest: '' },
     taskFallbackChains: isPlainObject(currentConfig.taskFallbackChains)
       ? currentConfig.taskFallbackChains
       : {},
@@ -160,7 +150,8 @@ export function buildProviderRoutingConfig(currentConfig = {}, selections = {}) 
       ...(isPlainObject(currentConfig.taskProviders) ? currentConfig.taskProviders : {}),
       chat: selections.chat || '',
       fact: selections.fact || '',
-      summary: selections.summary || ''
+      summary: selections.summary || '',
+      suggest: selections.suggest || ''
     },
     taskFallbackChains: isPlainObject(currentConfig.taskFallbackChains)
       ? currentConfig.taskFallbackChains
@@ -364,6 +355,7 @@ export function createProviderSettingsController({
     const activeProviderId = String(providersConfig.activeProviderId || providers[0]?.id || '').trim();
     const selects = {
       chat: els.taskProviderChat,
+      suggest: els.taskProviderSuggest,
       fact: els.taskProviderFact,
       summary: els.taskProviderSummary
     };
@@ -464,6 +456,7 @@ export function createProviderSettingsController({
     try {
       const payload = buildProviderRoutingConfig(getProvidersConfig(), {
         chat: els.taskProviderChat?.value || '',
+        suggest: els.taskProviderSuggest?.value || '',
         fact: els.taskProviderFact?.value || '',
         summary: els.taskProviderSummary?.value || '',
         fallbackChain: els.fallbackChainInput?.value || ''

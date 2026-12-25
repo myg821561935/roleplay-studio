@@ -54,6 +54,10 @@
 }
 
 /* 停止生成按钮：仅流式期间可见 */
+.chat-form.is-streaming #send-message {
+  display: none;
+}
+
 .send-button.stop-button {
   color: rgba(234, 168, 120, 0.95);
   border-color: rgba(214, 120, 74, 0.5);
@@ -61,6 +65,21 @@
 
 .send-button.stop-button:hover:not(:disabled) {
   background: rgba(214, 120, 74, 0.18);
+}
+
+/* 语音听写按钮：避开发送按钮并排展示，避免在 1280px 视口被遮挡 */
+.send-button.dictation-button {
+  right: 56px;
+}
+
+.chat-form textarea {
+  padding-right: 106px;
+}
+
+.recommended-actions-tools {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
 }
 
 /* 语音听写按钮：录音中红色脉动，转写中降透明度 */

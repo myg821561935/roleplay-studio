@@ -62,7 +62,13 @@ export function mergeImmersiveFacts(entries, limit = 10) {
 
 export function cleanImmersiveSidebarText(value) {
   return String(value || '')
+    .replace(/```(?:html|xml|markdown|md|json|ya?ml)?[\s\S]*?```/gi, ' ')
+    .replace(/```[\s\S]*$/g, ' ')
     .replace(/<\/?[A-Za-z][^>]*>/g, ' ')
+    .replace(/(?:系统指令|核心规则|NPC情绪稳定规则|创作约束|输出要求|违禁词要求)[：:][\s\S]*/gi, ' ')
+    .replace(/禁止[^\n。；;]*使用以下词汇[：:][\s\S]*/gi, ' ')
+    .replace(/必须使用[\s\S]{0,60}(?:词汇|描写|措辞|口吻)[^\n。；;]*/gi, ' ')
+    .replace(/(?:当前处境与立场变化[，,]?\s*)?[≥>=]{1,2}\s*\d+\s*字/gi, ' ')
     .replace(/^\s*#{1,6}\s*/gm, '')
     .replace(/\*\*/g, '')
     .replace(/^\s*[-*]\s+/gm, '')

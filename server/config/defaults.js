@@ -4,13 +4,15 @@ export const defaultProviders = {
     chat: '',
     rewrite: '',
     fact: '',
-    summary: ''
+    summary: '',
+    suggest: ''
   },
   taskFallbackChains: {
     chat: [],
     rewrite: [],
     fact: [],
-    summary: []
+    summary: [],
+    suggest: []
   },
   fallbackChain: [],
   providers: []

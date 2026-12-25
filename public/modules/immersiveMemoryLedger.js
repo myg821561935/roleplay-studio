@@ -34,7 +34,13 @@ export function createImmersiveMemoryLedger({
         detail: truncateText(cleanImmersiveSidebarText(episode.summary || episode.userIntent), 360),
         meta: episode.scene ? `场景：${episode.scene}` : ''
       })).filter((item) => item.detail);
-    const summary = cleanImmersiveSidebarText(resolveImmersiveRollingSummary(memory.rollingSummary));
+    const sceneSummaries = Array.isArray(memory.episodicMemory?.summaries?.scenes) ? memory.episodicMemory.summaries.scenes : [];
+    const activeSceneSummaries = sceneSummaries
+      .filter((item) => item?.status !== 'superseded' && item?.status !== 'rejected' && String(item?.summary || item?.content || '').trim());
+    const fallbackSceneSummaries = (activeSceneSummaries.length ? activeSceneSummaries : sceneSummaries.filter((item) => item?.status !== 'rejected' && String(item?.summary || item?.content || '').trim()).slice(-1))
+      .map((item) => `${item.title ? `【${item.title}】` : ''}${String(item.summary || item.content).trim()}`);
+    const rawRollingSummary = resolveImmersiveRollingSummary(memory.rollingSummary) || fallbackSceneSummaries.join('\n');
+    const summary = cleanImmersiveSidebarText(rawRollingSummary);
 
     const view = createImmersiveDossier({
       kind: 'memory', eyebrow: `${presentation.title} · 叙事记忆`, title: label,

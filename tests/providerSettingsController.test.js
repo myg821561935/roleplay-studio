@@ -84,7 +84,8 @@ function createProviderConfig() {
       chat: 'primary',
       rewrite: 'backup',
       fact: 'primary',
-      summary: 'primary'
+      summary: 'primary',
+      suggest: ''
     },
     taskFallbackChains: {
       rewrite: ['primary']
@@ -141,6 +142,7 @@ function createHarness({ apiRequest = async () => ({}), reloadState = async () =
     testProvider: createElement('testProvider', 'button'),
     saveProviderRouting: createElement('saveProviderRouting', 'button'),
     taskProviderChat: createElement('taskProviderChat', 'select'),
+    taskProviderSuggest: createElement('taskProviderSuggest', 'select'),
     taskProviderFact: createElement('taskProviderFact', 'select'),
     taskProviderSummary: createElement('taskProviderSummary', 'select'),
     fallbackChainInput: createElement('fallbackChainInput', 'input')
@@ -202,6 +204,7 @@ test('provider config builders parse headers and preserve unrelated routing fiel
 
   const routed = buildProviderRoutingConfig(current, {
     chat: 'backup',
+    suggest: 'backup',
     fact: '',
     summary: 'primary',
     fallbackChain: ' backup, primary '
@@ -210,7 +213,8 @@ test('provider config builders parse headers and preserve unrelated routing fiel
     chat: 'backup',
     rewrite: 'backup',
     fact: '',
-    summary: 'primary'
+    summary: 'primary',
+    suggest: 'backup'
   });
   assert.deepEqual(routed.taskFallbackChains, current.taskFallbackChains);
   assert.deepEqual(routed.fallbackChain, ['backup', 'primary']);
@@ -269,6 +273,7 @@ test('provider routing renderer owns global task selects and fallback display', 
 
   for (const select of [
     els.taskProviderChat,
+    els.taskProviderSuggest,
     els.taskProviderFact,
     els.taskProviderSummary
   ]) {
@@ -276,6 +281,7 @@ test('provider routing renderer owns global task selects and fallback display', 
     assert.equal(select.options[0].textContent, '跟随全局：primary');
   }
   assert.equal(els.taskProviderChat.value, 'primary');
+  assert.equal(els.taskProviderSuggest.value, '');
   assert.equal(els.taskProviderFact.value, 'primary');
   assert.equal(els.taskProviderSummary.value, 'primary');
   assert.equal(els.fallbackChainInput.value, 'backup');
@@ -353,6 +359,7 @@ test('provider connection test reports success and humanized failures', async ()
 test('provider routing preserves rewrite ownership and rejects unknown fallbacks before writing', async () => {
   const harness = createHarness();
   harness.els.taskProviderChat.value = 'backup';
+  harness.els.taskProviderSuggest.value = 'backup';
   harness.els.taskProviderFact.value = 'primary';
   harness.els.taskProviderSummary.value = '';
   harness.els.fallbackChainInput.value = 'backup, primary';
@@ -364,7 +371,8 @@ test('provider routing preserves rewrite ownership and rejects unknown fallbacks
     chat: 'backup',
     rewrite: 'backup',
     fact: 'primary',
-    summary: ''
+    summary: '',
+    suggest: 'backup'
   });
   assert.deepEqual(payload.taskFallbackChains, { rewrite: ['primary'] });
   assert.equal(harness.state.config.providers, payload);

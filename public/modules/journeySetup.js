@@ -1,3 +1,5 @@
+import { narrativeGreeting } from './journeyText.js';
+import { extractGreetingMeta } from './storyCoverFolio.js';
 export function getSetupRandomContext(inputByKey) {
   const context = {};
   if (!inputByKey || typeof inputByKey.forEach !== 'function') return context;
@@ -251,7 +253,8 @@ export function createJourneySetupController({
       tpl.first_mes || rawCard.firstMessage || rawCard.first_mes || '',
       ...cardGreetings
     ].filter(Boolean);
-    let selectedGreetingText = allGreetings[0] || '';
+    const initGreetingIdx = Math.min(Math.max(0, Number(state.preferredOpeningGreetingIndex || 0)), Math.max(0, allGreetings.length - 1));
+    let selectedGreetingText = allGreetings[initGreetingIdx] || allGreetings[0] || '';
 
     if (allGreetings.length > 1) {
       const greetingsBand = documentObject.createElement('section');
@@ -267,11 +270,12 @@ export function createJourneySetupController({
       allGreetings.forEach((greeting, gIndex) => {
         const gCard = documentObject.createElement('button');
         gCard.type = 'button';
-        gCard.className = `epic-greeting-card${gIndex === 0 ? ' is-selected' : ''}`;
+        gCard.className = `epic-greeting-card${gIndex === initGreetingIdx ? ' is-selected' : ''}`;
         const b = documentObject.createElement('strong');
-        b.textContent = gIndex === 0 ? '默认主开场' : `切入分支 ${gIndex}`;
+        b.textContent = extractGreetingMeta(greeting, gIndex).fullLabel;
         const p = documentObject.createElement('p');
-        p.textContent = greeting.slice(0, 150) + (greeting.length > 150 ? '…' : '');
+        const cleanGreeting = narrativeGreeting(greeting);
+        p.textContent = cleanGreeting.slice(0, 150) + (cleanGreeting.length > 150 ? '…' : '');
         gCard.append(b, p);
         gCard.addEventListener('click', () => {
           selectedGreetingText = greeting;
