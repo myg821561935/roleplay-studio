@@ -19,6 +19,7 @@ data/content-packs-local/
 data/heavy-frontends/
 data/knowledge-graph.sqlite*
 data/rag-memory.sqlite*
+data/state-timemachine.sqlite*
 private-content/
 local-content/
 .superpowers/

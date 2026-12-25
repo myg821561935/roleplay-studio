@@ -16,12 +16,13 @@ import { ensureEventLog, appendSessionEvents } from '../agent/sessionEventLog.js
 const SESSION_ID_PATTERN = /^[A-Za-z0-9_-]+$/;
 
 export class SessionService {
-  constructor(store, { knowledgeGraphService = null } = {}) {
+  constructor(store, { knowledgeGraphService = null, stateTimeMachine = null } = {}) {
     this.store = store;
     this.writeTails = new Map();
     this.lockContext = new AsyncLocalStorage();
     this.summaryCache = new Map();
     this.knowledgeGraphService = knowledgeGraphService;
+    this.stateTimeMachine = stateTimeMachine;
     this.globalMvuStore = new GlobalMvuStore(store);
   }
 
@@ -93,6 +94,9 @@ export class SessionService {
     session.eventLog = next.eventLog;
     await this.store.write(sessionPath(id), next);
     this.summaryCache.delete(id);
+    try {
+      this.stateTimeMachine?.syncSession(next, summarizeSession(next));
+    } catch {}
     // 写传播：把会话内 global 根落盘（会话快照优先）；失败不阻塞会话保存
     try {
       await this.globalMvuStore.persistFromSession(next);
@@ -186,6 +190,9 @@ export class SessionService {
       if (!session) return null;
       await this.store.remove(sessionPath(id));
       this.summaryCache.delete(id);
+      try {
+        this.stateTimeMachine?.deleteSession(id);
+      } catch {}
       return { id, storyProjectId: cleanSessionReference(session.storyProjectId) || '' };
     });
   }

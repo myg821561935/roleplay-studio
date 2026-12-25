@@ -27,7 +27,10 @@ export const LOCAL_ONLY_PREFIXES = Object.freeze([
 export const LOCAL_ONLY_FILES = Object.freeze([
   'data/.schema.json',
   'data/knowledge-graph.sqlite',
-  'data/rag-memory.sqlite'
+  'data/rag-memory.sqlite',
+  'data/state-timemachine.sqlite',
+  'data/state-timemachine.sqlite-wal',
+  'data/state-timemachine.sqlite-shm'
 ]);
 
 export function findLocalOnlyTrackedPaths(paths = []) {

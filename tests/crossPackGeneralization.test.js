@@ -11,6 +11,7 @@ import { InboxRadarService } from '../server/services/inboxRadarService.js';
 import { buildSmartInboxBundles } from '../server/resources/inboxPairingEngine.js';
 import { createSessionFromContentPack } from '../server/routes/contentPackRoutes.js';
 import { chooseRecommendedActionPresentation } from '../public/modules/recommendedActionPresentation.js';
+import { createEnsembleForeshadowingBarController } from '../public/modules/ensembleForeshadowingBar.js';
 import { narrativeGreeting } from '../public/modules/journeyText.js';
 
 function createPlainPngBuffer() {
@@ -165,4 +166,76 @@ test('InboxRadarService scans one-level subdirectories, serves thumbnails, and i
   } finally {
     await fs.rm(tempRoot, { recursive: true, force: true });
   }
+});
+
+test('ensembleForeshadowingBar mounts inline in composer-command-rail for solo stories and promotes to own row for group cast', () => {
+  const makeNode = (tag, cls = '') => {
+    const classSet = new Set(cls.split(/\s+/).filter(Boolean));
+    const node = {
+      tagName: tag.toUpperCase(),
+      className: cls,
+      children: [],
+      parentNode: null,
+      attributes: new Map(),
+      hidden: false,
+      textContent: '',
+      classList: {
+        add: (...names) => names.forEach((n) => classSet.add(n)),
+        remove: (...names) => names.forEach((n) => classSet.delete(n)),
+        contains: (n) => classSet.has(n),
+        toggle: (n, force) => { const on = force === undefined ? !classSet.has(n) : Boolean(force); if (on) classSet.add(n); else classSet.delete(n); return on; }
+      },
+      setAttribute(k, v) { this.attributes.set(k, String(v)); },
+      getAttribute(k) { return this.attributes.get(k); },
+      addEventListener() {},
+      append(...nodes) {
+        nodes.forEach((n) => {
+          if (n.parentNode) n.parentNode.children = n.parentNode.children.filter((c) => c !== n);
+          n.parentNode = this;
+          this.children.push(n);
+        });
+      },
+      insertBefore(n, ref) {
+        if (n.parentNode) n.parentNode.children = n.parentNode.children.filter((c) => c !== n);
+        const idx = this.children.indexOf(ref);
+        n.parentNode = this;
+        if (idx >= 0) this.children.splice(idx, 0, n); else this.children.push(n);
+      },
+      replaceChildren(...nodes) { this.children = []; this.append(...nodes); },
+      querySelector(sel) {
+        const match = (el) => (sel.startsWith('.') && el.classList.contains(sel.slice(1)))
+          || (sel === '[data-ensemble-radar-bar]' && el.attributes.has('data-ensemble-radar-bar'));
+        for (const child of this.children) {
+          if (match(child)) return child;
+          const found = child.querySelector?.(sel);
+          if (found) return found;
+        }
+        return null;
+      }
+    };
+    return node;
+  };
+  const composer = makeNode('div', 'composer');
+  const rail = makeNode('div', 'composer-command-rail');
+  const stageActions = makeNode('div', 'stage-actions');
+  rail.append(stageActions);
+  composer.append(rail);
+  const doc = {
+    createElement: (t) => makeNode(t),
+    querySelector: (sel) => (sel === '.composer' ? composer : composer.querySelector(sel))
+  };
+  const state = { session: { id: 'solo', messages: [{ role: 'assistant', content: 'hi' }], authoring: {} }, config: { characterCard: { name: '主角' }, groupMembers: [] } };
+
+  const ctrl = createEnsembleForeshadowingBarController({ state, els: {}, apiRequest: async () => ({}), documentObject: doc });
+  ctrl.bind();
+  const bar = doc.querySelector('[data-ensemble-radar-bar]');
+  assert.ok(bar);
+  assert.equal(bar.parentNode, rail);
+  assert.equal(bar.classList.contains('is-inline-solo'), true);
+  assert.equal(rail.children.indexOf(bar), 0);
+
+  state.config.groupMembers = [{ id: 'g1', name: '沈秋白', enabled: true }];
+  ctrl.sync();
+  assert.equal(bar.parentNode, composer);
+  assert.equal(bar.classList.contains('is-inline-solo'), false);
 });

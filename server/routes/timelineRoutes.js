@@ -12,6 +12,8 @@ const BRANCH_ID_PATTERN = /^[A-Za-z0-9_-]+$/;
 const ERROR_STATUS_MAP = {
   FORK_MESSAGE_NOT_FOUND: 404,
   BRANCH_NOT_FOUND: 404,
+  CHECKPOINT_NOT_FOUND: 404,
+  CHECKPOINT_MESSAGE_NOT_IN_BRANCH: 409,
   CANNOT_DELETE_ROOT_BRANCH: 409,
   CANNOT_DELETE_ACTIVE_BRANCH: 409,
   BRANCH_HAS_CHILDREN: 409
@@ -44,7 +46,45 @@ export async function handleTimelineRoutes({
   validateMutatingRequest,
   readRequestJson
 }) {
-  if (subPath !== 'timeline' && !subPath.startsWith('timeline/')) return false;
+  const isTimeline = subPath === 'timeline' || subPath.startsWith('timeline/');
+  const isCheckpoints = subPath === 'checkpoints' || subPath.startsWith('checkpoints/');
+  if (!isTimeline && !isCheckpoints) return false;
+
+  if (isCheckpoints) {
+    const cpOp = subPath === 'checkpoints' ? '' : subPath.slice('checkpoints/'.length);
+    try {
+      if (cpOp === '' && req.method === 'GET') {
+        const branchId = url.searchParams.get('branchId') || '';
+        writeJson(res, 200, await agentService.listStateCheckpoints({ sessionId, branchId }));
+        return true;
+      }
+      const diffMatch = cpOp.match(/^([^/]+)\/diff$/);
+      if (diffMatch && req.method === 'GET') {
+        const checkpointId = decodeURIComponent(diffMatch[1]);
+        writeJson(res, 200, await agentService.diffStateCheckpoint({ sessionId, checkpointId }));
+        return true;
+      }
+      const restoreMatch = cpOp.match(/^([^/]+)\/restore$/);
+      if (restoreMatch && req.method === 'POST') {
+        validateMutatingRequest(req);
+        const body = await readRequestJson(req);
+        const checkpointId = decodeURIComponent(restoreMatch[1]);
+        const mode = body.mode === 'fork' ? 'fork' : 'rewind';
+        const branchLabel = typeof body.label === 'string' ? body.label : '';
+        const result = await agentService.restoreStateCheckpoint({
+          sessionId,
+          checkpointId,
+          mode,
+          branchLabel
+        });
+        writeJson(res, 200, result);
+        return true;
+      }
+      return false;
+    } catch (error) {
+      throw toApiError(error);
+    }
+  }
 
   const op = subPath === 'timeline' ? '' : subPath.slice('timeline/'.length);
 

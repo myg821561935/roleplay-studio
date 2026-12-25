@@ -20,6 +20,7 @@ export const GUIDED_PARTIAL_REWRITE_PRESETS = Object.freeze([
 export function appendAssistantDirectorTools({ wrap, moreWrap = wrap, messageId, createToolButton }) {
   wrap.append(createToolButton('guidedRegenerate', messageId, '微调重掷'));
   moreWrap.append(createToolButton('partialRewrite', messageId, '局部改写'));
+  moreWrap.append(createToolButton('timeMachine', messageId, '⏪ 时光机'));
 }
 
 export function readSelectedMessageFragment(control, windowObject = globalThis.window) {

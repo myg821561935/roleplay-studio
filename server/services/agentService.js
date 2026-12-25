@@ -116,7 +116,7 @@ const MIN_ABORTED_PARTIAL_CHARS = 12;
 const CONTINUATION_PROMPT_MESSAGE = '[玩家请求继续推进：从上一条正文已经发生的最后事实之后，沿用原有文风自然推进并写出行动的实质后果；禁止复述、改写或重演上一条正文，不替玩家行动、发言或作决定。若形成真实未决节点，请交还选择权。]';
 
 export class AgentService {
-  constructor({ configService, sessionService, providerClient, vectorMemoryService, memoryService, dataBankService = null, worldSimulationService, mcpRegistry, agentRuntime = process.env.ROLEPLAY_AGENT_RUNTIME || 'native' }) {
+  constructor({ configService, sessionService, providerClient, vectorMemoryService, memoryService, dataBankService = null, worldSimulationService, mcpRegistry, stateTimeMachine = null, agentRuntime = process.env.ROLEPLAY_AGENT_RUNTIME || 'native' }) {
     if (!['native', 'pi'].includes(agentRuntime)) throw new Error('ROLEPLAY_AGENT_RUNTIME must be native or pi');
     this.agentRuntime = agentRuntime;
     this.configService = configService;
@@ -126,6 +126,7 @@ export class AgentService {
     this.memoryService = memoryService || new MemoryService({ vectorMemoryService: this.vectorMemoryService, dataBankService });
     this.worldSimulationService = worldSimulationService || new WorldSimulationService({ sessionService });
     this.mcpRegistry = mcpRegistry || null;
+    this.stateTimeMachine = stateTimeMachine || this.sessionService?.stateTimeMachine || null;
     this.sessionLocks = new Map();
     this.backgroundMaintenance = new BackgroundMaintenance(this);
   }
@@ -494,9 +495,10 @@ export class AgentService {
       message.updatedAt = new Date().toISOString();
       session.messages = session.messages.slice(0, index + 1);
       this.invalidateVectorIndex(session);
-      session.memory = this.memoryService.rebuildRange({ session, messages: session.messages });
+      this.restoreSessionStateToHistory(session, session.messages.slice(0, index), { rebuildFrom: index });
       session.turnViewSnapshot = buildTurnViewSnapshot({ session, assistantMessage: message });
       session.updatedAt = new Date().toISOString();
+      this.recordSessionCheckpoint(session, message, 'edit-assistant');
       await this.sessionService.saveSession(session);
       return { session, reply: message };
     }
@@ -511,7 +513,7 @@ export class AgentService {
     message.updatedAt = new Date().toISOString();
     session.messages = session.messages.slice(0, index + 1);
     this.invalidateVectorIndex(session);
-    session.memory = this.memoryService.rebuildRange({ session, messages: session.messages });
+    this.restoreSessionStateToHistory(session, session.messages.slice(0, index), { rebuildFrom: index });
 
     const { vectorHits, memoryContext } = await this.maybeRetrieveVectorMemory({
       session,
@@ -566,7 +568,10 @@ export class AgentService {
       message.recommendedActionPresentation = { title: '天机选项', source: 'swipe-restored' };
     }
     message.updatedAt = new Date().toISOString();
-    session.memory = this.memoryService.rebuildRange({ session, messages: session.messages });
+    const restoredSwipe = this.applyExactOrAncestorSwipeCheckpoint(session, message, index, targetIndex);
+    if (!restoredSwipe) {
+      session.memory = this.memoryService.rebuildRange({ session, messages: session.messages });
+    }
     session.turnViewSnapshot = buildTurnViewSnapshot({ session, assistantMessage: message });
     session.updatedAt = new Date().toISOString();
     this.invalidateVectorIndex(session);
@@ -663,7 +668,7 @@ export class AgentService {
 
     const repairAudit = inspectNarrativeQuality({ content: assistantMessage.content, userMessage, messages: session.messages.slice(0, index - 1), playerName: activeConfig.persona?.name || session.memory?.worldState?.protagonist?.name || '' });
     session.messages = session.messages.slice(0, index);
-    session.memory = this.memoryService.rebuildRange({ session, messages: session.messages });
+    this.restoreSessionStateToHistory(session, session.messages);
     this.invalidateVectorIndex(session);
     const { vectorHits, memoryContext } = await this.maybeRetrieveVectorMemory({
       session,
@@ -722,6 +727,7 @@ export class AgentService {
     session.turnViewSnapshot = buildTurnViewSnapshot({ session, assistantMessage });
 
     session.updatedAt = new Date().toISOString();
+    this.recordSessionCheckpoint(session, assistantMessage, 'regenerate-swipe');
     await this.sessionService.saveSession(session);
     return { session, reply: assistantMessage, debug: result.assembled };
   }
@@ -1003,6 +1009,9 @@ export class AgentService {
         session.turnViewSnapshot = buildTurnViewSnapshot({ session, assistantMessage });
       }
       session.updatedAt = new Date().toISOString();
+      if (assistantMessage.contextExcluded !== true) {
+        this.recordSessionCheckpoint(session, assistantMessage, 'turn-commit');
+      }
       await this.sessionService.saveSession(session);
     };
 
@@ -1145,6 +1154,7 @@ export class AgentService {
     session.turnViewSnapshot = buildTurnViewSnapshot({ session, assistantMessage: message });
     session.updatedAt = new Date().toISOString();
     this.invalidateVectorIndex(session);
+    this.recordSessionCheckpoint(session, message, 'partial-rewrite');
     await this.sessionService.saveSession(session);
     return { session, reply: message, text: rewrittenFragment, usage };
   }
@@ -1183,10 +1193,22 @@ export class AgentService {
 
   async forkTimelineAtMessage({ sessionId = 'main', messageId, label = '', switchTo = false }) {
     const session = await this.sessionService.getSession(sessionId);
+    const sourceBranchId = session.timeline?.activeBranchId || 'root';
+    const sourceMessages = Array.isArray(session.messages) ? [...session.messages] : [];
+    const forkIndex = sourceMessages.findIndex((item) => String(item?.id || '') === String(messageId || ''));
+    const upToMessages = forkIndex >= 0 ? sourceMessages.slice(0, forkIndex + 1) : sourceMessages;
     const { branchId } = forkTimeline(session, { messageId, label, switchTo });
+    try {
+      this.stateTimeMachine?.cloneCheckpointsToBranch({
+        sessionId: session.id,
+        fromBranchId: sourceBranchId,
+        toBranchId: branchId,
+        upToMessages
+      });
+    } catch {}
     if (switchTo) {
-      // 换轨即重建：记忆按分支消息重算，向量索引失效
-      session.memory = this.memoryService.rebuildRange({ session, messages: session.messages });
+      // 换轨即恢复：优先从 SQLite 检查点还原 MVU/伏笔/世界状态，缺失时退回重建
+      this.restoreSessionStateToHistory(session, session.messages);
       this.invalidateVectorIndex(session);
     }
     session.updatedAt = new Date().toISOString();
@@ -1199,12 +1221,155 @@ export class AgentService {
     const session = await this.sessionService.getSession(sessionId);
     const { switched } = switchTimelineBranch(session, branchId);
     if (switched) {
-      session.memory = this.memoryService.rebuildRange({ session, messages: session.messages });
+      this.restoreSessionStateToHistory(session, session.messages);
       this.invalidateVectorIndex(session);
     }
     session.updatedAt = new Date().toISOString();
     await this.sessionService.saveSession(session);
     return { session, switched };
+  }
+
+  async listStateCheckpoints({ sessionId = 'main', branchId = '' } = {}) {
+    const session = await this.sessionService.getSession(sessionId);
+    const activeBranchId = session.timeline?.activeBranchId || 'root';
+    const resolvedBranchId = branchId ? String(branchId) : activeBranchId;
+    let checkpoints = this.stateTimeMachine
+      ? this.stateTimeMachine.listCheckpoints(session.id, { branchId: resolvedBranchId })
+      : [];
+    // 存量 1.x 老会话首次打开时光机时，自动为当前分支末尾幕补记一条实时锚点快照（不改动原 JSON 存档）
+    if (
+      this.stateTimeMachine
+      && checkpoints.length === 0
+      && resolvedBranchId === activeBranchId
+      && Array.isArray(session.messages)
+      && session.messages.length > 0
+    ) {
+      const anchorMsg = [...session.messages].reverse().find((m) => m?.role === 'assistant') || session.messages.at(-1);
+      if (anchorMsg?.id) {
+        try {
+          this.stateTimeMachine.recordCheckpoint({
+            session,
+            message: anchorMsg,
+            branchId: resolvedBranchId,
+            triggerKind: 'turn-commit'
+          });
+          checkpoints = this.stateTimeMachine.listCheckpoints(session.id, { branchId: resolvedBranchId });
+        } catch {}
+      }
+    }
+    return {
+      activeBranchId,
+      branchId: resolvedBranchId,
+      journalMode: this.stateTimeMachine?.getJournalMode?.() || 'unavailable',
+      checkpoints
+    };
+  }
+
+  async diffStateCheckpoint({ sessionId = 'main', checkpointId } = {}) {
+    if (!this.stateTimeMachine) throw new Error('CHECKPOINT_NOT_FOUND');
+    const session = await this.sessionService.getSession(sessionId);
+    const checkpoint = this.stateTimeMachine.getCheckpoint(session.id, checkpointId);
+    if (!checkpoint) throw new Error('CHECKPOINT_NOT_FOUND');
+    const diff = this.stateTimeMachine.diffSessionAgainstCheckpoint(session, checkpoint);
+    const { state: _omit, ...publicCheckpoint } = checkpoint;
+    return { checkpoint: publicCheckpoint, diff };
+  }
+
+  async restoreStateCheckpoint({ sessionId = 'main', checkpointId, mode = 'rewind', branchLabel = '' } = {}) {
+    if (!this.stateTimeMachine) throw new Error('CHECKPOINT_NOT_FOUND');
+    const session = await this.sessionService.getSession(sessionId);
+    const checkpoint = this.stateTimeMachine.getCheckpoint(session.id, checkpointId);
+    if (!checkpoint) throw new Error('CHECKPOINT_NOT_FOUND');
+    const requestedMode = mode === 'fork' ? 'fork' : 'rewind';
+    const isBaseline = checkpoint.messageId === '__baseline__';
+
+    if (requestedMode === 'fork') {
+      if (isBaseline) {
+        const firstMsg = session.messages[0];
+        if (!firstMsg?.id) throw new Error('CHECKPOINT_MESSAGE_NOT_IN_BRANCH');
+        const forkRes = await this.forkTimelineAtMessage({
+          sessionId: session.id,
+          messageId: firstMsg.id,
+          label: branchLabel || '时光分叉 · 初始基线',
+          switchTo: true
+        });
+        const forkedSession = forkRes.session;
+        forkedSession.messages = [];
+        this.stateTimeMachine.applyCheckpointToSession(forkedSession, checkpoint);
+        forkedSession.turnViewSnapshot = null;
+        forkedSession.updatedAt = new Date().toISOString();
+        this.invalidateVectorIndex(forkedSession);
+        await this.sessionService.saveSession(forkedSession);
+        const { state: _omit, ...publicCheckpoint } = checkpoint;
+        return { mode: 'fork', branchId: forkRes.branchId, checkpoint: publicCheckpoint, session: forkedSession };
+      }
+      const targetIdx = session.messages.findIndex((item) => String(item?.id || '') === String(checkpoint.messageId));
+      if (targetIdx < 0) throw new Error('CHECKPOINT_MESSAGE_NOT_IN_BRANCH');
+      const sourceBranchId = session.timeline?.activeBranchId || 'root';
+      const upToMessages = session.messages.slice(0, targetIdx + 1);
+      const { branchId } = forkTimeline(session, {
+        messageId: checkpoint.messageId,
+        label: String(branchLabel || '').trim() || `时光分叉 · 第 ${checkpoint.floorNumber || targetIdx + 1} 幕`,
+        switchTo: true
+      });
+      this.stateTimeMachine.cloneCheckpointsToBranch({
+        sessionId: session.id,
+        fromBranchId: sourceBranchId,
+        toBranchId: branchId,
+        upToMessages
+      });
+      const targetMessage = session.messages[targetIdx];
+      if (targetMessage) {
+        const swipes = normalizeSwipes(targetMessage.swipes, targetMessage.content);
+        if (checkpoint.swipeIndex >= 0 && checkpoint.swipeIndex < swipes.length) {
+          targetMessage.swipes = swipes;
+          targetMessage.swipeMetadata = normalizeSwipeMetadata(targetMessage, swipes);
+          targetMessage.activeSwipeIndex = checkpoint.swipeIndex;
+          targetMessage.content = swipes[checkpoint.swipeIndex];
+          applySwipeMetadata(targetMessage, targetMessage.swipeMetadata[checkpoint.swipeIndex]);
+        }
+      }
+      this.stateTimeMachine.applyCheckpointToSession(session, checkpoint);
+      if (session.messages.at(-1)?.role === 'assistant') {
+        session.turnViewSnapshot = buildTurnViewSnapshot({ session, assistantMessage: session.messages.at(-1) });
+      }
+      session.updatedAt = new Date().toISOString();
+      this.invalidateVectorIndex(session);
+      await this.sessionService.saveSession(session);
+      const { state: _omit, ...publicCheckpoint } = checkpoint;
+      return { mode: 'fork', branchId, checkpoint: publicCheckpoint, session };
+    }
+
+    // rewind 模式：原地回溯正文与全部叙事状态至此检查点
+    if (isBaseline) {
+      session.messages = [];
+      this.stateTimeMachine.applyCheckpointToSession(session, checkpoint);
+      session.turnViewSnapshot = null;
+    } else {
+      const targetIdx = session.messages.findIndex((item) => String(item?.id || '') === String(checkpoint.messageId));
+      if (targetIdx < 0) throw new Error('CHECKPOINT_MESSAGE_NOT_IN_BRANCH');
+      session.messages = session.messages.slice(0, targetIdx + 1);
+      const targetMessage = session.messages[targetIdx];
+      if (targetMessage) {
+        const swipes = normalizeSwipes(targetMessage.swipes, targetMessage.content);
+        if (checkpoint.swipeIndex >= 0 && checkpoint.swipeIndex < swipes.length) {
+          targetMessage.swipes = swipes;
+          targetMessage.swipeMetadata = normalizeSwipeMetadata(targetMessage, swipes);
+          targetMessage.activeSwipeIndex = checkpoint.swipeIndex;
+          targetMessage.content = swipes[checkpoint.swipeIndex];
+          applySwipeMetadata(targetMessage, targetMessage.swipeMetadata[checkpoint.swipeIndex]);
+        }
+      }
+      this.stateTimeMachine.applyCheckpointToSession(session, checkpoint);
+      if (targetMessage?.role === 'assistant') {
+        session.turnViewSnapshot = buildTurnViewSnapshot({ session, assistantMessage: targetMessage });
+      }
+    }
+    session.updatedAt = new Date().toISOString();
+    this.invalidateVectorIndex(session);
+    await this.sessionService.saveSession(session);
+    const { state: _omit, ...publicCheckpoint } = checkpoint;
+    return { mode: 'rewind', checkpoint: publicCheckpoint, session };
   }
 
   async renameTimelineBranchLabel({ sessionId = 'main', branchId, label }) {
@@ -1674,6 +1839,76 @@ export class AgentService {
     });
   }
 
+  recordSessionCheckpoint(session, message = null, triggerKind = 'turn-commit') {
+    if (!this.stateTimeMachine || !session?.id) return null;
+    try {
+      return this.stateTimeMachine.recordCheckpoint({
+        session,
+        message,
+        triggerKind
+      });
+    } catch {
+      return null;
+    }
+  }
+
+  restoreSessionStateToHistory(session, survivingMessages = [], { rebuildFrom = null } = {}) {
+    const messages = Array.isArray(session.messages) ? session.messages : [];
+    const lookupMessages = Array.isArray(survivingMessages) ? survivingMessages : messages;
+    if (this.stateTimeMachine && session?.id) {
+      try {
+        const hit = this.stateTimeMachine.findNearestAncestorCheckpoint({
+          sessionId: session.id,
+          branchId: session.timeline?.activeBranchId || 'root',
+          survivingMessages: lookupMessages
+        });
+        if (hit?.checkpoint) {
+          this.stateTimeMachine.applyCheckpointToSession(session, hit.checkpoint);
+          const expectedEnd = lookupMessages.length - 1;
+          const tailStart = Number.isInteger(rebuildFrom)
+            ? rebuildFrom
+            : (hit.matchedIndex < expectedEnd ? hit.matchedIndex + 1 : messages.length);
+          const hasAssistantAfterCheckpoint = messages.slice(Math.max(0, tailStart)).some((m) => m?.role === 'assistant');
+          if (hasAssistantAfterCheckpoint && typeof this.memoryService?.rebuildRange === 'function') {
+            session.memory = this.memoryService.rebuildRange({
+              session,
+              messages: messages.slice(Math.max(0, tailStart))
+            });
+          }
+          return { restored: true, checkpoint: hit.checkpoint };
+        }
+      } catch {
+        // 检查点查询失败时优雅降级到全量重建
+      }
+    }
+    session.memory = this.memoryService.rebuildRange({ session, messages });
+    return { restored: false, checkpoint: null };
+  }
+
+  applyExactOrAncestorSwipeCheckpoint(session, message, messageIndex, swipeIndex) {
+    if (!this.stateTimeMachine || !session?.id || !message?.id) return false;
+    try {
+      const branchId = session.timeline?.activeBranchId || 'root';
+      const exact = this.stateTimeMachine.findCheckpoint({
+        sessionId: session.id,
+        branchId,
+        messageId: message.id,
+        swipeIndex
+      });
+      if (exact && messageIndex === session.messages.length - 1) {
+        this.stateTimeMachine.applyCheckpointToSession(session, exact);
+        return true;
+      }
+      if (exact && messageIndex < session.messages.length - 1) {
+        this.stateTimeMachine.applyCheckpointToSession(session, exact);
+        return true;
+      }
+    } catch {
+      return false;
+    }
+    return false;
+  }
+
   invalidateVectorIndex(session) {
     if (typeof this.vectorMemoryService?.dropIndex !== 'function') return;
     this.vectorMemoryService.dropIndex(session?.id || 'main');
@@ -1708,7 +1943,8 @@ const SESSION_LOCKED_METHODS = [
   'forkTimelineAtMessage',
   'switchTimeline',
   'renameTimelineBranchLabel',
-  'removeTimelineBranch'
+  'removeTimelineBranch',
+  'restoreStateCheckpoint'
 ];
 for (const methodName of SESSION_LOCKED_METHODS) {
   const original = AgentService.prototype[methodName];

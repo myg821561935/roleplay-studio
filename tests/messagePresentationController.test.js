@@ -191,7 +191,7 @@ test('assistant presentation owns portrait, swipe, usage, bookmark and safe cont
   });
 
   const tools = findAllByClass(findByClass(article, 'message-tools'), 'tool-button');
-  assert.deepEqual(tools.map((button) => button.textContent), ['编辑', '重生成', '微调重掷', '局部改写', '排除', '取消书签', '分支']);
+  assert.deepEqual(tools.map((button) => button.textContent), ['编辑', '重生成', '微调重掷', '局部改写', '⏪ 时光机', '排除', '取消书签', '分支']);
   const recommendations = findAllByClass(article, 'recommendation-button');
   assert.deepEqual(recommendations.map((button) => button.dataset.recommendedAction), ['观察四周', '拔剑示警']);
   assert.equal(findByClass(article, 'recommendation-custom-input').placeholder, '写下你自己的回答或行动…');

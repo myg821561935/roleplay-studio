@@ -63,6 +63,7 @@ export function createEnsembleForeshadowingBarController({
   humanizeApiError = (error) => error?.message || String(error),
   onTargetSpeakerChanged = () => {},
   onOpenAuthoring = () => {},
+  onOpenTimeMachine = () => {},
   documentObject = globalThis.document
 } = {}) {
   let barEl = null;
@@ -487,6 +488,27 @@ export function createEnsembleForeshadowingBarController({
     return pop;
   }
 
+  function syncBarPlacement(host, hasCast) {
+    const composer = documentObject.querySelector?.('.composer');
+    const rail = composer?.querySelector?.('.composer-command-rail');
+    const inlineSolo = !hasCast && Boolean(rail);
+    host.classList?.toggle?.('is-inline-solo', inlineSolo);
+    if (inlineSolo) {
+      const stageActions = rail.querySelector?.('.stage-actions');
+      if (host.parentNode !== rail) {
+        if (stageActions && typeof rail.insertBefore === 'function') {
+          rail.insertBefore(host, stageActions);
+        } else {
+          rail.append?.(host);
+        }
+      }
+      return;
+    }
+    if (composer && rail && host.parentNode !== composer && typeof composer.insertBefore === 'function') {
+      composer.insertBefore(host, rail);
+    }
+  }
+
   function render() {
     const host = ensureBar();
     if (!host) return;
@@ -508,6 +530,7 @@ export function createEnsembleForeshadowingBarController({
     }
 
     host.replaceChildren?.();
+    syncBarPlacement(host, members.length > 0);
 
     const row = documentObject.createElement('div');
     row.className = 'ensemble-radar-row';
@@ -599,9 +622,17 @@ export function createEnsembleForeshadowingBarController({
       render();
     });
 
+    const timeMachineBtn = documentObject.createElement('button');
+    timeMachineBtn.type = 'button';
+    timeMachineBtn.className = 'foreshadowing-trigger-pill time-machine-trigger-pill';
+    timeMachineBtn.setAttribute('data-time-machine-open', '');
+    timeMachineBtn.title = '打开回合级状态时光机（对比并回溯 MVU 变量、伏笔账本、时空与物品）';
+    timeMachineBtn.textContent = '⏳ 时光机';
+    timeMachineBtn.addEventListener('click', () => { onOpenTimeMachine(); });
+
     const rightControls = documentObject.createElement('div');
     rightControls.className = 'ensemble-right-controls';
-    rightControls.append(coDirectorBtn, triggerBtn);
+    rightControls.append(coDirectorBtn, timeMachineBtn, triggerBtn);
     row.append(rightControls);
 
     host.append(row);

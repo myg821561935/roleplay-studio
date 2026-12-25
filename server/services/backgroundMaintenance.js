@@ -21,7 +21,15 @@ export class BackgroundMaintenance {
           maintained = true;
         }
         if (maintained) {
-          await this.agent.withSessionLock(id, () => this.agent.sessionService.saveSessionIfUnchanged(current.session, revision));
+          await this.agent.withSessionLock(id, async () => {
+            const saved = await this.agent.sessionService.saveSessionIfUnchanged(current.session, revision);
+            if (saved && Array.isArray(saved.messages) && saved.messages.length) {
+              const tailAssistant = [...saved.messages].reverse().find((m) => m?.role === 'assistant');
+              if (tailAssistant) {
+                this.agent.recordSessionCheckpoint?.(saved, tailAssistant, 'memory-enriched');
+              }
+            }
+          });
         }
       }
     }).catch(error => { job.error = error; this.lastError = String(error.message || error); })

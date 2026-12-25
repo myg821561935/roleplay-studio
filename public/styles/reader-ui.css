@@ -1125,7 +1125,9 @@ body.asset-center-open .exit-immersive-button {
   }
 }
 
-.message-tools:hover {
+.message-tools:hover,
+.message-tools:focus-within,
+.message-tools:has(.message-tools-more[open]) {
   opacity: 1 !important;
 }
 

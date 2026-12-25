@@ -210,7 +210,7 @@ test('message tools collapse secondary controls inside .message-tools-more while
   const directButtons = tools.children.filter((n) => String(n.className).includes('tool-button')).map((n) => n.textContent);
   const allButtons = findAll(tools, (n) => String(n.className).includes('tool-button')).map((n) => n.textContent);
   assert.deepEqual(directButtons, ['编辑', '重生成', '微调重掷']);
-  assert.deepEqual(allButtons, ['编辑', '重生成', '微调重掷', '局部改写', '排除', '加书签', '分支']);
+  assert.deepEqual(allButtons, ['编辑', '重生成', '微调重掷', '局部改写', '⏪ 时光机', '排除', '加书签', '分支']);
 });
 
 test('theme stylesheets avoid legacy pitch-dark hardcoded surfaces on light themes', async () => {

@@ -13,6 +13,7 @@ import { createPacingDirectorController, formatHudDraftAction } from './pacingDi
 import { createComposerCoPilotController } from './composerCoPilot.js';
 import { createEnsembleForeshadowingBarController } from './ensembleForeshadowingBar.js';
 import { createBackgroundStreamReconnectController } from './backgroundStreamReconnect.js';
+import { createStateTimeMachineController } from './stateTimeMachineUi.js';
 
 export function enhanceDialogueSpeechButtons({
   messagesEl,
@@ -93,6 +94,19 @@ export function createTheaterStageEnhancementsController({
     documentObject
   });
 
+  const stateTimeMachine = createStateTimeMachineController({
+    state,
+    els,
+    apiRequest,
+    getCurrentSessionId,
+    replaceSession,
+    renderMessages,
+    refreshInspector,
+    setStatus,
+    humanizeApiError,
+    documentObject
+  });
+
   const ensembleRadar = createEnsembleForeshadowingBarController({
     state,
     els,
@@ -103,6 +117,7 @@ export function createTheaterStageEnhancementsController({
     humanizeApiError,
     onTargetSpeakerChanged,
     onOpenAuthoring,
+    onOpenTimeMachine: () => { void stateTimeMachine.open(); },
     documentObject
   });
 
@@ -136,6 +151,12 @@ export function createTheaterStageEnhancementsController({
     if (fateRollBtn) {
       const panel = fateRollBtn.closest('.recommended-actions');
       if (panel) renderFateCheckCard({ container: panel, state, rollResult: rollFateCheck(), documentObject });
+      return;
+    }
+
+    const timeMachineBtn = target.closest('[data-time-machine]');
+    if (timeMachineBtn) {
+      void stateTimeMachine.open({ focusMessageId: timeMachineBtn.dataset.timeMachine || '' });
       return;
     }
 
@@ -284,6 +305,7 @@ export function createTheaterStageEnhancementsController({
     composerCoPilot,
     ensembleRadar,
     backgroundReconnect,
+    stateTimeMachine,
     stopBackgroundStream: () => backgroundReconnect.requestServerAbort()
   };
 }

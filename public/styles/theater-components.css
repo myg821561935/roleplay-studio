@@ -1147,7 +1147,7 @@ dialog.scene-illustration-lightbox img {
   padding: 5px;
   border-radius: 10px;
   border: 1px solid var(--line);
-  background: var(--panel-raised, var(--paper));
+  background: var(--panel);
   box-shadow: var(--shadow, 0 12px 28px rgba(0, 0, 0, 0.14));
 }
 
@@ -1157,7 +1157,11 @@ dialog.scene-illustration-lightbox img {
   text-align: left;
   padding: 5px 9px;
   border-radius: 7px;
-  color: var(--text-soft);
+  color: var(--text);
+}
+
+.message-tools-more-menu .tool-button:hover {
+  background: color-mix(in srgb, var(--accent) 12%, var(--panel));
 }
 
 /* ── 灵犀创作副驾胶囊 ── */
@@ -1289,4 +1293,230 @@ dialog.scene-illustration-lightbox img {
   .agent-cognitive-pulse .agent-pulse-dot {
     animation: none !important;
   }
+}
+
+/* ── Prose-First 阅读正文优先空间瘦身 ── */
+:root {
+  --reader-column-width: 920px;
+}
+
+@media (min-width: 1200px) {
+  :root {
+    --paper-max-width: 1060px;
+  }
+}
+
+.chat-panel {
+  margin: 4px auto !important;
+}
+
+.messages:not(.has-cover-page) {
+  padding: 10px 28px 10px !important;
+}
+
+:root[data-theme] .message,
+:root[data-theme] .chat-panel.has-stage-background .message.assistant {
+  margin-bottom: 14px !important;
+}
+
+:root[data-theme] .message.user,
+:root[data-theme] .chat-panel.has-stage-background .message.user {
+  padding: 8px 14px !important;
+  margin-bottom: 14px !important;
+}
+
+.vn-character-stage {
+  left: max(10px, calc(50% - 650px));
+  bottom: 18px;
+  width: 102px;
+}
+
+.vn-stage-portrait {
+  height: 140px;
+}
+
+@media (min-width: 961px) and (max-width: 1320px) {
+  .vn-character-stage {
+    left: 8px;
+    bottom: 14px;
+    width: 76px;
+    opacity: 0.92;
+  }
+  .vn-stage-portrait {
+    height: 104px;
+  }
+}
+
+@media (min-width: 1520px) {
+  .vn-character-stage {
+    left: max(18px, calc(50% - 686px));
+    width: 128px;
+  }
+  .vn-stage-portrait {
+    height: 178px;
+  }
+}
+
+/* 剧本内页头压薄 */
+.chat-header-overlay {
+  padding: 3px 16px !important;
+  min-height: 38px;
+  gap: 8px;
+}
+
+.reader-card-title {
+  padding: 1px 0;
+  gap: 10px;
+}
+
+.reader-card-hex,
+.reader-card-hex svg {
+  width: 26px;
+  height: 29px;
+}
+
+/* 隐藏与底部主输入框重复的 04 自定义输入行 */
+.recommended-actions .recommendation-custom-row {
+  display: none !important;
+}
+
+/* 仅最新一条旁白展开天机抉择面板，历史楼层纯粹保留正文阅读流 */
+.messages > .message.assistant:not(:last-of-type) .recommended-actions {
+  display: none;
+}
+
+.turn-closure {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 6px 8px;
+  margin-top: 10px;
+}
+
+.turn-closure > .turn-context-strip,
+.turn-closure > .recommended-actions {
+  flex: 1 1 100%;
+}
+
+.recommended-actions,
+.narrative-choice-panel {
+  margin: 6px 0 2px !important;
+  padding: 10px 14px 11px !important;
+}
+
+.recommended-actions-header {
+  margin-bottom: 4px !important;
+}
+
+.recommended-actions-situation {
+  margin: 2px 0 7px !important;
+  font-size: 12px;
+  line-height: 1.45;
+  display: -webkit-box;
+  -webkit-line-clamp: 1;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.recommended-actions-list {
+  gap: 5px !important;
+}
+
+.recommendation-button {
+  min-height: 36px !important;
+  padding: 6px 11px !important;
+  gap: 8px;
+}
+
+/* 本轮变化 & 场景信息：未展开时并排显示为轻量小胶囊，展开后自动撑满整行 */
+.turn-closure > .turn-evidence-strip,
+.turn-closure > .message-community-panels {
+  display: contents;
+}
+
+.turn-evidence-details:not([open]),
+.message-community-panel:not([open]) {
+  flex: 0 0 auto;
+  width: auto;
+  margin: 0;
+  border-radius: 999px;
+  border-left-width: 1px;
+  background: color-mix(in srgb, var(--paper-soft) 72%, transparent);
+}
+
+.turn-evidence-details:not([open]) > summary,
+.message-community-panel:not([open]) > summary {
+  padding: 3px 11px;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+.turn-evidence-details[open],
+.message-community-panel[open] {
+  flex: 1 1 100%;
+  width: 100%;
+  margin-top: 2px;
+}
+
+.message-tools {
+  padding: 1px 0 0;
+  margin-top: -2px;
+}
+
+/* 底部输入区三层并两层 + 内边距压缩 */
+:root[data-theme] .composer {
+  padding: 6px 20px 10px !important;
+}
+
+.composer-command-rail {
+  padding: 0 2px 6px !important;
+  gap: 6px;
+  flex-wrap: nowrap;
+}
+
+.ensemble-foreshadowing-bar.is-inline-solo {
+  margin: 0;
+  display: inline-flex;
+  align-items: center;
+  flex: 0 0 auto;
+}
+
+.ensemble-foreshadowing-bar.is-inline-solo .ensemble-radar-row {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  gap: 4px;
+  flex-wrap: nowrap;
+}
+
+.ensemble-foreshadowing-bar.is-inline-solo .foreshadowing-trigger-pill {
+  height: 26px;
+  padding: 0 9px;
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+
+.ensemble-foreshadowing-bar.is-inline-solo [data-foreshadowing-popover] {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 8px);
+  z-index: 80;
+  min-width: 320px;
+}
+
+.chat-form {
+  padding: 4px 6px 4px 16px !important;
+  align-items: center;
+}
+
+.chat-form textarea {
+  padding: 6px 0 !important;
+  line-height: 1.55;
+}
+
+.chat-form .send-button {
+  width: 34px;
+  height: 34px;
 }

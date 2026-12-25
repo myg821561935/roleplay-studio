@@ -19,11 +19,12 @@ export class BackupError extends Error {
 }
 
 export class BackupService {
-  constructor({ rootDir = process.cwd(), now = () => new Date(), onBeforeRestore = null, onAfterRestore = null } = {}) {
+  constructor({ rootDir = process.cwd(), now = () => new Date(), onBeforeBackup = null, onBeforeRestore = null, onAfterRestore = null } = {}) {
     this.rootDir = path.resolve(rootDir);
     this.dataDir = path.join(this.rootDir, 'data');
     this.backupDir = path.join(this.rootDir, 'backups');
     this.now = now;
+    this.onBeforeBackup = typeof onBeforeBackup === 'function' ? onBeforeBackup : null;
     this.onBeforeRestore = typeof onBeforeRestore === 'function' ? onBeforeRestore : null;
     this.onAfterRestore = typeof onAfterRestore === 'function' ? onAfterRestore : null;
     this.busy = false;
@@ -154,6 +155,9 @@ export class BackupService {
   async createBackupInternal({ reason, includePaths } = {}) {
     await migrateData({ rootDir: this.rootDir, now: this.now });
     await mkdir(this.backupDir, { recursive: true });
+    if (this.onBeforeBackup) {
+      await this.onBeforeBackup();
+    }
     const scope = Array.isArray(includePaths) ? 'selected' : 'full';
     const { files, missingPaths } = await collectBackupFiles(this.dataDir, includePaths);
     const createdAt = this.now().toISOString();
@@ -220,7 +224,7 @@ async function collectBackupFiles(dataDir, includePaths) {
   const files = [];
   const missingPaths = [];
   const collectFile = async (filePath) => {
-    if (/\.(?:tmp|pending)$/.test(filePath)) return;
+    if (/\.(?:tmp|pending)$|\.sqlite-(?:shm|wal)$/.test(filePath)) return;
     const content = await readFile(filePath);
     const relativePath = toPortablePath(path.relative(dataDir, filePath));
     files.push({

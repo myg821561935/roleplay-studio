@@ -72,6 +72,7 @@ import { handleCoreMemoryRoutes } from './routes/coreMemoryRoutes.js';
 import { SQLiteGraphRepository } from './knowledgeGraph/sqliteGraphRepository.js';
 import { KnowledgeGraphService } from './knowledgeGraph/knowledgeGraphService.js';
 import { SQLiteRagRepository } from './memory/sqliteRagRepository.js';
+import { SQLiteStateTimeMachine } from './storage/sqliteStateTimeMachine.js';
 import { VectorMemoryService } from './agent/vectorMemory.js';
 import { DataBankService } from './services/dataBankService.js';
 import { handleDataBankRoutes } from './routes/dataBankRoutes.js';
@@ -92,6 +93,9 @@ export function createApp({ rootDir = process.cwd(), providerClient: providerCli
   const ragRepository = new SQLiteRagRepository({
     filePath: path.join(appRoot, 'data', 'rag-memory.sqlite')
   });
+  const stateTimeMachine = new SQLiteStateTimeMachine({
+    filePath: path.join(appRoot, 'data', 'state-timemachine.sqlite')
+  });
   const dataBankService = new DataBankService({
     repository: ragRepository,
     configService,
@@ -102,7 +106,7 @@ export function createApp({ rootDir = process.cwd(), providerClient: providerCli
     fetchImpl: fetchImpl || globalThis.fetch,
     ragRepository
   });
-  const sessionService = new SessionService(store, { knowledgeGraphService });
+  const sessionService = new SessionService(store, { knowledgeGraphService, stateTimeMachine });
   const storyProjectService = new StoryProjectService(store);
   const authoringService = new AuthoringService({ sessionService });
   const assetService = new AssetService(store);
@@ -145,11 +149,13 @@ export function createApp({ rootDir = process.cwd(), providerClient: providerCli
   const resolvedDnsLookup = dnsLookup || (fetchImpl ? null : undefined);
   const backupService = new BackupService({
     rootDir: appRoot,
-    onBeforeRestore: () => { graphRepository.close(); ragRepository.close(); },
+    onBeforeBackup: () => { stateTimeMachine.checkpointWal(); },
+    onBeforeRestore: () => { graphRepository.close(); ragRepository.close(); stateTimeMachine.close(); },
     onAfterRestore: () => {
       configService._invalidateCache();
       graphRepository.reopen();
       ragRepository.reopen();
+      stateTimeMachine.reopen();
     }
   });
   const contentLifecycleService = new ContentLifecycleService({
@@ -190,7 +196,8 @@ export function createApp({ rootDir = process.cwd(), providerClient: providerCli
     vectorMemoryService,
     dataBankService,
     worldSimulationService,
-    mcpRegistry
+    mcpRegistry,
+    stateTimeMachine
   });
   // 启动时加载已保存的 MCP server 配置（不自动连接，由 API 触发）
   configService.getAll().then((config) => {
@@ -256,6 +263,7 @@ export function createApp({ rootDir = process.cwd(), providerClient: providerCli
     try { mcpRegistry.close(); } catch {}
     graphRepository.close();
     ragRepository.close();
+    stateTimeMachine.close();
   };
   return app;
 }
