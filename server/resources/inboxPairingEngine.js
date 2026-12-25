@@ -123,8 +123,10 @@ export function buildSmartInboxBundles(candidates = [], libraryResources = [], {
       if (!reasons.length) return;
       reasons.forEach((r) => reasonSet.add(r));
       pairedCompanionKeys.add(companion.key);
+      const strongMatch = reasons.some((r) => r === '卡内推荐预设命中' || r === '同名系列配套');
       matchedCompanions.push({
         ...companion,
+        autoSelect: strongMatch,
         matchReason: reasons.join(' · ')
       });
     });

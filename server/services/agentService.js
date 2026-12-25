@@ -1,5 +1,6 @@
 import { inspectJourney, reconcileJourneyMenu } from '../agent/journeyGuard.js';
 import { buildActionSuggesterMessages, parseActionSuggesterResponse } from '../agent/actionSuggester.js';
+import { maybeRunCoDirectorPreflight } from '../agent/coDirectorPreflight.js';
 import { agreementScope, enforceAgreementReply } from '../agent/agreementGuard.js';
 import { renderTurnGrounding } from '../agent/turnGrounding.js';
 import { resolveProtagonistIdentity, normalizeProtagonistPresentation } from '../agent/protagonistIdentity.js';
@@ -231,6 +232,23 @@ export class AgentService {
         ? buildContinuationRetrievalQuery(session.messages, userMessage.content)
         : userMessage.content
     });
+    const coDirectorGuidance = (!continuation && session.settings?.coDirectorPreflight === true)
+      ? await maybeRunCoDirectorPreflight({
+          enabled: true,
+          provider: getProviderForTask(globalConfig, session, 'suggest'),
+          fallbackChain,
+          completeFn: ({ provider: p, fallbackChain: fc, messages: msgs, taskKey: tk }) => (
+            this.completeWithToolLoop({ provider: p, fallbackChain: fc, messages: msgs, taskKey: tk, tools: [] })
+          ),
+          context: {
+            characterCard: activeConfig.characterCard,
+            recentMessages: session.messages,
+            userMessage: userMessage.content,
+            authoring: session.authoring,
+            pacingBeat
+          }
+        })
+      : '';
     const { assistantMessage, assembled, actionEnvelope, actionError } = await this.generateAssistantMessage({
       config: activeConfig,
       session,
@@ -243,6 +261,7 @@ export class AgentService {
       fallbackChain,
       vectorHits,
       memoryContext,
+      transientDirectorGuidance: coDirectorGuidance,
       generationType: continuation ? 'continue' : 'normal',
       pacingBeat,
       lifecyclePatches: userLifecycle.envelopes,
@@ -296,6 +315,23 @@ export class AgentService {
       activationStrategy: activeConfig.settings?.groupSpeakerStrategy || session.settings?.groupSpeakerStrategy
     });
     const resolvedStreamSpeaker = speakerSelection.speaker;
+    const coDirectorGuidance = (!continuation && session.settings?.coDirectorPreflight === true)
+      ? await maybeRunCoDirectorPreflight({
+          enabled: true,
+          provider: getProviderForTask(globalConfig, session, 'suggest'),
+          fallbackChain,
+          completeFn: ({ provider: p, fallbackChain: fc, messages: msgs, taskKey: tk }) => (
+            this.completeWithToolLoop({ provider: p, fallbackChain: fc, messages: msgs, taskKey: tk, tools: [] })
+          ),
+          context: {
+            characterCard: activeConfig.characterCard,
+            recentMessages: session.messages,
+            userMessage: userMessage.content,
+            authoring: session.authoring,
+            pacingBeat
+          }
+        })
+      : '';
     const assembled = assemblePrompt({
       promptModules: activeConfig.promptModules,
       characterCard: activeConfig.characterCard,
@@ -313,10 +349,17 @@ export class AgentService {
       memoryContext,
       lightFrontend: activeConfig.lightFrontend,
       activationContext: { seed: session.id || sessionId, generationType: continuation ? 'continue' : 'normal' },
-      options: pacingBeat ? { ...session.settings, pacingBeat } : session.settings
+      options: {
+        ...session.settings,
+        ...(pacingBeat ? { pacingBeat } : {}),
+        ...(coDirectorGuidance ? { transientDirectorGuidance: coDirectorGuidance } : {})
+      }
     });
-    if (typeof onTrace === 'function' && assembled.sections?.cognitivePlan) {
-      await onTrace(assembled.sections.cognitivePlan);
+    if (typeof onTrace === 'function' && (assembled.sections?.cognitivePlan || coDirectorGuidance)) {
+      await onTrace({
+        ...(assembled.sections?.cognitivePlan || {}),
+        ...(coDirectorGuidance ? { coDirectorOutline: coDirectorGuidance } : {})
+      });
     }
 
     const guardedAgreement = !!assembled.journey || agreementScope(session.memory, userMessage, session.settings).active || !!renderTurnGrounding(session.memory, userMessage);

@@ -6,6 +6,10 @@ import {
   applyPromiseQuickAction,
   buildSessionDirectorRadarSnapshot
 } from '../memory/foreshadowingRadar.js';
+import {
+  adoptWorldInfoRecommendation,
+  recommendWorldInfoEntries
+} from '../memory/worldInfoRecommender.js';
 import { buildEditableSessionConfig, buildSessionScopedConfig } from '../config/sessionScopedConfig.js';
 import { expandMacros } from '../agent/macroEngine.js';
 import { summarizeAllUsage, summarizeSessionUsage } from '../services/usageService.js';
@@ -201,7 +205,62 @@ export async function handleSessionSubRoutes({
     const radar = buildSessionDirectorRadarSnapshot(session, scopedConfig, {
       query: url.searchParams.get('q') || ''
     });
+    radar.worldInfoRecommendations = recommendWorldInfoEntries(session, scopedConfig);
     writeJson(res, 200, { radar });
+    return true;
+  }
+
+  if (subPath === 'worldbook/recommendations' && req.method === 'GET') {
+    const [session, globalConfig] = await Promise.all([
+      getApiSession(sessionService, sessionId),
+      configService.getAll()
+    ]);
+    const scopedConfig = buildSessionScopedConfig(globalConfig, session);
+    writeJson(res, 200, {
+      recommendations: recommendWorldInfoEntries(session, scopedConfig)
+    });
+    return true;
+  }
+
+  if (subPath === 'worldbook/recommendations/adopt' && req.method === 'POST') {
+    validateMutatingRequest(req);
+    const body = await readRequestJson(req);
+    const globalConfig = await configService.getAll();
+    const output = await withApiSessionLock(sessionService, sessionId, async () => {
+      const session = await getApiSession(sessionService, sessionId);
+      const scopedConfig = buildSessionScopedConfig(globalConfig, session);
+      if (body.dismissKey) {
+        session.memory = session.memory && typeof session.memory === 'object' ? session.memory : {};
+        const prev = Array.isArray(session.memory.dismissedWorldInfoKeys) ? session.memory.dismissedWorldInfoKeys : [];
+        session.memory.dismissedWorldInfoKeys = [...new Set([...prev, String(body.dismissKey)])].slice(-200);
+        session.updatedAt = new Date().toISOString();
+        await sessionService.saveSession(session);
+        const nextScoped = buildSessionScopedConfig(globalConfig, session);
+        return { dismissed: true, recommendations: recommendWorldInfoEntries(session, nextScoped) };
+      }
+      const baseWorldBook = Array.isArray(session.config?.worldBook) && session.config.worldBook.length
+        ? session.config.worldBook
+        : (Array.isArray(scopedConfig.worldBook) ? scopedConfig.worldBook : []);
+      let adopted;
+      try {
+        adopted = adoptWorldInfoRecommendation(baseWorldBook, body.candidate || {});
+      } catch (error) {
+        if (error.message === 'INVALID_WORLDINFO_RECOMMENDATION') {
+          throw new ApiError(400, 'INVALID_WORLDINFO_RECOMMENDATION');
+        }
+        throw error;
+      }
+      session.config = { ...(session.config || {}), worldBook: adopted.worldBook };
+      session.updatedAt = new Date().toISOString();
+      await sessionService.saveSession(session);
+      const nextScoped = buildSessionScopedConfig(globalConfig, session);
+      return {
+        adoptedEntry: adopted.entry,
+        session: withRuleSystem(session),
+        recommendations: recommendWorldInfoEntries(session, nextScoped)
+      };
+    });
+    writeJson(res, 200, output);
     return true;
   }
 

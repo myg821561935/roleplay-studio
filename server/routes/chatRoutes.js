@@ -42,6 +42,30 @@ export async function handleChatRoutes({
     return true;
   }
 
+  if (req.method === 'POST' && url.pathname === '/api/chat/abort') {
+    validateMutatingRequest(req);
+    const body = await readRequestJson(req);
+    writeJson(res, 200, operations.abortChat({ agentService, body }));
+    return true;
+  }
+
+  if (req.method === 'GET' && url.pathname === '/api/chat/active') {
+    writeJson(res, 200, operations.getActiveStream({
+      agentService,
+      sessionId: url.searchParams.get('sessionId') || 'main'
+    }));
+    return true;
+  }
+
+  if (req.method === 'GET' && url.pathname === '/api/chat/active/events') {
+    await operations.attachActiveStream({
+      agentService,
+      sessionId: url.searchParams.get('sessionId') || 'main',
+      res
+    });
+    return true;
+  }
+
   const messageRoute = operations.matchMessageRoute(url.pathname);
   if (messageRoute && req.method === 'PATCH' && messageRoute.action === 'edit') {
     validateMutatingRequest(req);

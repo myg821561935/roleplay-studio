@@ -243,7 +243,8 @@ const sessionStateCoordinator = createSessionStateCoordinator({
     promptPresetFavorites: renderPromptPresetFavorites,
     groupMembers: renderGroupMembers,
     targetSpeakerIndicator: () => composerController.reconcileTargetSpeaker(),
-    resourceWorkbench: renderResourceWorkbench
+    resourceWorkbench: renderResourceWorkbench,
+    sessionSettings: () => renderSessionSettings()
   })
 });
 const {
@@ -1080,7 +1081,7 @@ messageActionsController = createMessageActionsController({
     // 朗读后重渲染消息列表，让按钮切换为「停止朗读」态
     Promise.resolve(messagePlaybackController.toggleMessage(message)).then(renderMessages);
   },
-  promptUser: (message, initialValue) => openInAppPromptDialog({ title: message, initialValue, documentObject: document })
+  promptUser: (message, initialValue, options = {}) => openInAppPromptDialog({ title: message, initialValue, ...options, documentObject: document })
 });
 const {
   bindEvents: bindMessageActionEvents,
@@ -1104,7 +1105,7 @@ composerController = createComposerController({
   onSend: () => conversationStreamController?.sendMessage(),
   onContinue: () => conversationStreamController?.continueLastMessage(),
   onRewrite: rewriteChatInput,
-  onStopGeneration: () => conversationStreamController?.stopGeneration(),
+  onStopGeneration: () => { conversationStreamController?.stopGeneration(); void theaterStageEnhancements?.stopBackgroundStream?.(); },
   onVoiceDictation: () => voiceDictationController.toggle(),
   onToggleAuthorNote: toggleAuthorNotePanel,
   onToggleBackground: toggleBackgroundPanel,
@@ -1322,7 +1323,9 @@ const theaterStageEnhancements = createTheaterStageEnhancementsController({
   onSpeakLine: ({ id, content, voiceOverride }) => messagePlaybackController.toggleMessage({ id, content }, { voiceOverride }),
   onInspectCharacters: () => selectImmersiveSidebarTab('角色档案'),
   onTargetSpeakerChanged: () => renderTargetSpeakerIndicator(),
-  onOpenAuthoring: () => { activateWorkMode('settings', { activateDefaultTab: false }); activateTab('authoring'); }
+  onOpenAuthoring: () => { activateWorkMode('settings', { activateDefaultTab: false }); activateTab('authoring'); },
+  refreshInspector: renderInspector,
+  setStreamingState
 });
 
 const inboxRadarWorkspace = createInboxRadarWorkspaceController({

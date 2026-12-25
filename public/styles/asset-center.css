@@ -3034,10 +3034,12 @@ body.asset-center-open {
   bottom: calc(100% + 6px);
   right: 0;
   z-index: 40;
-  width: min(440px, calc(100vw - 32px));
+  box-sizing: border-box;
+  width: min(460px, calc(100vw - 32px));
   max-height: 360px;
+  overflow-x: hidden;
   overflow-y: auto;
-  padding: 12px;
+  padding: 14px 16px;
   border-radius: 12px;
   border: 1px solid var(--line-strong);
   background: var(--panel);
@@ -3158,9 +3160,11 @@ body.asset-center-open {
 
 .foreshadowing-empty {
   margin: 0;
+  padding: 6px 4px;
   font-size: 12px;
   color: var(--muted);
-  line-height: 1.5;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
 }
 
 .foreshadowing-add-form {
@@ -3175,4 +3179,41 @@ body.asset-center-open {
   min-width: 0;
   height: 28px;
   font-size: 12px;
+}
+
+/* v2.0 Phase 4: Co-Director pill, Guided Presets & right controls */
+.ensemble-right-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.co-director-pill.is-active {
+  border-color: color-mix(in srgb, var(--teal) 55%, transparent);
+  background: color-mix(in srgb, var(--teal) 14%, var(--panel));
+  color: var(--teal);
+}
+
+.lingshu-prompt-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.lingshu-prompt-preset-chip {
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--panel-raised);
+  color: var(--text);
+  font-size: 11.5px;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.lingshu-prompt-preset-chip:hover {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, var(--panel-raised));
 }

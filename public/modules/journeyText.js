@@ -7,6 +7,7 @@ export function narrativeGreeting(value = '') {
       .replace(/<[^>]*>/g, '').trim();
   }
   return text
+    .replace(/```(?:ya?ml|json|xml|toml)\b[\s\S]*?(?:```|$)/gi, '')
     .replace(/<UpdateVariable\b[^>]*>[\s\S]*?(?:<\/UpdateVariable>|$)/gi, '')
     .replace(/<initvar\b[^>]*>[\s\S]*?(?:<\/initvar>|$)/gi, '')
     .replace(/<sns_gallery\b[^>]*>[\s\S]*?(?:<\/sns_gallery>|$)/gi, '')

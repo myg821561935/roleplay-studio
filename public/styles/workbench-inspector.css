@@ -1646,16 +1646,20 @@
     padding: 0;
   }
 
-  .topbar {
+  .app-shell > .topbar {
     position: relative;
     flex: 0 0 auto;
-    padding: 9px 10px;
+    height: auto !important;
+    min-height: 48px !important;
+    padding: 8px 10px !important;
     margin: 0;
+    row-gap: 6px;
     align-items: center;
     flex-direction: row;
-    flex-wrap: wrap;
+    flex-wrap: wrap !important;
+    overflow-x: visible !important;
     background: var(--bg);
-    z-index: 100;
+    z-index: 220;
   }
 
   .topbar p {
@@ -1676,12 +1680,18 @@
     flex: 0 0 auto;
   }
 
+  .topbar .ambient-sound-control,
+  .topbar .mode-pill {
+    display: none !important;
+  }
+
   .mobile-only {
     display: flex;
     order: 2;
     width: 100%;
-    margin-top: 12px;
-    gap: 8px;
+    margin-top: 4px;
+    gap: 6px;
+    flex-wrap: wrap;
     justify-content: stretch;
   }
 
@@ -1699,7 +1709,8 @@
 
   .theme-switcher {
     order: 3;
-    flex: 1 1 164px;
+    flex: 1 1 100%;
+    width: 100%;
     margin-left: 0;
     justify-content: flex-start;
   }

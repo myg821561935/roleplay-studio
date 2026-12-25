@@ -8,6 +8,8 @@ import { scoreCard, splitKeywordTerms } from '../server/agent/memoryRetriever.js
 import { importWorldBookFromPayload } from '../server/character/worldBookImport.js';
 import { exportCharacterCardPng } from '../server/character/characterCardExport.js';
 import { InboxRadarService } from '../server/services/inboxRadarService.js';
+import { buildSmartInboxBundles } from '../server/resources/inboxPairingEngine.js';
+import { createSessionFromContentPack } from '../server/routes/contentPackRoutes.js';
 import { chooseRecommendedActionPresentation } from '../public/modules/recommendedActionPresentation.js';
 import { narrativeGreeting } from '../public/modules/journeyText.js';
 
@@ -71,10 +73,40 @@ test('narrativeGreeting strips MVU and placeholder tags while keeping readable t
     '<sns_gallery></sns_gallery>',
     '<StatusPlaceHolderImpl/>'
   ].join('\n');
-  const cleaned = narrativeGreeting(raw);
+  const cleaned = narrativeGreeting(raw + '\n```yaml\nstate:\n  hp: 10\n```');
   assert.match(cleaned, /停尸房里烛火变绿/);
   assert.match(cleaned, /子时·一刻/);
-  assert.doesNotMatch(cleaned, /<UpdateVariable|<initvar|<horror_time|<sns_gallery|<StatusPlaceHolderImpl|阳火/);
+  assert.doesNotMatch(cleaned, /<UpdateVariable|<initvar|<horror_time|<sns_gallery|<StatusPlaceHolderImpl|阳火|```yaml|hp: 10/);
+});
+
+test('buildSmartInboxBundles only auto-selects playbook or series matches, not time-window guesses', () => {
+  const now = Date.now();
+  const { bundles } = buildSmartInboxBundles([
+    { key: 'a.png', fileName: 'a.png', kind: 'character-card', title: '无眠宾馆', status: 'new', mtimeMs: now, extractedPlaybook: { recommendedPresetNames: ['宾馆专用预设'] } },
+    { key: 'p1.json', fileName: 'p1.json', kind: 'prompt-preset', title: '宾馆专用预设', status: 'new', mtimeMs: now + 60_000 },
+    { key: 'p2.json', fileName: 'p2.json', kind: 'prompt-preset', title: '无关修仙预设', status: 'new', mtimeMs: now + 60_000 }
+  ], []);
+  const byFile = new Map(bundles[0].companions.map((c) => [c.fileName, c]));
+  assert.equal(byFile.get('p1.json').autoSelect, true);
+  assert.equal(byFile.get('p2.json').autoSelect, false);
+});
+
+test('createSessionFromContentPack overrides default 8000 runtimePolicy budget while preserving explicit values', async () => {
+  const makeSessionService = () => ({
+    saved: null,
+    async createSessionWithConfig({ config }) { return { id: 's1', config, settings: { maxPromptTokens: 8000 }, messages: [] }; },
+    async saveSession(session) { this.saved = session; }
+  });
+  const worldSim = { prepareSession() {} };
+  const heavyPack = { id: 'p', title: '重卡', worldBook: [], promptModules: [{ enabled: true, content: '规'.repeat(10000) }], characterCard: { name: '主角' } };
+
+  const ssDefault = makeSessionService();
+  const s1 = await createSessionFromContentPack({ sessionService: ssDefault, worldSimulationService: worldSim, pack: heavyPack, project: { id: 'pr', runtimePolicy: { maxPromptTokens: 8000 } } });
+  assert.ok(s1.settings.maxPromptTokens >= 48000);
+
+  const ssExplicit = makeSessionService();
+  const s2 = await createSessionFromContentPack({ sessionService: ssExplicit, worldSimulationService: worldSim, pack: heavyPack, project: { id: 'pr', runtimePolicy: { maxPromptTokens: 12000 } } });
+  assert.equal(s2.settings.maxPromptTokens, 12000);
 });
 
 test('InboxRadarService scans one-level subdirectories, serves thumbnails, and ingests safely', async () => {

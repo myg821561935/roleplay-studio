@@ -401,7 +401,7 @@ export function createInboxRadarWorkspaceController({
         row.className = 'inbox-companion-row';
         const cb = documentObject.createElement('input');
         cb.type = 'checkbox';
-        cb.checked = true;
+        cb.checked = comp.autoSelect !== undefined ? Boolean(comp.autoSelect) : true;
         cb.value = comp.fileName;
         companionCheckboxes.push(cb);
         const label = documentObject.createElement('span');

@@ -1,11 +1,15 @@
 import { ApiError } from './http.js';
 import { promptBudgetErrorDetail } from './promptError.js';
+import { getBackgroundStreamRegistry } from '../services/backgroundStreamRegistry.js';
 
 export const chatOperations = {
   rewriteText,
   impersonateChat,
   sendChat,
   streamChat,
+  abortChat,
+  getActiveStream,
+  attachActiveStream,
   matchMessageRoute,
   editMessage,
   regenerateMessage,
@@ -58,63 +62,66 @@ function bindAbortOnDisconnect(res) {
 }
 
 async function streamChat({ agentService, body, res }) {
-  res.writeHead(200, {
-    'content-type': 'text/event-stream; charset=utf-8',
-    'cache-control': 'no-cache',
-    connection: 'keep-alive'
+  const sessionId = body.sessionId || 'main';
+  const registry = getBackgroundStreamRegistry(agentService);
+  const job = registry.startRun({
+    sessionId,
+    kind: 'chat',
+    buildErrorPayload: buildStreamErrorPayload,
+    runner: ({ onToken, onReasoning, onPhase, onTrace, onTurnReady, signal }) => (
+      agentService.sendMessageStream({
+        sessionId,
+        content: body.content,
+        targetSpeaker: body.targetSpeaker,
+        hideUserMessage: body.hideUserMessage === true,
+        pacingBeat: body.pacingBeat,
+        onToken,
+        onReasoning,
+        onPhase,
+        onTrace,
+        onTurnReady,
+        signal
+      })
+    )
   });
-
-  const disconnectGuard = bindAbortOnDisconnect(res);
-
-  try {
-    const result = await agentService.sendMessageStream({
-      sessionId: body.sessionId || 'main',
-      content: body.content,
-      targetSpeaker: body.targetSpeaker,
-      hideUserMessage: body.hideUserMessage === true,
-      pacingBeat: body.pacingBeat,
-      onToken: async (content) => writeSse(res, 'token', { content }),
-      onReasoning: async (content) => writeSse(res, 'reasoning', { content }),
-      onPhase: async (phase) => writeSse(res, 'phase', { phase }),
-      onTrace: async (trace) => writeSse(res, 'trace', trace),
-      onTurnReady: async (payload) => writeSse(res, 'turn', payload),
-      signal: disconnectGuard?.signal || null
-    });
-    writeSse(res, 'done', result);
-  } catch (error) {
-    writeSse(res, 'error', buildStreamErrorPayload(error));
-  } finally {
-    disconnectGuard?.detach();
-    res.end();
-  }
+  await registry.pipeJobToSse(job, res, { replay: false, writeSse });
 }
 
 async function streamContinue({ agentService, body, res }) {
-  res.writeHead(200, {
-    'content-type': 'text/event-stream; charset=utf-8',
-    'cache-control': 'no-cache',
-    connection: 'keep-alive'
+  const sessionId = body.sessionId || 'main';
+  const registry = getBackgroundStreamRegistry(agentService);
+  const job = registry.startRun({
+    sessionId,
+    kind: 'continue',
+    buildErrorPayload: buildStreamErrorPayload,
+    runner: ({ onToken, onReasoning, onPhase, onTrace, onTurnReady, signal }) => (
+      agentService.continueMessage({
+        sessionId,
+        onToken,
+        onReasoning,
+        onPhase,
+        onTrace,
+        onTurnReady,
+        signal
+      })
+    )
   });
+  await registry.pipeJobToSse(job, res, { replay: false, writeSse });
+}
 
-  const disconnectGuard = bindAbortOnDisconnect(res);
+function abortChat({ agentService, body }) {
+  return getBackgroundStreamRegistry(agentService).abort(body?.sessionId || 'main');
+}
 
-  try {
-    const result = await agentService.continueMessage({
-      sessionId: body.sessionId || 'main',
-      onToken: async (content) => writeSse(res, 'token', { content }),
-      onReasoning: async (content) => writeSse(res, 'reasoning', { content }),
-      onPhase: async (phase) => writeSse(res, 'phase', { phase }),
-      onTrace: async (trace) => writeSse(res, 'trace', trace),
-      onTurnReady: async (payload) => writeSse(res, 'turn', payload),
-      signal: disconnectGuard?.signal || null
-    });
-    writeSse(res, 'done', result);
-  } catch (error) {
-    writeSse(res, 'error', buildStreamErrorPayload(error));
-  } finally {
-    disconnectGuard?.detach();
-    res.end();
-  }
+function getActiveStream({ agentService, sessionId }) {
+  return getBackgroundStreamRegistry(agentService).getStatus(sessionId || 'main');
+}
+
+async function attachActiveStream({ agentService, sessionId, res }) {
+  const registry = getBackgroundStreamRegistry(agentService);
+  const job = registry.getJob(sessionId || 'main');
+  if (!job) throw new ApiError(404, 'NO_ACTIVE_STREAM');
+  await registry.pipeJobToSse(job, res, { replay: true, writeSse });
 }
 
 function buildStreamErrorPayload(error) {

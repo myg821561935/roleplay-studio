@@ -99,7 +99,7 @@ export function createEnsembleForeshadowingBarController({
   }
 
   function currentSnapshot() {
-    return radar || buildLocalFallbackRadar(state);
+    return radar || { ...buildLocalFallbackRadar(state), worldInfoRecommendations: [] };
   }
 
   function computeFetchKey() {
@@ -195,6 +195,69 @@ export function createEnsembleForeshadowingBarController({
       render();
     } catch (error) {
       setStatus(els.sessionStatus, `切换策略失败：${humanizeApiError(error)}`, 'error');
+    }
+  }
+
+  async function adoptWorldInfo(candidate) {
+    if (pendingAction) return;
+    const sessionId = String(getCurrentSessionId() || 'main');
+    pendingAction = true;
+    render();
+    try {
+      const payload = await apiRequest(`/api/sessions/${encodeURIComponent(sessionId)}/worldbook/recommendations/adopt`, {
+        method: 'POST',
+        body: { candidate }
+      });
+      if (payload?.session) replaceSession(payload.session, { fallback: state.session });
+      if (radar && Array.isArray(payload?.recommendations)) {
+        radar.worldInfoRecommendations = payload.recommendations;
+      }
+      setStatus(els.sessionStatus, `已将「${candidate.title}」收入当前世界书`, 'ok');
+    } catch (error) {
+      setStatus(els.sessionStatus, `收入世界书失败：${humanizeApiError(error)}`, 'error');
+    } finally {
+      pendingAction = false;
+      render();
+    }
+  }
+
+  async function dismissWorldInfo(dismissKey) {
+    if (!dismissKey || pendingAction) return;
+    const sessionId = String(getCurrentSessionId() || 'main');
+    pendingAction = true;
+    render();
+    try {
+      const payload = await apiRequest(`/api/sessions/${encodeURIComponent(sessionId)}/worldbook/recommendations/adopt`, {
+        method: 'POST',
+        body: { dismissKey }
+      });
+      if (radar && Array.isArray(payload?.recommendations)) {
+        radar.worldInfoRecommendations = payload.recommendations;
+      }
+    } catch {
+      // ignore dismiss errors silently
+    } finally {
+      pendingAction = false;
+      render();
+    }
+  }
+
+  async function toggleCoDirector() {
+    const sessionId = String(getCurrentSessionId() || 'main');
+    const nextEnabled = !(state.session?.settings?.coDirectorPreflight === true);
+    try {
+      const nextSettings = { ...(state.session?.settings || {}), coDirectorPreflight: nextEnabled };
+      await apiRequest('/api/settings', {
+        method: 'PUT',
+        body: { settings: nextSettings, sessionId }
+      });
+      if (state.session) {
+        state.session.settings = nextSettings;
+      }
+      setStatus(els.sessionStatus, nextEnabled ? '已开启副导演幕前推演（每轮生成前产出 3 行分镜）' : '已关闭副导演幕前推演', 'ok');
+      render();
+    } catch (error) {
+      setStatus(els.sessionStatus, `切换副导演失败：${humanizeApiError(error)}`, 'error');
     }
   }
 
@@ -343,7 +406,55 @@ export function createEnsembleForeshadowingBarController({
       pop.append(sec);
     }
 
-    if (!sortedActive.length && !candidates.length) {
+    const loreRecs = Array.isArray(snap.worldInfoRecommendations) ? snap.worldInfoRecommendations : [];
+    if (loreRecs.length) {
+      const sec = documentObject.createElement('div');
+      sec.className = 'foreshadowing-section';
+      const label = documentObject.createElement('div');
+      label.className = 'foreshadowing-section-label';
+      label.textContent = `📚 动态世界书提炼建议（${loreRecs.length}）`;
+      sec.append(label);
+
+      loreRecs.forEach((rec) => {
+        const row = documentObject.createElement('div');
+        row.className = 'foreshadowing-row is-lore-rec';
+        const copy = documentObject.createElement('div');
+        copy.className = 'foreshadowing-row-copy';
+        const title = documentObject.createElement('div');
+        title.className = 'foreshadowing-row-title';
+        const badge = documentObject.createElement('span');
+        badge.className = 'foreshadowing-badge';
+        badge.textContent = rec.categoryLabel || '设定';
+        const name = documentObject.createElement('span');
+        name.textContent = rec.title;
+        title.append(badge, name);
+        const meta = documentObject.createElement('small');
+        meta.className = 'foreshadowing-row-reason';
+        meta.textContent = `触发词：${(rec.keywords || []).join(' / ')} · ${rec.content.slice(0, 48)}${rec.content.length > 48 ? '…' : ''}`;
+        copy.append(title, meta);
+
+        const btns = documentObject.createElement('div');
+        btns.className = 'foreshadowing-row-actions';
+        const addBtn = documentObject.createElement('button');
+        addBtn.type = 'button';
+        addBtn.className = 'foreshadowing-mini-btn is-accent';
+        addBtn.textContent = '+ 收入世界书';
+        addBtn.disabled = pendingAction;
+        addBtn.addEventListener('click', () => adoptWorldInfo(rec));
+        const skipBtn = documentObject.createElement('button');
+        skipBtn.type = 'button';
+        skipBtn.className = 'foreshadowing-mini-btn';
+        skipBtn.textContent = '忽略';
+        skipBtn.disabled = pendingAction;
+        skipBtn.addEventListener('click', () => dismissWorldInfo(rec.dismissKey));
+        btns.append(addBtn, skipBtn);
+        row.append(copy, btns);
+        sec.append(row);
+      });
+      pop.append(sec);
+    }
+
+    if (!sortedActive.length && !candidates.length && !loreRecs.length) {
       const empty = documentObject.createElement('p');
       empty.className = 'foreshadowing-empty';
       empty.textContent = '当前暂无待回收或自动捕捉的伏笔。你可以在下方快速埋设一条，后续剧情触达相关人物或地点时会自动召回提醒。';
@@ -385,9 +496,10 @@ export function createEnsembleForeshadowingBarController({
     const triggered = snap.triggeredPromises || [];
     const active = snap.activePromises || [];
     const candidates = snap.candidatePromises || [];
+    const loreRecs = Array.isArray(snap.worldInfoRecommendations) ? snap.worldInfoRecommendations : [];
     const hasMessages = Array.isArray(state.session?.messages) && state.session.messages.length > 0;
 
-    const shouldShow = members.length > 0 || triggered.length > 0 || active.length > 0 || candidates.length > 0 || hasMessages;
+    const shouldShow = members.length > 0 || triggered.length > 0 || active.length > 0 || candidates.length > 0 || loreRecs.length > 0 || hasMessages;
     host.hidden = !shouldShow;
     if (!shouldShow) {
       host.replaceChildren?.();
@@ -454,6 +566,16 @@ export function createEnsembleForeshadowingBarController({
       row.append(castStrip);
     }
 
+    const coDirectorBtn = documentObject.createElement('button');
+    coDirectorBtn.type = 'button';
+    const coActive = state.session?.settings?.coDirectorPreflight === true;
+    coDirectorBtn.className = `foreshadowing-trigger-pill co-director-pill${coActive ? ' is-active' : ''}`;
+    coDirectorBtn.setAttribute('data-co-director-toggle', '');
+    coDirectorBtn.setAttribute('aria-pressed', String(coActive));
+    coDirectorBtn.title = coActive ? '副导演幕前推演已开启（点击关闭）' : '点击开启双模型副导演幕前推演';
+    coDirectorBtn.textContent = coActive ? '🎬 副导演开' : '🎬 副导演';
+    coDirectorBtn.addEventListener('click', () => { void toggleCoDirector(); });
+
     const triggerBtn = documentObject.createElement('button');
     triggerBtn.type = 'button';
     triggerBtn.className = `foreshadowing-trigger-pill${triggered.length ? ' is-triggered' : ''}${popoverOpen ? ' is-open' : ''}`;
@@ -462,6 +584,8 @@ export function createEnsembleForeshadowingBarController({
     if (triggered.length) {
       const topTitle = String(triggered[0].title || '').slice(0, 14);
       triggerBtn.textContent = `⚡ 伏笔触达 (${triggered.length}) · ${topTitle}${String(triggered[0].title || '').length > 14 ? '…' : ''}`;
+    } else if (loreRecs.length) {
+      triggerBtn.textContent = `📚 伏笔/新词条 (${active.length + loreRecs.length})`;
     } else if (active.length) {
       triggerBtn.textContent = `🔮 待回收伏笔 (${active.length})`;
     } else if (candidates.length) {
@@ -474,7 +598,11 @@ export function createEnsembleForeshadowingBarController({
       if (popoverOpen) void refreshRadar({ force: true });
       render();
     });
-    row.append(triggerBtn);
+
+    const rightControls = documentObject.createElement('div');
+    rightControls.className = 'ensemble-right-controls';
+    rightControls.append(coDirectorBtn, triggerBtn);
+    row.append(rightControls);
 
     host.append(row);
 

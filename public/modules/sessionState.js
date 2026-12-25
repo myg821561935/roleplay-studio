@@ -22,7 +22,8 @@ export const SESSION_INSPECTOR_SECTIONS = Object.freeze([
   'promptPresetFavorites',
   'groupMembers',
   'targetSpeakerIndicator',
-  'resourceWorkbench'
+  'resourceWorkbench',
+  'sessionSettings'
 ]);
 
 function isRecord(value) {

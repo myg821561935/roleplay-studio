@@ -8,6 +8,7 @@ export function openInAppPromptDialog({
   placeholder = '',
   confirmText = '确认',
   cancelText = '取消',
+  presets = [],
   documentObject = globalThis.document
 } = {}) {
   if (!documentObject?.createElement || !documentObject?.body) {
@@ -74,7 +75,28 @@ export function openInAppPromptDialog({
     });
 
     actions.append(cancelBtn, confirmBtn);
-    card.append(heading, input, actions);
+    card.append(heading);
+    if (Array.isArray(presets) && presets.length > 0) {
+      const presetWrap = documentObject.createElement('div');
+      presetWrap.className = 'lingshu-prompt-presets';
+      presetWrap.setAttribute('data-prompt-presets', '');
+      presets.forEach((preset) => {
+        const chip = documentObject.createElement('button');
+        chip.type = 'button';
+        chip.className = 'lingshu-prompt-preset-chip';
+        chip.textContent = String(preset?.label || preset?.value || '');
+        chip.addEventListener('click', () => {
+          const val = String(preset?.value || '').trim();
+          if (!val) return;
+          const prev = String(input.value || '').trim();
+          input.value = prev ? `${prev}；${val}` : val;
+          input.focus?.();
+        });
+        presetWrap.append(chip);
+      });
+      card.append(presetWrap);
+    }
+    card.append(input, actions);
     overlay.append(card);
     documentObject.body.append(overlay);
     documentObject.addEventListener('keydown', onKeyDown, true);

@@ -12,6 +12,7 @@ import { createAmbientSoundscapeController, pickVoiceForSpeaker } from './ambien
 import { createPacingDirectorController, formatHudDraftAction } from './pacingDirector.js';
 import { createComposerCoPilotController } from './composerCoPilot.js';
 import { createEnsembleForeshadowingBarController } from './ensembleForeshadowingBar.js';
+import { createBackgroundStreamReconnectController } from './backgroundStreamReconnect.js';
 
 export function enhanceDialogueSpeechButtons({
   messagesEl,
@@ -47,6 +48,8 @@ export function createTheaterStageEnhancementsController({
   onInspectCharacters = () => {},
   onTargetSpeakerChanged = () => {},
   onOpenAuthoring = () => {},
+  refreshInspector = () => {},
+  setStreamingState = () => {},
   documentObject = globalThis.document,
   windowObject = globalThis.window,
   storage = globalThis.localStorage
@@ -100,6 +103,19 @@ export function createTheaterStageEnhancementsController({
     humanizeApiError,
     onTargetSpeakerChanged,
     onOpenAuthoring,
+    documentObject
+  });
+
+  const backgroundReconnect = createBackgroundStreamReconnectController({
+    state,
+    els,
+    apiRequest,
+    getCurrentSessionId,
+    replaceSession,
+    renderMessages,
+    refreshInspector,
+    setStreamingState,
+    setStatus,
     documentObject
   });
 
@@ -237,6 +253,7 @@ export function createTheaterStageEnhancementsController({
     pacingDirector.bind();
     composerCoPilot.bind();
     ensembleRadar.bind();
+    backgroundReconnect.bind();
     els.messages?.addEventListener?.('click', handleMessageAreaClick);
     els.messages?.addEventListener?.('keydown', handleMessageAreaKeyDown);
   }
@@ -254,7 +271,19 @@ export function createTheaterStageEnhancementsController({
     pacingDirector.sync();
     composerCoPilot.sync();
     ensembleRadar.sync();
+    backgroundReconnect.sync();
   }
 
-  return { bind, sync, vnStage, branchDrawer, soundscape, pacingDirector, composerCoPilot, ensembleRadar };
+  return {
+    bind,
+    sync,
+    vnStage,
+    branchDrawer,
+    soundscape,
+    pacingDirector,
+    composerCoPilot,
+    ensembleRadar,
+    backgroundReconnect,
+    stopBackgroundStream: () => backgroundReconnect.requestServerAbort()
+  };
 }

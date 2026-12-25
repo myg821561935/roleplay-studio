@@ -101,9 +101,14 @@ export async function createSessionFromContentPack({ sessionService, worldSimula
     storyProjectId: project?.id || '',
     basePackId: pack.id
   });
+  const initialSettings = resolvePackInitialSettings(session, config.promptModules, config.worldBook, config.characterCard);
+  const runtimePolicy = { ...(project?.runtimePolicy || {}) };
+  if (runtimePolicy.maxPromptTokens === 8000 && Number(initialSettings.maxPromptTokens) > 8000) {
+    runtimePolicy.maxPromptTokens = initialSettings.maxPromptTokens;
+  }
   const settings = {
-    ...resolvePackInitialSettings(session, config.promptModules, config.worldBook, config.characterCard),
-    ...(project?.runtimePolicy || {})
+    ...initialSettings,
+    ...runtimePolicy
   };
   session.settings = {
     ...settings,

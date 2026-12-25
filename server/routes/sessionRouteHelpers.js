@@ -120,6 +120,7 @@ export function normalizeSessionSettings(settings = {}) {
     smartLoreDiet: normalizeSessionSettingChoice(settings.smartLoreDiet, ['auto', 'aggressive', 'off']) || 'auto',
     responseLength: normalizeSessionSettingChoice(settings.responseLength, ['compact', 'balanced', 'long']) || 'balanced',
     cardRuntimeEnabled: settings.cardRuntimeEnabled !== false,
+    ...(settings.coDirectorPreflight !== undefined ? { coDirectorPreflight: settings.coDirectorPreflight === true } : {}),
     worldBookIncludeNames: settings.worldBookIncludeNames !== false,
     worldBookCaseSensitive: settings.worldBookCaseSensitive === true,
     worldBookMatchWholeWords: settings.worldBookMatchWholeWords === true,

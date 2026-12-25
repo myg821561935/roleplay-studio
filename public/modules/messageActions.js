@@ -72,9 +72,11 @@ export function createMessageActionsController({
     );
   }
 
-  async function requestPrompt(message, initialValue, errorPrefix) {
+  async function requestPrompt(message, initialValue, errorPrefix, options) {
     try {
-      return await promptUser(message, initialValue);
+      return options !== undefined
+        ? await promptUser(message, initialValue, options)
+        : await promptUser(message, initialValue);
     } catch (error) {
       setStatus(els.sessionStatus, `${errorPrefix}：${humanizeApiError(error)}`, 'error');
       return undefined;
