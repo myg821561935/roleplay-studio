@@ -36,6 +36,26 @@ export function mentionedItemNames({ items = [], content = '', question = '', me
     if (candidates.length === 1) names.add(candidates[0]);
   }
   if (question) {
+    // 核对时允许直呼唯一的物名后缀。只用作答复覆盖检查，不能授权移动或交接。
+    const distinctNames = [...new Set(items.map(item => item.name).filter(Boolean))];
+    for (const [, noun] of text(content).matchAll(/(?:^|[\s，,。！？：:「『“*]|[这那][一]?[柄面支把只个])([扇镜簪梳笛碗杯盘瓶盒匣])子(?=[，,。！？：:\s]|(?:还|仍|一直|就|正|此刻|现在)?(?:在|归|放|搁|留|由|属|没动|未动))/gu)) {
+      const candidates = distinctNames.filter(name => name.endsWith(noun) || name.endsWith(noun + '子'));
+      if (candidates.length === 1 && question.includes(candidates[0])) names.add(candidates[0]);
+    }
+    for (const name of distinctNames) {
+      if (names.has(name) || !question.includes(name) || !/^\p{Script=Han}{3,16}$/u.test(name)) continue;
+      for (const size of [3, 2]) {
+        if (name.length <= size) continue;
+        const short = name.slice(-size);
+        if (distinctNames.some(other => other !== name && other.endsWith(short))) continue;
+        const topic = new RegExp('(?:^|[\\s，,。！？：:「『“*]|[这那][一]?[枚张把块只件支个])' + short
+          + '(?:[，,。！？：:\\s]|(?:还|仍|一直|就|正)?(?:在|归|放|搁|留|由|属|没动|未动))', 'u');
+        if (topic.test(text(content))) {
+          names.add(name);
+          break;
+        }
+      }
+    }
     const units = (item) => {
       if (item.unit) return item.unit;
       const matchedKind = lexicon.itemKinds.find((entry) => item.name.endsWith(entry.suffix));

@@ -92,15 +92,15 @@ function findBranch(session, branchId) {
 
 // —— fork：在 messageId 处创建分支（不改变活跃分支） ——
 
-export function forkTimeline(session, { messageId, label = '', switchTo = false } = {}) {
+export function forkTimeline(session, { messageId, fromBaseline = false, label = '', switchTo = false } = {}) {
   ensureTimeline(session);
   const messages = Array.isArray(session.messages) ? session.messages : [];
-  const index = messages.findIndex((m) => String(m?.id || '') === String(messageId || ''));
-  if (index < 0) throw new Error('FORK_MESSAGE_NOT_FOUND');
+  const index = fromBaseline ? -1 : messages.findIndex((m) => String(m?.id || '') === String(messageId || ''));
+  if (!fromBaseline && index < 0) throw new Error('FORK_MESSAGE_NOT_FOUND');
 
   const nowIso = now();
   const branchId = createId('branch');
-  const forkPoint = { messageId: String(messages[index].id), messageCount: index + 1 };
+  const forkPoint = { messageId: String(messageId), messageCount: index + 1 };
   const branch = {
     id: branchId,
     label: String(label || '').trim().slice(0, MAX_BRANCH_LABEL_LENGTH) || `分支 ${session.timeline.branches.length}`,

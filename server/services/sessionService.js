@@ -31,10 +31,12 @@ export class SessionService {
     const session = await this.store.read(sessionPath(id), createSession(id));
     const enriched = enrichSessionNarrativeState(session);
     // 读同步：把跨会话 global 根合并进会话（落盘值优先，接收其他会话的更新）
-    await this.globalMvuStore.mergeIntoSession(enriched);
+    const result = hydrateKnowledgeGraph ? await this.hydrateKnowledgeGraph(enriched) : enriched;
+    // 图谱层可能返回拷贝。变更基线必须绑定到调用方后续会保存的对象。
+    await this.globalMvuStore.mergeIntoSession(result);
     // 影子事件日志：迁移旧会话 + 挂载基线快照（messages 仍是唯一事实源）
-    ensureEventLog(enriched);
-    return hydrateKnowledgeGraph ? this.hydrateKnowledgeGraph(enriched) : enriched;
+    ensureEventLog(result);
+    return result;
   }
 
   withSessionLock(sessionId = 'main', work) {
@@ -68,20 +70,20 @@ export class SessionService {
     });
   }
 
-  async saveSession(session) {
-    return this.withWriteLock(validateSessionId(session?.id), () => this.writeSession(session));
+  async saveSession(session, checkpointPlan) {
+    return this.withWriteLock(validateSessionId(session?.id), () => this.writeSession(session, checkpointPlan));
   }
 
-  async saveSessionIfUnchanged(session, expectedRevision) {
+  async saveSessionIfUnchanged(session, expectedRevision, checkpointPlan) {
     return this.withWriteLock(validateSessionId(session?.id), async () => {
       const stored = await this.store.read(sessionPath(session.id), null);
       if (!stored || (stored.storageRevision || '') !== expectedRevision) return null;
       await this.globalMvuStore.mergeIntoSession(session);
-      return this.writeSession(session);
+      return this.writeSession(session, checkpointPlan);
     });
   }
 
-  async writeSession(session) {
+  async writeSession(session, checkpointPlan) {
     const id = validateSessionId(session?.id);
     session.storageRevision = crypto.randomUUID();
     // 事件日志随 spread 一起进入 next（基线即日志，不依赖对象身份）
@@ -92,18 +94,37 @@ export class SessionService {
     appendSessionEvents(next);
     // 同步回调用方持有的引用，保证同一会话对象多次 save 时增量事件持续积累
     session.eventLog = next.eventLog;
+    delete next.checkpointError;
+    delete session.checkpointError;
     await this.store.write(sessionPath(id), next);
     this.summaryCache.delete(id);
     try {
-      this.stateTimeMachine?.syncSession(next, summarizeSession(next));
-    } catch {}
+      // JSON 是会话事实源。写盘成功后才在同一个 SQLite 事务中更新索引和检查点。
+      if (this.stateTimeMachine?.syncSession(next, summarizeSession(next), checkpointPlan) === false) {
+        throw new Error('CHECKPOINT_UNAVAILABLE');
+      }
+    } catch (error) {
+      session.checkpointError = next.checkpointError = 'CHECKPOINT_SYNC_FAILED';
+      console.warn('[checkpoint] sync failed', error?.code || error?.name);
+    }
     // 写传播：把会话内 global 根落盘（会话快照优先）；失败不阻塞会话保存
     try {
-      await this.globalMvuStore.persistFromSession(next);
+      await this.globalMvuStore.persistFromSession(session);
     } catch (error) {
       next.globalMvuError = String(error?.message || 'GLOBAL_MVU_PERSIST_FAILED');
     }
     return next;
+  }
+
+  // JSON 写成而 SQLite 提交中断时，在下次打开时光机时补建当前尾节点。
+  // 不能拿尾节点的状态填充中间回合，更不能覆盖旧分支。
+  reconcileStateIndex(session) {
+    const machine = this.stateTimeMachine;
+    if (!machine?.needsReconciliation?.(session)) return;
+    const last = session.messages.at(-1);
+    const checkpoints = last?.role === 'assistant' && !last.aborted && !last.contextExcluded && !last.excluded
+      ? [{ message: last, triggerKind: 'recovered' }] : [];
+    machine.syncSession(session, summarizeSession(session), { checkpoints, invalidateAfter: session.messages.length });
   }
 
   async listSessions() {

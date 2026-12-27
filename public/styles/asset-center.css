@@ -3195,6 +3195,18 @@ body.asset-center-open {
   color: var(--teal);
 }
 
+.co-director-pill.is-self-heal {
+  border-color: color-mix(in srgb, #d97706 55%, transparent);
+  background: color-mix(in srgb, #d97706 13%, var(--panel));
+  color: var(--text);
+}
+
+.turn-delta-chip.tone-self-heal {
+  border-color: color-mix(in srgb, #d97706 50%, transparent);
+  background: color-mix(in srgb, #d97706 12%, var(--panel));
+  color: var(--text);
+}
+
 .lingshu-prompt-presets {
   display: flex;
   flex-wrap: wrap;

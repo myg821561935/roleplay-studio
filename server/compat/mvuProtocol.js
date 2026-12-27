@@ -151,7 +151,7 @@ export function buildMvuPatchPrompt({ memory } = {}) {
 
 export function replayMvuHistory({ memory, messages } = {}) {
   const previous = memory && typeof memory === 'object' ? memory : {};
-  const safeMessages = Array.isArray(messages) ? messages.filter((message) => !message?.excluded) : [];
+  const safeMessages = Array.isArray(messages) ? messages.filter((message) => !message?.excluded && !message?.contextExcluded && !message?.aborted) : [];
   const patches = safeMessages.flatMap((message) => {
     if (message?.role !== 'assistant') return [];
     return normalizeMessagePatches(message?.mvuPatches);
@@ -167,13 +167,17 @@ export function replayMvuHistory({ memory, messages } = {}) {
   const errors = [];
   for (const patch of patches) {
     try {
-      state = applyMvuPatchEnvelope(state, patch).state;
+      state = applyMvuPatchEnvelope(state, patch, { recoverRevisionConflict: true }).state;
     } catch (error) {
       errors.push({
         code: String(error.code || error.message || 'MVU_REPLAY_FAILED'),
         detail: String(error.detail || error.message || '')
       });
     }
+  }
+  // 回放历史只重算 chat，global 由实际执行的回合更新一次。
+  if (isPlainObject(previous.lightFrontendState?.values?.global)) {
+    state.values.global = structuredClone(previous.lightFrontendState.values.global);
   }
   return { baseline, state, errors };
 }

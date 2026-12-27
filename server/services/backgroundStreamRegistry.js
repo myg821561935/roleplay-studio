@@ -34,7 +34,9 @@ export class BackgroundStreamRegistry {
     const key = String(sessionId || 'main');
     const existing = this.jobs.get(key);
     if (existing && existing.status === 'running') {
-      return existing;
+      const error = new Error('CHAT_ALREADY_RUNNING');
+      error.code = error.message;
+      throw error;
     }
     if (existing?.cleanupTimer) {
       clearTimeout(existing.cleanupTimer);
@@ -81,6 +83,10 @@ export class BackgroundStreamRegistry {
 
     const hooks = {
       signal: job.abortController.signal,
+      onCommitStart: () => {
+        job.abortController.signal.throwIfAborted();
+        job.committing = true;
+      },
       onToken: async (content) => {
         const text = String(content || '');
         if (!text) return;
@@ -129,10 +135,10 @@ export class BackgroundStreamRegistry {
     return job;
   }
 
-  abort(sessionId = 'main') {
+  abort(sessionId = 'main', runId = '') {
     const key = String(sessionId || 'main');
     const job = this.jobs.get(key);
-    if (!job || job.status !== 'running') {
+    if (!job || job.status !== 'running' || job.committing || job.turnPayload || (runId && runId !== job.runId)) {
       return { aborted: false, sessionId: key };
     }
     const abortError = new Error('GENERATION_ABORTED');

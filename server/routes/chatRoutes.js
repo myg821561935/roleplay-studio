@@ -60,6 +60,7 @@ export async function handleChatRoutes({
   if (req.method === 'GET' && url.pathname === '/api/chat/active/events') {
     await operations.attachActiveStream({
       agentService,
+      runId: url.searchParams.get('runId') || '',
       sessionId: url.searchParams.get('sessionId') || 'main',
       res
     });

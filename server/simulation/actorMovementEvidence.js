@@ -40,7 +40,7 @@ export function actorDepartureEvents({content='', quote=content, actors=[]}={}) 
     const clause=raw.trim().replace(/^[*\s]+|[*\s]+$/gu,'');
     if (!clause || /如果|假如|要是|若是|准备|打算|将要|想要|正要|即将|回忆|昨日|昨天|曾经|也许|可能|目送|看着|望着|等人/u.test(clause)) continue;
     const movement=clause.match(/离开(?:了)?|离去(?:了)?|走远(?:了)?|走后|外出|出(?:了)?门|退场|不在场|消失在|没入|侧身出去|走出去|掀帘出去|(?:跨出|迈出|踏出|出了|走出)(?:门槛|门外|药铺|店门|屋门|房门)|去了.{0,12}(?:街|市|城|镇)/u);
-    if (!movement || /(?:没有|并未|尚未|未曾|不曾|不会|不要|还没|没|不|未)(?:已经|立即|再)?$/u.test(clause.slice(0,movement.index))) continue;
+    if (!movement || /(?:没有|并未|尚未|未曾|不曾|不会|不要|还没|并非|不是|并不|没|不|未)(?:已经|立即|再|要|打算|准备|真要)?$/u.test(clause.slice(0,movement.index))) continue;
     if (/^的(?:方向|身影|地方|背影)/u.test(clause.slice(movement.index+movement[0].length))) continue;
     // Leaving a handhold/counter is movement inside the scene, not an exit.
     if (/^离开/u.test(movement[0]) && /^(?:柜台|台面|桌边|桌旁|抽屉|掌心|手中|手里|身旁|身边|面前)/u.test(clause.slice(movement.index+movement[0].length))) continue;

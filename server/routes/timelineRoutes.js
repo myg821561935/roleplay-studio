@@ -14,6 +14,8 @@ const ERROR_STATUS_MAP = {
   BRANCH_NOT_FOUND: 404,
   CHECKPOINT_NOT_FOUND: 404,
   CHECKPOINT_MESSAGE_NOT_IN_BRANCH: 409,
+  CHECKPOINT_STALE_PREVIEW: 409,
+  INVALID_CHECKPOINT_MODE: 400,
   CANNOT_DELETE_ROOT_BRANCH: 409,
   CANNOT_DELETE_ACTIVE_BRANCH: 409,
   BRANCH_HAS_CHILDREN: 409
@@ -69,13 +71,16 @@ export async function handleTimelineRoutes({
         validateMutatingRequest(req);
         const body = await readRequestJson(req);
         const checkpointId = decodeURIComponent(restoreMatch[1]);
-        const mode = body.mode === 'fork' ? 'fork' : 'rewind';
+        const mode = body.mode;
+        if (!['fork', 'rewind'].includes(mode)) throw new ApiError(400, 'INVALID_CHECKPOINT_MODE');
         const branchLabel = typeof body.label === 'string' ? body.label : '';
         const result = await agentService.restoreStateCheckpoint({
           sessionId,
           checkpointId,
           mode,
-          branchLabel
+          branchLabel,
+          expectedBranchId: body.expectedBranchId,
+          expectedRevision: body.expectedRevision
         });
         writeJson(res, 200, result);
         return true;

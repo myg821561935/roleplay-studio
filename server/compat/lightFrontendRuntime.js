@@ -1252,7 +1252,7 @@ function normalizeStatePath(value) {
 // 解析 MVU 操作路径的作用域前缀：
 //   chat.xxx / chat:xxx → chat 作用域；global.xxx / global:xxx → global 作用域
 //   裸路径（xxx）默认 chat 作用域（兼容旧补丁与模型输出习惯）
-function resolveStateScopePath(value) {
+export function resolveStateScopePath(value) {
   const raw = Array.isArray(value) ? value.join('.') : String(value || '');
   const match = /^\s*(chat|global)\s*[:.]\s*(.+)$/i.exec(raw);
   if (match) {

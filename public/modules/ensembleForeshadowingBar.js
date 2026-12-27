@@ -243,22 +243,42 @@ export function createEnsembleForeshadowingBarController({
     }
   }
 
+  function resolveCurrentPipelineMode() {
+    const explicit = String(state.session?.settings?.narrativePipelineMode || '').trim().toLowerCase();
+    if (explicit === 'dual' || explicit === 'self-heal' || explicit === 'standard') return explicit;
+    return state.session?.settings?.coDirectorPreflight === true ? 'preflight' : 'standard';
+  }
+
   async function toggleCoDirector() {
     const sessionId = String(getCurrentSessionId() || 'main');
-    const nextEnabled = !(state.session?.settings?.coDirectorPreflight === true);
+    const currentMode = resolveCurrentPipelineMode();
+    const nextMode = currentMode === 'standard'
+      ? 'self-heal'
+      : currentMode === 'self-heal' || currentMode === 'preflight'
+        ? 'dual'
+        : 'standard';
     try {
-      const nextSettings = { ...(state.session?.settings || {}), coDirectorPreflight: nextEnabled };
-      await apiRequest('/api/settings', {
+      const nextSettings = {
+        ...(state.session?.settings || {}),
+        narrativePipelineMode: nextMode,
+        coDirectorPreflight: nextMode === 'dual'
+      };
+      const payload = await apiRequest('/api/session/settings', {
         method: 'PUT',
         body: { settings: nextSettings, sessionId }
       });
       if (state.session) {
-        state.session.settings = nextSettings;
+        state.session.settings = payload?.session?.settings || nextSettings;
       }
-      setStatus(els.sessionStatus, nextEnabled ? '已开启副导演幕前推演（每轮生成前产出 3 行分镜）' : '已关闭副导演幕前推演', 'ok');
+      const modeTip = nextMode === 'dual'
+        ? '已切换至「🧠 快慢双脑」全管线（场记预审 + 纯文学主笔 + 穿帮自愈 + 后台变量/伏笔结算）'
+        : nextMode === 'self-heal'
+          ? '已切换至「🛡️ 穿帮自愈」模式（硬事实/离场幽灵说话/越权抢白自动定点重修）'
+          : '已切换回「标准单脑」直出模式（仍保留零延迟场记红线）';
+      setStatus(els.sessionStatus, modeTip, 'ok');
       render();
     } catch (error) {
-      setStatus(els.sessionStatus, `切换副导演失败：${humanizeApiError(error)}`, 'error');
+      setStatus(els.sessionStatus, `切换叙事管线失败：${humanizeApiError(error)}`, 'error');
     }
   }
 
@@ -591,12 +611,26 @@ export function createEnsembleForeshadowingBarController({
 
     const coDirectorBtn = documentObject.createElement('button');
     coDirectorBtn.type = 'button';
-    const coActive = state.session?.settings?.coDirectorPreflight === true;
-    coDirectorBtn.className = `foreshadowing-trigger-pill co-director-pill${coActive ? ' is-active' : ''}`;
+    const pipelineMode = resolveCurrentPipelineMode();
+    const isLegacy = pipelineMode === 'preflight';
+    const isDual = pipelineMode === 'dual';
+    const isSelfHeal = pipelineMode === 'self-heal';
+    coDirectorBtn.className = `foreshadowing-trigger-pill co-director-pill${isDual ? ' is-active' : ''}${isSelfHeal ? ' is-self-heal' : ''}`;
     coDirectorBtn.setAttribute('data-co-director-toggle', '');
-    coDirectorBtn.setAttribute('aria-pressed', String(coActive));
-    coDirectorBtn.title = coActive ? '副导演幕前推演已开启（点击关闭）' : '点击开启双模型副导演幕前推演';
-    coDirectorBtn.textContent = coActive ? '🎬 副导演开' : '🎬 副导演';
+    coDirectorBtn.setAttribute('data-pipeline-mode', pipelineMode);
+    coDirectorBtn.setAttribute('aria-pressed', String(isDual || isSelfHeal || isLegacy));
+    coDirectorBtn.title = isLegacy
+      ? '沿用旧版副导演，仅生成分镜。点击后开启双脑模式，增加自愈和结算调用。'
+      : isDual
+      ? '快慢双脑全管线已开启：场记预审 → 纯文学主笔 → 自愈 → 快脑结算（点击切回标准模式）'
+      : isSelfHeal
+        ? '穿帮自愈已开启：自动拦截并重修硬事实/离场说话/越权抢白（点击升级至快慢双脑全管线）'
+        : '当前为标准单脑直出（点击切换至穿帮自愈 / 快慢双脑全管线）';
+    coDirectorBtn.textContent = isLegacy ? '🎬 副导演 · 仅分镜' : isDual
+      ? '🧠 快慢双脑'
+      : isSelfHeal
+        ? '🛡️ 穿帮自愈'
+        : '🎬 副导演';
     coDirectorBtn.addEventListener('click', () => { void toggleCoDirector(); });
 
     const triggerBtn = documentObject.createElement('button');

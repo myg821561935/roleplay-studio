@@ -8,7 +8,7 @@ const MAX_GLOBAL_STATE_BYTES = 32_000;
  *
  * 设计约束：
  * - global 根与 chat 根同存于 session.memory.lightFrontendState.values，本模块只搬运 global 子树
- * - 写传播：saveSession 时把会话内 global 快照合并落盘（会话快照优先于落盘值，浅层合并防止旧会话回写覆盖）
+ * - 写传播：saveSession 只合并自上次读写后修改过的 global 顶层键
  * - 读同步：getSession 时把落盘 global 合并进会话（落盘值优先，保证跨会话最新值可见）
  * - 合并方向相反是刻意的：保存方拥有本会话刚写入的权威值，加载方需要接受其他会话的更新
  */
@@ -16,6 +16,7 @@ export class GlobalMvuStore {
   constructor(store) {
     this.store = store;
     this.pendingWrite = null;
+    this.observed = new WeakMap();
   }
 
   async readGlobalValues() {
@@ -31,10 +32,14 @@ export class GlobalMvuStore {
     const state = memory?.lightFrontendState;
     if (!state || typeof state !== 'object') return session;
     const diskGlobal = await this.readGlobalValues();
-    if (!Object.keys(diskGlobal).length) return session;
+    if (!Object.keys(diskGlobal).length) {
+      this.observed.set(session, {});
+      return session;
+    }
 
     const normalized = normalizeMvuSnapshot(state);
     const nextGlobal = { ...sanitizeGlobalValues(normalized.values?.global), ...diskGlobal };
+    this.observed.set(session, structuredClone(nextGlobal));
     memory.lightFrontendState = {
       ...state,
       values: { ...normalized.values, global: nextGlobal }
@@ -42,7 +47,7 @@ export class GlobalMvuStore {
     return session;
   }
 
-  // 写传播：保存会话时把 global 快照落盘（会话快照优先）
+  // 写传播：保存本会话修改过的键，其他键沿用磁盘最新值。
   async persistFromSession(session) {
     const state = session?.memory?.lightFrontendState;
     if (!state || typeof state !== 'object') return null;
@@ -50,11 +55,17 @@ export class GlobalMvuStore {
     const sessionGlobal = normalized.values?.global;
     if (!sessionGlobal || !Object.keys(sessionGlobal).length) return null;
 
+    // 只传播从读入到保存期间实际变化的键。恢复分支时不能用旧值覆盖其他会话的更新。
+    const observed = this.observed.get(session) || {};
+    const changed = Object.fromEntries(Object.entries(sessionGlobal)
+      .filter(([key, value]) => JSON.stringify(value) !== JSON.stringify(observed[key])));
+    if (!Object.keys(changed).length) return null;
+
     // 串行化落盘，防止并发 saveSession 的读-改-写交错
     const previous = this.pendingWrite || Promise.resolve();
     const task = previous.catch(() => {}).then(async () => {
       const diskGlobal = await this.readGlobalValues();
-      const merged = { ...diskGlobal, ...sessionGlobal };
+      const merged = { ...diskGlobal, ...changed };
       if (Buffer.byteLength(JSON.stringify(merged), 'utf8') > MAX_GLOBAL_STATE_BYTES) {
         throw new Error('GLOBAL_MVU_STATE_TOO_LARGE');
       }
@@ -63,6 +74,7 @@ export class GlobalMvuStore {
         values: merged,
         updatedAt: new Date().toISOString()
       });
+      this.observed.set(session, structuredClone(sessionGlobal));
       return merged;
     });
     this.pendingWrite = task.catch(() => null);

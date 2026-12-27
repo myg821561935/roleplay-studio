@@ -1,8 +1,8 @@
-import { sameSceneLocation } from './actorPresence.js';
+import { actorScenePresence, indoorFixturePosition, sameSceneLocation } from './actorPresence.js';
 import { itemMovementClauses, playerItemClauses, inheritsPlayerItemSubject, resolvedSurface, takenIntoActorHand } from './itemMovementEvidence.js';
 import { activeCustodyCommitments, custodySurfaceReleaseAuthorized, custodyTransferAuthorized } from './commitmentAvailability.js';
 import { resolveActingPerson, movementRecipient } from './actorReferences.js';
-import { resolveItemReferences, referenceQuantity, isItemReceipt, woodenContainerIn, containersEquivalent } from './itemReferences.js';
+import { mentionedItemNames, resolveItemReferences, referenceQuantity, isItemReceipt, woodenContainerIn, containersEquivalent } from './itemReferences.js';
 import { createHash } from 'node:crypto';
 import { actorDepartureEvents, actorRoomEvents, hasPersonMovementSubject } from './actorMovementEvidence.js';
 import { continuityProse } from '../agent/sceneContinuity.js';
@@ -129,6 +129,30 @@ function evidence(action, context, { physical = false, itemName = '', items = []
   if (physical && (!continuityProse(content).includes(quote) || notExecuted)) fail('LEDGER_EVENT_NOT_EXECUTED');
   return { source, quote, sentence, messageId: message.id || '', userMessageId: context?.userMessage?.id || '' };
 }
+// 同一句中可能出现不在物品账的道具。整句提到某物不代表动作作用在它上面。
+// 先核对该次放置的受事，再允许附近的短称和容器指代补足省略。
+function otherPlacementObject(quote, item, items, destination) {
+  if (!destination || destination === '随身') return false;
+  const mentions = part => mentionedItemNames({ items, content: part }).includes(item.name);
+  const moves = quote.matchAll(/放在|放到|放回|放进|放入|置于|搁在|搁上|推到|挪到|移到|留在/gu);
+  for (const move of moves) {
+    const after = quote.slice(move.index + move[0].length).split(/[，,；;。！？]/u)[0];
+    if (!after.includes(destination)) continue;
+    const prefix = quote.slice(0, move.index);
+    const parts = prefix.split(/[，,；;。！？]/u);
+    if (mentions(parts.at(-1))) continue;
+    // 取出另一物后连续放下。仅查看本分句和紧邻前句，不跨越明确的受事或容器。
+    const local = parts.slice(-2).join('，');
+    const last = [...local.matchAll(/拿出|取出|拈出|拿起|取来|抓起|举起|抽出|捧起|端起|把|将/gu)].at(-1);
+    const object = last && local.slice(last.index + last[0].length).split('，')[0].replace(/^了/u, '');
+    if (object && !mentions(object) && !/它|其中|纸包|包裹|托盘|匣|盒|袋|铺着|垫着|装着|盛着/u.test(object)
+      && /^(?:[这那一两三四五六七八九十数几]+[面把张件只盏枚根支柄个本块封颗瓶碗片串].+|.{0,10}(?:镜|杯|笔|碗|盘|布|茶盏|茶壶|药杵|纸张))/u.test(object)) return true;
+    // “把铜镜搁在桌沿，不动玉牌”不能让否定分句变成移动证据。
+    if (!mentions(prefix) && /(?:不动|不碰|不挪|没动|没碰|未动|没有碰|没有动|不去碰|不曾碰)/u.test(quote.slice(move.index))) return true;
+  }
+  return false;
+}
+
 // Completion consumes the same accepted, current-turn receipts as item custody.
 // A model's "finished" claim is not a second, independent source of truth.
 function custodyExecutionReceipts(memory, record, context) {
@@ -343,6 +367,9 @@ export function applyGroundedLedgerAction(memory, action, context) {
       const references=resolveItemReferences({items,quote:proof.quote,content:clean(context.assistantMessage?.content),actors:list(memory.simulation?.actors).map(x=>x.name),player,actor,source:proof.source,messageId:context.assistantMessage?.id});
       if (items.some(x => x.name === item.name && (x.id===item.id || !references.wholeContainer) && x.evidence?.messageId === proof.messageId && x.evidence?.source === proof.source && x.evidence?.quote === proof.quote)) fail('LEDGER_DUPLICATE_EVIDENCE');
       if (!itemMention(memory, proof.quote, item, proof.source, context)) fail('LEDGER_ITEM_NOT_GROUNDED');
+      if (proof.source === 'assistant' && !references.wholeContainer && otherPlacementObject(proof.quote, item, items, action.location)) {
+        fail('LEDGER_ITEM_NOT_GROUNDED');
+      }
       if (/停在/u.test(proof.quote) && (!references.wholeContainer || proof.source!=='assistant'
         || !/^(?:柜台|柜面|台面|桌面)(?:上|内侧|里侧|外侧|靠里|靠外|靠里那一侧|靠外那一侧|正中|中间)?$/u.test(action.location)
         || /(?:仍|还|一直|始终)(?:然|旧)?(?:用手|双手|手)?(?:托着|拿着|握着|抓着|扶着|提着)|(?:没有|并未|尚未|不曾|未曾|没)(?:松手|松开|放手)|悬空|腾空/u.test(proof.quote))) fail('LEDGER_EVENT_NOT_EXECUTED');
@@ -678,6 +705,15 @@ export function groundTurnLedgerEnvelope(memory, envelope, context = {}) {
     const travel=direction || located || stopped || quote.match(/(?:前往|走向|走到|回到|返回|去了)([^，,；：*]{1,24})/u);
     let location=travel?.[1]?.replace(/(?:送药|办事|继续|去送|去办|抓药|取药|整理|停了一下|停了脚|停住|站着|坐下|坐着).*$/u,'').trim() || '';
     const departure=actorDepartureEvents({content:prose,quote,actors:[player,...actorNames]}).some(event=>event.actor===name);
+    const localPosition = location.split(/[—（(]/u, 1)[0];
+    if (!direction && indoorFixturePosition(localPosition,sceneLocation)) {
+      // 柜台、门边是同场走位，不能覆盖明确离场，也不能把场外角色拉回来。
+      if (departure) location = '';
+      else if (actorScenePresence(projected, name) === 'present' && !travelByActor.get(actor.id)?.outside) {
+        travelByActor.set(actor.id, { actor, quote, location: actor.location, outside: false, index: assistant.indexOf(quote) });
+        continue;
+      } else continue;
+    }
     // A local fixture followed by posture or activity is not a geographical
     // destination. In particular, a later reference to a door in “案前背对着
     // 门” must not turn the whole phrase into a departure. Keep an actual exit

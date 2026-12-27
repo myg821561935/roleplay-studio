@@ -63,18 +63,21 @@ export function createBackgroundStreamReconnectController({
 
     try {
       setStreamingState(true, '🔄 已恢复后台续生中的回复…');
-      const response = await fetchImpl(`/api/chat/active/events?sessionId=${encodeURIComponent(cleanSessionId)}`, {
+      const response = await fetchImpl(`/api/chat/active/events?sessionId=${encodeURIComponent(cleanSessionId)}&runId=${encodeURIComponent(status.runId)}`, {
         method: 'GET',
         signal: controller.signal
       });
-      if (!response?.ok) return false;
+      if (!response?.ok || controller.signal.aborted || reconnectAbort !== controller) return false;
 
       preview = createPreviewNode();
       await readSseResponse(response, (rawEvent) => {
+        if (controller.signal.aborted || reconnectAbort !== controller || getCurrentSessionId() !== cleanSessionId) return;
         const parsed = parseSseEvent(rawEvent);
         if (!parsed) return;
         const { event, data } = parsed;
-        if (event === 'trace' && preview) {
+        if (event === 'error') {
+          setStatus(els.appStatus, data?.error === 'GENERATION_ABORTED' ? '后台生成已停止' : '后台生成中断，请重试', 'error');
+        } else if (event === 'trace' && preview) {
           renderStreamingAgentPulse(preview, data, documentObject);
         } else if (event === 'token' && preview) {
           markAgentPulseStreaming(preview);
@@ -100,6 +103,7 @@ export function createBackgroundStreamReconnectController({
     } catch {
       return false;
     } finally {
+      preview?.node?.remove?.();
       if (reconnectAbort === controller) {
         reconnectAbort = null;
         activeRunId = '';
@@ -109,14 +113,18 @@ export function createBackgroundStreamReconnectController({
   }
 
   async function requestServerAbort() {
-    reconnectAbort?.abort?.();
-    reconnectAbort = null;
-    activeRunId = '';
+    const runId = activeRunId;
+    if (reconnectAbort) {
+      reconnectAbort.abort();
+      reconnectAbort = null;
+      activeRunId = '';
+      setStreamingState(false);
+    }
     const sessionId = String(getCurrentSessionId() || 'main');
     try {
       return await apiRequest('/api/chat/abort', {
         method: 'POST',
-        body: { sessionId }
+        body: { sessionId, ...(runId ? { runId } : {}) }
       });
     } catch {
       return null;

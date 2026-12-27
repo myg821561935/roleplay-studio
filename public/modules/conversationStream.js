@@ -178,7 +178,12 @@ export function createConversationStreamController({
         hideUserMessage,
         ...(state.pacingBeat && state.pacingBeat !== 'auto' ? { pacingBeat: state.pacingBeat } : {})
       }, (token) => updateStreamingPreview(preview, token), (phase) => {
-        if (phase === 'finalizing' && isCurrentSession(requestSessionId)) {
+        if (!isCurrentSession(requestSessionId)) return;
+        if (phase === 'self-healing') {
+          setStreamingState(true, '检测到设定穿帮，正在自动自愈重修…', 'self-healing');
+        } else if (phase === 'settling') {
+          setStreamingState(true, '快脑场记正在同步变量与伏笔账本…', 'settling');
+        } else if (phase === 'finalizing') {
           renderStreamingActionPreview({ preview, documentObject });
           setStreamingState(true, '正文已生成，正在同步世界状态与记忆…', 'finalizing');
         }
@@ -255,7 +260,12 @@ export function createConversationStreamController({
       const payload = await requestStream('/api/chat/continue', {
         sessionId: requestSessionId
       }, (token) => updateStreamingPreview(preview, token), (phase) => {
-        if (phase === 'finalizing' && isCurrentSession(requestSessionId)) {
+        if (!isCurrentSession(requestSessionId)) return;
+        if (phase === 'self-healing') {
+          setStreamingState(true, '检测到设定穿帮，正在自动自愈重修…', 'self-healing');
+        } else if (phase === 'settling') {
+          setStreamingState(true, '快脑场记正在同步变量与伏笔账本…', 'settling');
+        } else if (phase === 'finalizing') {
           renderStreamingActionPreview({ preview, documentObject });
           setStreamingState(true, '正文已生成，正在同步世界状态与记忆…', 'finalizing');
         }

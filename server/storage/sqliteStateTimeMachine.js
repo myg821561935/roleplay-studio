@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { initialItemLedger } from '../simulation/groundedLedger.js';
 
 const DEFAULT_MAX_CHECKPOINTS_PER_BRANCH = 160;
 const BASELINE_MESSAGE_ID = '__baseline__';
@@ -14,7 +15,16 @@ const SNAPSHOT_MEMORY_KEYS = Object.freeze([
   'rollingSummary',
   'unsummarizedTurnCount',
   'episodicMemory',
-  'sceneContinuity'
+  'sceneContinuity',
+  'eventLedger',
+  'worldStateBaseline',
+  'simulationBaseline',
+  'actionCheckpointMessageId',
+  'lightFrontendBaseline',
+  'lightFrontendReplayErrors',
+  'lightFrontendLifecycleReports',
+  'characterRegistry',
+  'cardRuntime'
 ]);
 
 export class SQLiteStateTimeMachine {
@@ -52,8 +62,8 @@ export class SQLiteStateTimeMachine {
   checkpointWal() {
     if (this.closed || !this.database) return false;
     try {
-      this.database.exec('PRAGMA wal_checkpoint(TRUNCATE);');
-      return true;
+      const result = this.database.prepare('PRAGMA wal_checkpoint(TRUNCATE)').get();
+      return result.busy === 0 && result.log === result.checkpointed;
     } catch {
       return false;
     }
@@ -124,9 +134,13 @@ export class SQLiteStateTimeMachine {
         snapshotMemory[key] = safeClone(memory[key]);
       }
     }
+    // 跨会话变量属于全局存储，回溯及分叉都不能写回历史值。
+    for (const state of [snapshotMemory.lightFrontendState, snapshotMemory.lightFrontendBaseline]) {
+      if (isPlainObject(state?.values)) delete state.values.global;
+    }
     const authoring = isPlainObject(session.authoring) ? safeClone(session.authoring) : {};
     return {
-      schemaVersion: 1,
+      schemaVersion: 2,
       memory: snapshotMemory,
       authoring
     };
@@ -151,7 +165,7 @@ export class SQLiteStateTimeMachine {
     const worldClockLabel = extractWorldClockLabel(simulation, worldState);
     const openPromiseCount = promises.filter((p) => p && (p.status === 'open' || p.status === 'advanced')).length;
     const fulfilledPromiseCount = promises.filter((p) => p && p.status === 'fulfilled').length;
-    const itemCount = countNamedEntries(worldState.items);
+    const itemCount = normalizeNamedEntries(checkpointItems(worldState), true).size;
     const characterCount = countNamedEntries(worldState.characters);
     const rollingSummaryLength = String(memory.rollingSummary || '').length;
 
@@ -168,7 +182,13 @@ export class SQLiteStateTimeMachine {
     };
   }
 
-  syncSession(session = {}, summary = {}) {
+  needsReconciliation(session) {
+    if (this.closed || !this.database || !session?.id) return false;
+    const row = this.database.prepare('SELECT storage_revision FROM session_snapshots WHERE session_id = ?').get(session.id);
+    return !!row && row.storage_revision !== (session.storageRevision || '');
+  }
+
+  syncSession(session = {}, summary = {}, { checkpoints = [], invalidateAfter, removedBranch, fork } = {}) {
     if (this.closed || !this.database || !session?.id) return false;
     const sessionId = String(session.id);
     const branchId = resolveBranchId(session);
@@ -221,12 +241,26 @@ export class SQLiteStateTimeMachine {
         JSON.stringify(payload)
       );
 
+      if (fork) this._cloneCheckpoints({ ...fork, sessionId });
+      if (removedBranch) {
+        this.database.prepare('DELETE FROM turn_checkpoints WHERE session_id = ? AND branch_id = ?')
+          .run(sessionId, removedBranch);
+      }
+      // 只清理当前分支的失效后缀。同一幕其他版本仍可独立恢复。
+      if (Number.isInteger(invalidateAfter)) {
+        this.database.prepare('DELETE FROM turn_checkpoints WHERE session_id = ? AND branch_id = ? AND floor_number > ?')
+          .run(sessionId, branchId, Math.max(0, invalidateAfter));
+      }
+      for (const entry of checkpoints) {
+        this._writeCheckpoint({ ...entry, session: entry.session || session, branchId });
+      }
+
       // 会话初始化或仅含开场白时，自动建立基线锚点（若尚未存在）
       if (messages.length <= 1) {
         const hasBaseline = this.database.prepare(
           'SELECT 1 FROM turn_checkpoints WHERE session_id = ? AND branch_id = ? AND message_id = ? LIMIT 1'
         ).get(sessionId, branchId, BASELINE_MESSAGE_ID);
-        if (!hasBaseline) {
+        if (!hasBaseline || (!messages.length && !fork && invalidateAfter === undefined)) {
           this._upsertCheckpointRow({
             session,
             branchId,
@@ -269,7 +303,20 @@ export class SQLiteStateTimeMachine {
     }
   }
 
-  recordCheckpoint({
+  recordCheckpoint(options = {}) {
+    if (this.closed || !this.database || !options.session?.id) return null;
+    this.database.exec('BEGIN IMMEDIATE');
+    try {
+      const checkpoint = this._writeCheckpoint(options);
+      this.database.exec('COMMIT');
+      return checkpoint;
+    } catch (error) {
+      try { this.database.exec('ROLLBACK'); } catch {}
+      throw error;
+    }
+  }
+
+  _writeCheckpoint({
     session,
     message = null,
     messageId = '',
@@ -291,9 +338,8 @@ export class SQLiteStateTimeMachine {
     const indexInMessages = resolvedMessageId === BASELINE_MESSAGE_ID
       ? -1
       : messages.findIndex((item) => String(item?.id || '') === resolvedMessageId);
-    const floorNumber = resolvedMessageId === BASELINE_MESSAGE_ID
-      ? 0
-      : (indexInMessages >= 0 ? indexInMessages + 1 : Math.max(1, messages.length));
+    if (indexInMessages < 0 && resolvedMessageId !== BASELINE_MESSAGE_ID) throw new Error('CHECKPOINT_MESSAGE_NOT_IN_BRANCH');
+    const floorNumber = indexInMessages + 1;
     const resolvedSwipeIndex = Number.isInteger(swipeIndex)
       ? Math.max(0, swipeIndex)
       : normalizeSwipeIndex(targetMessage?.activeSwipeIndex);
@@ -307,26 +353,19 @@ export class SQLiteStateTimeMachine {
       ? '开局初始基线状态'
       : compactPreview(targetMessage?.content || '');
 
-    this.database.exec('BEGIN IMMEDIATE');
-    try {
-      const checkpoint = this._upsertCheckpointRow({
-        session,
-        branchId: resolvedBranchId,
-        messageId: resolvedMessageId,
-        swipeIndex: resolvedSwipeIndex,
-        floorNumber,
-        role,
-        speaker,
-        messagePreview,
-        triggerKind: String(triggerKind || 'turn-commit')
-      });
-      this._pruneBranchCheckpoints(String(session.id), resolvedBranchId);
-      this.database.exec('COMMIT');
-      return checkpoint;
-    } catch (error) {
-      try { this.database.exec('ROLLBACK'); } catch {}
-      throw error;
-    }
+    const checkpoint = this._upsertCheckpointRow({
+      session,
+      branchId: resolvedBranchId,
+      messageId: resolvedMessageId,
+      swipeIndex: resolvedSwipeIndex,
+      floorNumber,
+      role,
+      speaker,
+      messagePreview,
+      triggerKind: String(triggerKind || 'turn-commit')
+    });
+    this._pruneBranchCheckpoints(String(session.id), resolvedBranchId);
+    return checkpoint;
   }
 
   _upsertCheckpointRow({
@@ -342,6 +381,7 @@ export class SQLiteStateTimeMachine {
   }) {
     const sessionId = String(session.id);
     const snapshot = this.captureSnapshotPayload(session);
+    snapshot.historyDigest = historyDigest(session.messages || [], floorNumber, swipeIndex);
     const metrics = this.extractCheckpointMetrics(session, snapshot);
     const nowIso = this.now().toISOString();
 
@@ -443,21 +483,8 @@ export class SQLiteStateTimeMachine {
       if (!msgId) continue;
       const swipeIdx = normalizeSwipeIndex(msg?.activeSwipeIndex);
       const exact = this.findCheckpoint({ sessionId: sid, branchId: bid, messageId: msgId, swipeIndex: swipeIdx });
-      if (exact) return { checkpoint: exact, matchedIndex: index, matchKind: 'exact-swipe' };
-
-      const anySwipeRow = this.database.prepare(`
-        SELECT *
-        FROM turn_checkpoints
-        WHERE session_id = ? AND branch_id = ? AND message_id = ?
-        ORDER BY created_at DESC
-        LIMIT 1
-      `).get(sid, bid, msgId);
-      if (anySwipeRow) {
-        return {
-          checkpoint: deserializeCheckpointRow(anySwipeRow, { includeState: true }),
-          matchedIndex: index,
-          matchKind: 'same-message'
-        };
+      if (exact && matchesCheckpoint(messages, exact)) {
+        return { checkpoint: exact, matchedIndex: index, matchKind: 'exact-swipe' };
       }
     }
 
@@ -467,7 +494,7 @@ export class SQLiteStateTimeMachine {
       messageId: BASELINE_MESSAGE_ID,
       swipeIndex: 0
     });
-    if (branchBaseline) return { checkpoint: branchBaseline, matchedIndex: -1, matchKind: 'baseline' };
+    if (branchBaseline && matchesCheckpoint(messages, branchBaseline)) return { checkpoint: branchBaseline, matchedIndex: -1, matchKind: 'baseline' };
 
     if (bid !== 'root') {
       const rootBaseline = this.findCheckpoint({
@@ -476,13 +503,26 @@ export class SQLiteStateTimeMachine {
         messageId: BASELINE_MESSAGE_ID,
         swipeIndex: 0
       });
-      if (rootBaseline) return { checkpoint: rootBaseline, matchedIndex: -1, matchKind: 'root-baseline' };
+      if (rootBaseline && matchesCheckpoint(messages, rootBaseline)) return { checkpoint: rootBaseline, matchedIndex: -1, matchKind: 'root-baseline' };
     }
 
     return null;
   }
 
-  cloneCheckpointsToBranch({ sessionId, fromBranchId = 'root', toBranchId, upToMessages = [] } = {}) {
+  cloneCheckpointsToBranch(options = {}) {
+    if (this.closed || !this.database) return 0;
+    this.database.exec('BEGIN IMMEDIATE');
+    try {
+      const count = this._cloneCheckpoints(options);
+      this.database.exec('COMMIT');
+      return count;
+    } catch (error) {
+      try { this.database.exec('ROLLBACK'); } catch {}
+      throw error;
+    }
+  }
+
+  _cloneCheckpoints({ sessionId, fromBranchId = 'root', toBranchId, upToMessages = [] } = {}) {
     if (this.closed || !this.database || !sessionId || !toBranchId || fromBranchId === toBranchId) return 0;
     const sid = String(sessionId);
     const sourceBranch = String(fromBranchId || 'root');
@@ -518,34 +558,15 @@ export class SQLiteStateTimeMachine {
         floor_number = excluded.floor_number
     `);
 
-    this.database.exec('BEGIN IMMEDIATE');
-    try {
-      for (const row of eligible) {
-        const nextId = `cp_${crypto.randomUUID().replace(/-/g, '').slice(0, 14)}`;
-        insertStmt.run(
-          nextId,
-          sid,
-          targetBranch,
-          row.message_id,
-          row.swipe_index,
-          row.floor_number,
-          row.role,
-          row.speaker,
-          row.message_preview,
-          row.location,
-          row.world_clock_label,
-          row.trigger_kind,
-          row.state_json,
-          row.metrics_json,
-          row.created_at
-        );
-      }
-      this.database.exec('COMMIT');
-      return eligible.length;
-    } catch (error) {
-      try { this.database.exec('ROLLBACK'); } catch {}
-      throw error;
+    for (const row of eligible) {
+      insertStmt.run(
+        'cp_' + crypto.randomUUID().replace(/-/g, '').slice(0, 14),
+        sid, targetBranch, row.message_id, row.swipe_index, row.floor_number,
+        row.role, row.speaker, row.message_preview, row.location, row.world_clock_label,
+        row.trigger_kind, row.state_json, row.metrics_json, row.created_at
+      );
     }
+    return eligible.length;
   }
 
   applyCheckpointToSession(session, checkpoint) {
@@ -562,6 +583,19 @@ export class SQLiteStateTimeMachine {
         nextMemory[key] = safeClone(savedMemory[key]);
       } else {
         delete nextMemory[key];
+      }
+    }
+    // 老快照没有事件账本。按保留的消息及回复版本重建，避免混入未来的交接。
+    if (!Array.isArray(savedMemory.eventLedger)) {
+      nextMemory.eventLedger = (session.memory?.eventLedger || []).filter(event => event?.kind !== 'turn');
+      for (const key of ['worldStateBaseline', 'simulationBaseline', 'lightFrontendBaseline', 'actionCheckpointMessageId']) {
+        if (session.memory?.[key] !== undefined) nextMemory[key] = safeClone(session.memory[key]);
+      }
+    }
+    for (const key of ['lightFrontendState', 'lightFrontendBaseline']) {
+      const values = nextMemory[key]?.values;
+      if (isPlainObject(values) && (isPlainObject(values.chat) || isPlainObject(values.global))) {
+        values.global = safeClone(session.memory?.lightFrontendState?.values?.global || {});
       }
     }
     session.memory = nextMemory;
@@ -692,9 +726,16 @@ export class SQLiteStateTimeMachine {
     }
 
     const itemDiffs = computeNamedStateDiffs(
-      currentSnapshot.memory?.worldState?.items,
-      targetSnapshot.memory?.worldState?.items,
-      (item) => `${item?.holder || item?.owner || ''}|${item?.location || ''}`
+      checkpointItems(currentSnapshot.memory?.worldState),
+      checkpointItems(targetSnapshot.memory?.worldState),
+      (item) => [
+        item.holder ? '持有 ' + item.holder : '无人持有',
+        item.owner && '所有 ' + item.owner,
+        item.custodian && '保管 ' + item.custodian,
+        item.location, item.container,
+        item.quantity != null && '×' + item.quantity
+      ].filter(Boolean).join('|'),
+      true
     ).map((entry) => ({
       name: entry.name,
       currentHolder: entry.currentSummary || '未持有',
@@ -721,7 +762,9 @@ export class SQLiteStateTimeMachine {
       + (clockDiff.changed ? 1 : 0);
 
     return {
-      targetMessageInBranch: targetMsgId === BASELINE_MESSAGE_ID || targetIndex >= 0,
+      targetMessageInBranch: checkpoint?.branchId === resolveBranchId(session) && matchesCheckpoint(messages, checkpoint),
+      storageRevision: session.storageRevision || '',
+      branchId: resolveBranchId(session),
       targetFloor: targetMsgId === BASELINE_MESSAGE_ID ? 0 : (targetIndex >= 0 ? targetIndex + 1 : checkpoint?.floorNumber || 0),
       currentFloor: messages.length,
       droppedFloors,
@@ -771,7 +814,7 @@ function deserializeCheckpointRow(row, { includeState = false } = {}) {
     createdAt: String(row.created_at || '')
   };
   if (includeState) {
-    item.state = safeParseJson(row.state_json, { memory: {}, authoring: {} });
+    item.state = safeParseJson(row.state_json, null);
   }
   return item;
 }
@@ -841,15 +884,17 @@ function extractWorldClockLabel(simulation = {}, worldState = {}) {
 function flattenMvuVariables(lightFrontendState) {
   const out = {};
   if (!isPlainObject(lightFrontendState)) return out;
-  const source = isPlainObject(lightFrontendState.variables)
-    ? lightFrontendState.variables
-    : (isPlainObject(lightFrontendState.stat_data) ? lightFrontendState.stat_data : lightFrontendState.state);
+  const source = isPlainObject(lightFrontendState.values)
+    ? lightFrontendState.values
+    : (isPlainObject(lightFrontendState.variables)
+      ? lightFrontendState.variables
+      : (isPlainObject(lightFrontendState.stat_data) ? lightFrontendState.stat_data : lightFrontendState.state));
   if (!isPlainObject(source)) return out;
 
   const visit = (node, prefix, depth) => {
     if (depth > 3 || !isPlainObject(node)) return;
     for (const [key, val] of Object.entries(node)) {
-      if (key.startsWith('$') || key === '__meta') continue;
+      if (key.startsWith('$') || key === '__meta' || (!prefix && key === 'global')) continue;
       const pathKey = prefix ? `${prefix}.${key}` : key;
       if (val === null || val === undefined || typeof val === 'string' || typeof val === 'number' || typeof val === 'boolean') {
         out[pathKey] = val;
@@ -870,7 +915,37 @@ function formatScalar(value) {
   return String(value);
 }
 
-function normalizeNamedEntries(collection) {
+function checkpointItems(worldState = {}) {
+  return Array.isArray(worldState.itemLedger) || !worldState.items
+    ? initialItemLedger({ worldState }) : worldState.items;
+}
+
+// 快照与选中的历史前缀绑定。书签、显示用标签、额外的候选回复不参与判断。
+function historyDigest(messages, floor, swipe) {
+  const hash = crypto.createHash('sha256');
+  for (let i = 0; i < floor; i++) {
+    const m = messages[i];
+    if (!m) return '';
+    const version = i === floor - 1 ? swipe : normalizeSwipeIndex(m.activeSwipeIndex);
+    const content = version === normalizeSwipeIndex(m.activeSwipeIndex) ? m.content : m.swipes?.[version];
+    hash.update(JSON.stringify([m.id, m.role, version, content, Boolean(m.excluded), Boolean(m.contextExcluded)]));
+  }
+  return hash.digest('hex');
+}
+
+export function matchesCheckpoint(messages, checkpoint) {
+  if (!isPlainObject(checkpoint?.state?.memory)) return false;
+  if (checkpoint.messageId === BASELINE_MESSAGE_ID) return checkpoint.floorNumber === 0;
+  const { floorNumber, messageId, swipeIndex, state } = checkpoint;
+  const target = messages[floorNumber - 1];
+  if (!target || target.id !== messageId || target.aborted) return false;
+  const candidate = target.swipes?.[swipeIndex] ?? (swipeIndex === 0 ? target.content : undefined);
+  if (typeof candidate !== 'string' || (swipeIndex === normalizeSwipeIndex(target.activeSwipeIndex) && candidate !== target.content)) return false;
+  if (!state.historyDigest) return state.schemaVersion !== 2 && compactPreview(candidate) === checkpoint.messagePreview;
+  return state.historyDigest === historyDigest(messages, floorNumber, swipeIndex);
+}
+
+function normalizeNamedEntries(collection, byId = false) {
   const map = new Map();
   if (Array.isArray(collection)) {
     for (const entry of collection) {
@@ -878,7 +953,7 @@ function normalizeNamedEntries(collection) {
         map.set(entry.trim(), { name: entry.trim() });
       } else if (isPlainObject(entry)) {
         const name = String(entry.name || entry.label || entry.id || '').trim();
-        if (name) map.set(name, entry);
+        if (name) map.set(byId && entry.id ? String(entry.id) : name, entry);
       }
     }
   } else if (isPlainObject(collection)) {
@@ -895,12 +970,13 @@ function countNamedEntries(collection) {
   return normalizeNamedEntries(collection).size;
 }
 
-function computeNamedStateDiffs(currCollection, targetCollection, summarize) {
-  const currMap = normalizeNamedEntries(currCollection);
-  const targetMap = normalizeNamedEntries(targetCollection);
+function computeNamedStateDiffs(currCollection, targetCollection, summarize, byId = false) {
+  const currMap = normalizeNamedEntries(currCollection, byId);
+  const targetMap = normalizeNamedEntries(targetCollection, byId);
   const diffs = [];
-  for (const [name, curr] of currMap.entries()) {
-    const target = targetMap.get(name);
+  for (const [key, curr] of currMap.entries()) {
+    const name = curr.name || key;
+    const target = targetMap.get(key);
     const currSummary = cleanSummaryPipe(summarize(curr));
     if (!target) {
       diffs.push({ name, currentSummary: currSummary || '存在', targetSummary: '（回拨移除）', kind: 'removed' });
@@ -911,8 +987,9 @@ function computeNamedStateDiffs(currCollection, targetCollection, summarize) {
       }
     }
   }
-  for (const [name, target] of targetMap.entries()) {
-    if (currMap.has(name)) continue;
+  for (const [key, target] of targetMap.entries()) {
+    if (currMap.has(key)) continue;
+    const name = target.name || key;
     const targetSummary = cleanSummaryPipe(summarize(target));
     diffs.push({ name, currentSummary: '（当前无）', targetSummary: targetSummary || '存在', kind: 'added' });
   }

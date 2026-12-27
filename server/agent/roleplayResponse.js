@@ -53,6 +53,21 @@ const CONTROL_PREFIXES = [
 ];
 const STREAM_MODEL_RECOMMENDATION_START = /(?:^|\n)\s*(?:-{3,}\s*\n+)?\s*(?:#{1,6}\s*)?(?:\*\*|__)?\s*推荐(?:动作|行动|选项)\s*(?:[（(][^）)\n]{0,80}[）)])?\s*(?:\*\*|__)?\s*[：:]?\s*(?:\n|$)/u;
 
+// 日月等模板的时空栏可与正文并列。只接受正文前完整、单独的栏位，绝不从
+// 思考、举例、未闭合标签或正文之后捞取时间。先解析正文发言人，再还原栏位。
+function siblingTimeHeader(source) {
+  const opening = source.search(/<(?:content|正文|msg|dream_body|plot)(?=[\s>])/iu);
+  if (opening <= 0) return '';
+  const before = source.slice(0, opening).trim();
+  const prefix = before.match(/<time>\s*[^<>]{1,1200}<\/time>$/iu)?.[0];
+  if (!prefix) return '';
+  const preface = before.slice(0, -prefix.length).replace(
+    /<(thinking|think|analysis|planning|planing|descriptive_analysis|ri_tucao|yue_tucao)\b[^>]*>[\s\S]*?<\/\1\s*>/giu, ''
+  );
+  if (preface.trim()) return '';
+  return /(?:历法纪年|时辰节令|地界方位)[：:]/u.test(prefix) ? prefix : '';
+}
+
 export function parseRoleplayResponse(rawContent) {
   const source = String(rawContent || '');
   if (looksLikePartialProtocolPrefix(source)) {
@@ -79,7 +94,10 @@ export function parseRoleplayResponse(rawContent) {
       : protocolDetected
         ? stripProtocolBlocks(presentationSource)
         : truncateControlBlocks(presentationSource);
-  const { content, speaker } = cleanVisibleText(visibleSource);
+  const { content: body, speaker } = cleanVisibleText(visibleSource);
+  const header = body && (plotBlocks.length || contentBlocks.length) && !/<time\b/iu.test(body)
+    ? siblingTimeHeader(presentationSource) : '';
+  const content = header ? header + '\n\n' + body : body;
   const directorNotes = ANALYSIS_BLOCKS
     .map((tag) => cleanPanelText(extractBlocks(normalizedSource, tag).join('\n\n')))
     .filter(Boolean)

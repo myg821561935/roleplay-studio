@@ -22,13 +22,10 @@ export class BackgroundMaintenance {
         }
         if (maintained) {
           await this.agent.withSessionLock(id, async () => {
-            const saved = await this.agent.sessionService.saveSessionIfUnchanged(current.session, revision);
-            if (saved && Array.isArray(saved.messages) && saved.messages.length) {
-              const tailAssistant = [...saved.messages].reverse().find((m) => m?.role === 'assistant');
-              if (tailAssistant) {
-                this.agent.recordSessionCheckpoint?.(saved, tailAssistant, 'memory-enriched');
-              }
-            }
+            const message = current.session.messages?.at(-1);
+            const checkpoints = message?.role === 'assistant' && !message.contextExcluded && !message.aborted
+              ? [{ message, triggerKind: 'memory-enriched' }] : [];
+            await this.agent.sessionService.saveSessionIfUnchanged(current.session, revision, { checkpoints });
           });
         }
       }

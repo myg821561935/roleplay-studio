@@ -9,6 +9,18 @@ const localSpot = /^(?:的)?(?:柜台|药柜|桌|桌子|门|窗)(?:前|后|旁|�
 const venue = /^(药铺|客栈|茶馆|书房|院子|大厅)$/u;
 const localSuffix = /(?:的)?(?:柜台|药柜|桌子|桌|门|窗)(?:前|后|旁|边|内侧)?(?:[一二三四五六七八九十数几\d]+步(?:远)?)?$/u;
 
+// “临街”修饰门窗，不表示跨过门槛。只识别室内相对位置，不把另一家店或街对面的门当成本地。
+export function indoorFixturePosition(value, scene) {
+  if (!knownPlace(scene) || /门外|店外|铺外|街上|巷口|途中/u.test(scene)) return false;
+  const position = normalize(value)
+    .replace(/^(?:铺子|店里|屋里|屋内|铺内|店内|室内|房间里)的?/u, '')
+    .replace(/(?:向外|往外|朝外|侧耳|低头|抬头|探头|俯身)?(?:望|看|瞧|听|打量|张望|眺望|凝视|观察)(?!.*(?:跨出|走出|离开|迈出|走向|前往|走到|出门)).*$/u, '');
+  const spot = position.match(/(?:木门|店门|门|窗户|窗|药柜|柜台|货架|药架|木桌|桌子|桌)(?:口|边|旁|侧|前|后|内侧|里侧|旁边|边上|前头|后头|前面|后面)(?:站着|坐着|停下|停住|站定)?$/u);
+  if (!spot) return false;
+  // 多个定语次序不固定，留下地名、其他店名或方向不明的成分时保留原地点判定。
+  return position.slice(0, spot.index).replace(/临街|临巷|朝街|靠墙|靠窗|靠门|朝南|朝北|朝东|朝西|半掩着?|半开着?|关着|紧闭|敞开|打开|[那这一扇格排张只的]/gu, '') === '';
+}
+
 // A model may put a whole activity into a location field. A local fixture at
 // the beginning is not evidence of a different scene, but it also cannot by
 // itself establish which venue or room the actor occupies. Keep it unknown so
@@ -73,12 +85,39 @@ function venueRelation(left, right) {
   return a.recognized && b.recognized ? 'compatible' : 'unknown';
 }
 
+// 时空栏会把局部坐标追加在完整店名后。先确定地名和场所，再核对剩余部分
+// 是否全是店内位置。不能仅因前缀相同就忽略门外、隔壁或后院等实际转场。
+const furniture = /^(?:靠窗|临窗|靠墙|临街|靠门)?(?:木|矮|长|方|竹|石|茶|药|货)?(?:柜台|桌子|案几|柜|桌|案|架|炉|灶|柱|窗户|窗|座位|座|门板|门框|门联|门柱|门扇|门槛)(?:一侧|旁边|边上|前面|后面|内侧|里侧|附近|[前后旁侧边畔下角])?$/u;
+function venueDetail(label) {
+  const parts = label.replace(/[·/—–-]+/gu, '').match(/^(.{2,48}?)(山门(?:外|内)?(?:石阶|崖畔)?|崖畔|山脚|山腰)?(茶棚|茶馆|药铺|酒馆|客栈|书院)(.*)$/u);
+  if (!parts) return null;
+  const tail = parts[4].replace(/^[，,、：:]+/u, '').replace(/^[（(]([^（）()]+)[）)]$/u, '$1');
+  const detail = tail.replace(/^(?:的)?(?:内侧|里侧|内|里|中)(?:的)?/u, '').replace(/^的/u, '');
+  const local = !detail || furniture.test(detail) || /^(?:门边|门内|门内侧|门旁)$/u.test(detail);
+  // 陌生的室内方位不能坐实人物在场，也不足以证明其离开。保留已有场景名单。
+  const uncertain = !local && /^[\p{Script=Han}]{1,14}(?:旁边|内侧|里侧|[旁侧边畔])$/u.test(detail)
+    && !/外|门口|隔壁|对面|街|巷|路|山|园|院|堂|房|室|店|铺|楼|馆|棚|阁|桥|渡口|途中|离开|走出/u.test(detail);
+  return { root: parts[1], spot: parts[2] || '', type: parts[3], local, uncertain };
+}
+
+function qualifiedVenueRelation(left, right) {
+  const a = venueDetail(left), b = venueDetail(right);
+  if (!a || !b || a.root !== b.root || a.type !== b.type) return null;
+  if (a.spot && b.spot && a.spot !== b.spot) {
+    const refinement = [a.spot, b.spot].includes('山门') &&
+      [a.spot, b.spot].every(spot => /^山门(?:石阶|崖畔)?$/u.test(spot));
+    if (!refinement) return null;
+  }
+  if (a.local && b.local) return 'same';
+  return (a.local || a.uncertain) && (b.local || b.uncertain) ? 'unknown' : null;
+}
+
 // Scene labels can be qualified ("望舒仙市·药铺") or local ("药铺").
 // Compare whole components, not arbitrary substrings such as 东巷 vs 东巷口.
 export function sameSceneLocation(left, right) {
   const a = normalize(left), b = normalize(right);
   if (!knownPlace(a) || !knownPlace(b)) return false;
-  return a === b || a.endsWith(`·${b}`) || b.endsWith(`·${a}`)
+  return a === b || qualifiedVenueRelation(a, b) === 'same' || a.endsWith(`·${b}`) || b.endsWith(`·${a}`)
     || a.endsWith(`/${b}`) || b.endsWith(`/${a}`);
 }
 
@@ -101,10 +140,12 @@ export function actorScenePresence(memory, name, sceneLocation = currentSceneLoc
   const localAlias = structuredRelation==='compatible' || (structuredRelation===null && knownPlace(location) && knownPlace(sceneLocation) && compatibleLocalScene(location,sceneLocation));
   // Travel is relative to the player's scene: companions can travel together.
   if (traveling(status)) return together ? 'present' : 'absent';
-  if (describesDeparture(status)) return 'absent';
+  if (actor.present === false || /^(?:absent|departed)$/iu.test(status) || describesDeparture(status)) return 'absent';
+  if (indoorFixturePosition(location, sceneLocation)) return /^(?:在场|present)$/iu.test(status) ? 'present' : 'unknown';
   const descriptive=knownPlace(sceneLocation) && descriptiveLocalPosition(location,sceneLocation);
   if(descriptive)return descriptive;
-  if(!together && structuredRelation==='distinct')return 'absent';
+  if (!together && structuredRelation === 'distinct') return 'absent';
+  if (!together && qualifiedVenueRelation(normalize(location), normalize(sceneLocation)) === 'unknown') return 'unknown';
   if (knownPlace(location) && knownPlace(sceneLocation) && !together) {
     // Local positions extend a known room without changing the shared scene.
     const base = normalize(sceneLocation), spot = normalize(location);
@@ -118,6 +159,15 @@ export function actorScenePresence(memory, name, sceneLocation = currentSceneLoc
     if (!local) return 'absent';
   }
   return together || (localAlias && /^(?:在场|present)$/iu.test(status)) ? 'present' : 'unknown';
+}
+
+export function confirmedSceneCompanions(memory = {}) {
+  const player = memory.worldState?.protagonist?.name;
+  const people = [...rows(memory.simulation?.actors), ...rows(memory.worldState?.characters)];
+  const departed = new Set(rows(memory.sceneContinuity?.actors).filter(person => person?.status === 'departed').map(person => person.actor));
+  return [...new Set(people.filter(person => person?.name && person.name !== player
+    && !departed.has(person.name) && /^(?:在场|present)$/iu.test(text(person.status)) && person.present !== false)
+    .map(person => person.name))].filter(name => actorScenePresence(memory, name) === 'present');
 }
 
 // Called after adjudication, both for the decision preview and the committed

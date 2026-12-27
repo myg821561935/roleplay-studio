@@ -84,6 +84,7 @@ export function applySessionLifecycle(session, lightFrontend, event) {
     currentState: current
   });
   if (result.report.status === 'applied') {
+    if (!memory.lightFrontendBaseline) memory.lightFrontendBaseline = structuredClone(current);
     memory.lightFrontendState = structuredClone(result.state);
   }
   memory.lightFrontendLifecycleReports = [

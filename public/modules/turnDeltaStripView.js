@@ -7,11 +7,36 @@ export function createTurnDeltaStripNode(message = {}, documentObject = globalTh
   const adjudicationCount = resolveAdjudicationCount(message.adjudication);
   const loreEntries = resolveWorldBookActivationEntries(message.worldBookActivation);
   const agentTrace = message.agentTrace && typeof message.agentTrace === 'object' ? message.agentTrace : null;
+  const pipelineReport = message.pipelineReport && typeof message.pipelineReport === 'object' ? message.pipelineReport : null;
 
-  if (!mvuChips.length && !adjudicationCount && !loreEntries.length && !agentTrace?.phaseLabel) return null;
+  if (
+    !mvuChips.length
+    && !adjudicationCount
+    && !loreEntries.length
+    && !agentTrace?.phaseLabel
+    && !pipelineReport?.selfHealed
+    && !(Number(pipelineReport?.settledPromiseCount) > 0)
+  ) return null;
 
   const strip = documentObject.createElement('div');
   strip.className = 'turn-delta-strip';
+
+  if (pipelineReport?.selfHealed) {
+    const healBadge = documentObject.createElement('span');
+    healBadge.className = 'turn-delta-chip tone-self-heal';
+    healBadge.textContent = '🛡️ 穿帮已自愈';
+    const details = (pipelineReport.resolvedViolations || []).map((v) => v.summary).filter(Boolean);
+    if (details.length) healBadge.title = `已自动修正：${details.join('；')}`;
+    strip.append(healBadge);
+  }
+
+  if (Number(pipelineReport?.settledPromiseCount) > 0) {
+    const settleBadge = documentObject.createElement('span');
+    settleBadge.className = 'turn-delta-chip tone-cognitive';
+    settleBadge.textContent = `🔮 伏笔推进 ×${Number(pipelineReport.settledPromiseCount)}`;
+    settleBadge.title = '由快脑场记在后台自动完成伏笔账本对账结算';
+    strip.append(settleBadge);
+  }
 
   if (agentTrace?.phaseLabel) {
     const badge = documentObject.createElement('span');

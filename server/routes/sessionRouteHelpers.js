@@ -121,6 +121,7 @@ export function normalizeSessionSettings(settings = {}) {
     responseLength: normalizeSessionSettingChoice(settings.responseLength, ['compact', 'balanced', 'long']) || 'balanced',
     cardRuntimeEnabled: settings.cardRuntimeEnabled !== false,
     ...(settings.coDirectorPreflight !== undefined ? { coDirectorPreflight: settings.coDirectorPreflight === true } : {}),
+    ...(settings.narrativePipelineMode !== undefined ? { narrativePipelineMode: normalizeSessionSettingChoice(settings.narrativePipelineMode, ['standard', 'self-heal', 'dual']) || 'standard' } : {}),
     worldBookIncludeNames: settings.worldBookIncludeNames !== false,
     worldBookCaseSensitive: settings.worldBookCaseSensitive === true,
     worldBookMatchWholeWords: settings.worldBookMatchWholeWords === true,

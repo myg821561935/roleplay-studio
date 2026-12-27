@@ -1,3 +1,6 @@
+import { inspectSceneTime, inspectSignalOrder } from './sceneContinuity.js';
+import { confirmedSceneCompanions } from '../simulation/actorPresence.js';
+import { currentNarrativeClauses } from '../lib/narrativeEvidence.js';
 import { inspectQuestionAttribution } from './questionHistory.js';
 import { inspectInventedPlayerReply } from './responseAgency.js';
 import { mentionedItemNames } from '../simulation/itemReferences.js';
@@ -143,16 +146,27 @@ export function renderTurnGrounding(memory = {}, userMessage = '') {
 // history and uncertain dialogue attribution are left uncertain, not guessed.
 export function inspectTurnGrounding(content, memory = {}, userMessage = '') {
   const user = text(userMessage), intent = classifyGroundingRequest(user), issues = [
+    ...inspectSceneTime(content, memory, user),
+    ...inspectSignalOrder(content, memory, user),
     ...inspectQuestionAttribution(text(content),memory,user),
     ...inspectContainerLocationHistory(text(content),memory,user),
     ...inspectMovementDialogue(text(content),memory,user),
     ...inspectInventedPlayerReply(text(content),memory,user)
   ];
   const narrative = text(content);
+  if (intent.pausePlot && !/离开|离去|离场|出门|走出|只剩|独处|独自|一个人|单独留下/u.test(user)) {
+    const player = memory?.worldState?.protagonist?.name;
+    const companions = confirmedSceneCompanions(memory);
+    if (player && companions.length) {
+      const alone = new RegExp('(?:屋里|屋中|屋内|铺中|铺内|铺子里|店内|室内|房里|这里|现场|在场)(?:现在|如今|此刻)?(?:只剩|只余|仅剩|只有)(?:下|了)?(?:' + escape(player) + '|你)(?:一人|一个人?)(?=[，,。；\\s*]|$)', 'u');
+      const claim = currentNarrativeClauses(narrative).find(line => alone.test(line) && !/原来|先前|之前|方才|那时|早先|以为|仿佛|好像|当时|并非|不是/u.test(line));
+      if (claim) issues.push({ kind: 'unexpected-solitude', evidence: '当前仍在场的同伴有' + companions.join('、') + '。只核对已知事实，不能因另一人离开就改写为玩家独处。' });
+    }
+  }
   if (intent.verify) {
     const items = initialItemLedger(memory);
     const named = unique(items.filter(x => user.includes(x.name)).map(x => x.name));
-    const mentioned = mentionedItemNames({ items, content: narrative.slice(0, 900), question: user });
+    const mentioned = mentionedItemNames({ items, content: narrative.slice(0, 900), question: user, memory });
     const missing = named.filter(name => !mentioned.includes(name));
     if (missing.length) issues.push({ kind: 'confirmation-unanswered', evidence: `正文开头未回应核对对象：${missing.join('、')}。先逐项回答当前问题，再自然收束，不以新剧情替代。` });
   }

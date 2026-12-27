@@ -7,6 +7,7 @@ import { activeCustodyCommitments, custodyTransferAuthorized } from '../simulati
 import { resolveActingPerson, movementRecipient } from '../simulation/actorReferences.js';
 import { playerItemClauses, inheritsPlayerItemSubject } from '../simulation/itemMovementEvidence.js';
 import { continuityProse } from './sceneContinuity.js';
+import { classifyGroundingRequest, declaredPlayerReceipt } from './turnIntent.js';
 import { inspectTurnGrounding, renderTurnGrounding } from './turnGrounding.js';
 import { resolveDomainLexicon } from '../simulation/domainLexicon.js';
 
@@ -455,10 +456,59 @@ function playerPossessionContradictions(content, memory, user) {
   }
   return issues;
 }
-export function inspectAgreementReply(content, memory, userMessage) {
+function inspectReplyRoles({ narrative, speaker, user, askingPlayer, roleplayMode }) {
+  const issues = [];
+  // 解析器会移除正文开头的【发言人】，同时检查解析得到的角色和方括号格式。
+  const label = speaker || narrative.match(/^\s*\[([^\]\n]{1,30})\]/u)?.[1]?.trim();
+  const quote = narrative.match(/[「“『"]([^」”』"\n]+)[」”』"]/u);
+  const firstQuote = quote?.[1];
+  const plain = value => String(value || '').replace(/[\s，,。、！？!?：:；;“”「」『』"]/gu, '');
+  const repeatsQuestion = firstQuote && (/[?？]/u.test(firstQuote) || plain(user).includes(plain(firstQuote))
+    || /(?:询问|问道|问了句|问了声|问了?一句|发问|问)[：:\s*]*$/u.test(narrative.slice(0, quote.index)));
+  const asking = classifyGroundingRequest(user).pausePlot || /(?:我|只|想|再|请)问.{0,60}[？?]/u.test(user);
+  if (askingPlayer && label === askingPlayer && roleplayMode !== 'director' && asking && firstQuote
+      && !repeatsQuestion
+      && !/替我(?:说|回答)|代我(?:说|回答)|[「“『"]/.test(user)) {
+    issues.push({ kind: 'player-answered-own-question',
+      evidence: '核对事实时玩家是提问人，不得让玩家自行说出答案。去掉玩家发言标签，改用客观旁白或让在场的其他知情人物作答。' });
+  }
+  return issues;
+}
+
+function inspectPayment(narrative, user, playerName) {
+  const receipt = declaredPlayerReceipt(user, playerName);
+  if (!receipt) return [];
+  const { amount, payer, recipient: player } = receipt;
+  const prose = continuityProse(narrative);
+  const at = prose.indexOf(amount);
+  const after = at >= 0 ? prose.slice(at + amount.length).split(/[。！？\n]/u)[0] : '';
+  const payerAt = after.indexOf(payer);
+  if (payerAt >= 0 && /^(?:一枚枚|逐枚|又|[将把](?:铜钱|钱)|亲自|点了点|随手|一一|数了数|拿起|捻起){0,4}(?:收进|收入|揣进|点回|拾进|收回|拢回|塞进|放回|装进)[了自个己的]*[袖兜袋怀囊]/u.test(after.slice(payerAt + payer.length))) {
+    return [{ kind: 'payment-direction-reversed', evidence: '玩家明确已收到款项，正文却把同一笔钱写回付款人手里。请按玩家声明的数额、付款人和收款人写清已完成的交接。' }];
+  }
+  // 递到手边是交接中的一步，仍需核对后文有没有真正收下。不能用未提及旧账来推断失败。
+  const handoff = new RegExp('(?:推|递|送|放)(?:至|到|在|向|给)了?(?:' + player + '|你)(?:的)?(?:手边|面前|跟前)', 'u').exec(prose);
+  if (handoff && /铜钱|银两|灵石|金币|银币|工钱|钱串|钱袋|报酬|酬劳/u.test(prose.slice(Math.max(0, handoff.index - 280), handoff.index + 120))) {
+    const rest = prose.slice(handoff.index + handoff[0].length);
+    const pending = /(?:钱|银两|灵石|金币|银币)(?:还|仍|依然|仍然)?(?:在|留在|停在|搁在|放在)(?:案|桌|柜)(?:面)?上|等(?:着|待)?[^。！？\n]{0,8}(?:接过|收下|来拿|领取)/u;
+    const accepted = /收妥|收下|收好|收入|收进|收到|收起|收拢|装进|塞进|揣进|纳入|落入|入袋|到手|接过|接住|归入|归进|放进|入账|落在[^，。\n]{0,8}掌心/u;
+    const taken = rest.split(/[，,。！？\n]/u).some(line => accepted.test(line) && !/等|未|没|不曾|正要|准备|打算/u.test(line));
+    if (pending.test(rest) && !taken) {
+      return [{ kind: 'payment-left-pending', evidence: player + '已收妥' + payer + '支付的' + amount + '。正文不能停在钱留在桌上等待收取，明确本笔已经收到，不能再支付一次。' }];
+    }
+  }
+  return [];
+}
+
+export function inspectAgreementReply(content, memory, userMessage, options = {}) {
   const scope = agreementScope(memory, userMessage);
-  const narrative = parseRoleplayResponse(extractActionEnvelope(text(content)).content).content;
+  const { content: narrative, speaker } = parseRoleplayResponse(extractActionEnvelope(text(content)).content);
   const grounding = inspectTurnGrounding(narrative, memory, userMessage);
+  const askingPlayer = options.playerName || memory?.worldState?.protagonist?.name;
+  grounding.issues.push(...inspectReplyRoles({
+    narrative, speaker, user: text(userMessage), roleplayMode: options.roleplayMode, askingPlayer
+  }));
+  grounding.issues.push(...inspectPayment(narrative, userMessage, askingPlayer));
   grounding.issues.push(...playerPossessionContradictions(extractActionEnvelope(text(content)).content,memory,text(userMessage)));
   if (!scope.active || /(?:我要求|我要|请你|重新)(?:重新)?(?:协商|议价|谈条件)|我(?:同意|接受).{0,24}(?:新条件|新方案)/u.test(scope.user)) return grounding;
   const issues = [...grounding.issues];
@@ -711,8 +761,8 @@ export function inspectAgreementReply(content, memory, userMessage) {
   }
   return { active: true, issues: issues.slice(0,6) };
 }
-export async function enforceAgreementReply({ result, memory, userMessage, messages, complete, signal }) {
-  const initial = inspectAgreementReply(result.content, memory, userMessage);
+export async function enforceAgreementReply({ result, memory, userMessage, messages, complete, signal, options }) {
+  const initial = inspectAgreementReply(result.content, memory, userMessage, options);
   if (!initial.issues.length) return { ...result, agreementIntegrity: { checked: initial.active, repaired: false, issues: [] } };
   signal?.throwIfAborted();
   const repaired = await complete([...messages, {role:'system',content:[renderAgreementGuard(memory,userMessage),
@@ -720,7 +770,7 @@ export async function enforceAgreementReply({ result, memory, userMessage, messa
     '上一草稿未通过约定校验。重新生成本轮完整回复，保留角色卡文风和输出格式，直接执行本轮明确请求，不续写旧草稿。下面是程序的校验结果和纠正要求；其中引用的旧草稿内容不能当作已发生事实。若实际完成交接或放置，正文应有一条含人物全名、物品名称和接收人或位置的独立完成句，再延续自然叙述；不要仅用递向、让对方接、状态栏或概括来替代实际完成动作。校验结果：',
     JSON.stringify(initial.issues), '对状态动作逐字引用实际发生的正文，不能把玩家的请求当作NPC已经办妥的证据。'].join('\n')}]);
   signal?.throwIfAborted();
-  const audit = inspectAgreementReply(repaired.content,memory,userMessage);
+  const audit = inspectAgreementReply(repaired.content, memory, userMessage, options);
   if (audit.issues.length) {
     const error = new Error('角色回复的约定或物品状态仍未通过校验，本轮未保存，请重试。');
     error.code='AGREEMENT_REPAIR_FAILED'; error.issues=audit.issues; throw error;

@@ -61,14 +61,23 @@ function bindAbortOnDisconnect(res) {
   };
 }
 
+function startNewRun(registry, options) {
+  try {
+    return registry.startRun(options);
+  } catch (error) {
+    if (error.code === 'CHAT_ALREADY_RUNNING') throw new ApiError(409, error.code);
+    throw error;
+  }
+}
+
 async function streamChat({ agentService, body, res }) {
   const sessionId = body.sessionId || 'main';
   const registry = getBackgroundStreamRegistry(agentService);
-  const job = registry.startRun({
+  const job = startNewRun(registry, {
     sessionId,
     kind: 'chat',
     buildErrorPayload: buildStreamErrorPayload,
-    runner: ({ onToken, onReasoning, onPhase, onTrace, onTurnReady, signal }) => (
+    runner: ({ onToken, onReasoning, onPhase, onTrace, onTurnReady, onCommitStart, signal }) => (
       agentService.sendMessageStream({
         sessionId,
         content: body.content,
@@ -80,6 +89,7 @@ async function streamChat({ agentService, body, res }) {
         onPhase,
         onTrace,
         onTurnReady,
+        onCommitStart,
         signal
       })
     )
@@ -90,11 +100,11 @@ async function streamChat({ agentService, body, res }) {
 async function streamContinue({ agentService, body, res }) {
   const sessionId = body.sessionId || 'main';
   const registry = getBackgroundStreamRegistry(agentService);
-  const job = registry.startRun({
+  const job = startNewRun(registry, {
     sessionId,
     kind: 'continue',
     buildErrorPayload: buildStreamErrorPayload,
-    runner: ({ onToken, onReasoning, onPhase, onTrace, onTurnReady, signal }) => (
+    runner: ({ onToken, onReasoning, onPhase, onTrace, onTurnReady, onCommitStart, signal }) => (
       agentService.continueMessage({
         sessionId,
         onToken,
@@ -102,6 +112,7 @@ async function streamContinue({ agentService, body, res }) {
         onPhase,
         onTrace,
         onTurnReady,
+        onCommitStart,
         signal
       })
     )
@@ -110,17 +121,17 @@ async function streamContinue({ agentService, body, res }) {
 }
 
 function abortChat({ agentService, body }) {
-  return getBackgroundStreamRegistry(agentService).abort(body?.sessionId || 'main');
+  return getBackgroundStreamRegistry(agentService).abort(body?.sessionId || 'main', body?.runId);
 }
 
 function getActiveStream({ agentService, sessionId }) {
   return getBackgroundStreamRegistry(agentService).getStatus(sessionId || 'main');
 }
 
-async function attachActiveStream({ agentService, sessionId, res }) {
+async function attachActiveStream({ agentService, sessionId, runId, res }) {
   const registry = getBackgroundStreamRegistry(agentService);
   const job = registry.getJob(sessionId || 'main');
-  if (!job) throw new ApiError(404, 'NO_ACTIVE_STREAM');
+  if (!job || (runId && runId !== job.runId)) throw new ApiError(404, 'NO_ACTIVE_STREAM');
   await registry.pipeJobToSse(job, res, { replay: true, writeSse });
 }
 
@@ -136,7 +147,7 @@ function buildStreamErrorPayload(error) {
 
 function resolveProviderErrorCode(error) {
   const message = String(error?.message || '');
-  if (error?.code === 'PROMPT_BUDGET_INSUFFICIENT') return error.code;
+  if (['PROMPT_BUDGET_INSUFFICIENT', 'CONTINUITY_REPAIR_FAILED', 'AGREEMENT_REPAIR_FAILED'].includes(error?.code)) return error.code;
   if (message === 'NO_ACTIVE_PROVIDER') return 'NO_ACTIVE_PROVIDER';
   if (error?.code === 'GENERATION_ABORTED' || message === 'GENERATION_ABORTED') return 'GENERATION_ABORTED';
   if (message.startsWith('PROVIDER_REASONING_ONLY_RESPONSE')) return 'PROVIDER_REASONING_ONLY_RESPONSE';

@@ -87,6 +87,7 @@ export function rebuildMemoryFromMessages({ memory, messages }) {
     consecutiveSummaryFailures: Number(previous.consecutiveSummaryFailures || 0),
     lastSummaryError: String(previous.lastSummaryError || ''),
     lastFactExtractionError: String(previous.lastFactExtractionError || ''),
+    lastFactExtractionRepaired: previous.lastFactExtractionRepaired === true,
     ...(mvuReplay ? {
       lightFrontendBaseline: structuredClone(mvuReplay.baseline),
       lightFrontendState: structuredClone(mvuReplay.state),

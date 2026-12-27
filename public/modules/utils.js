@@ -42,6 +42,12 @@ export function humanizeApiError(error) {
   if (error.code === 'NO_ACTIVE_PROVIDER') return '未配置可用 Provider';
   if (error.code === 'CANNOT_DELETE_MAIN_SESSION') return '默认会话不可删除';
   if (error.code === 'FORK_MESSAGE_NOT_FOUND') return '找不到要分支的消息';
+  if (['CHECKPOINT_STALE_PREVIEW', 'CHECKPOINT_MESSAGE_NOT_IN_BRANCH'].includes(error.code)) return '当前分支或消息版本已变化，请重新打开时光机核对';
+  if (error.code === 'BACKUP_SESSION_REVISION_CHANGED') return '备份期间存档发生变化，请待当前回合保存完成后重试';
+  if (error.code === 'BACKUP_SQLITE_SNAPSHOT_FAILED') return '无法读取完整的数据库快照，本次备份已停止';
+  if (error.code === 'CONTINUITY_REPAIR_FAILED') return '修订后仍有剧情或事实冲突，本轮未保存，请重试';
+  if (error.code === 'AGREEMENT_REPAIR_FAILED') return '约定或物品状态校验失败，本轮未保存，请重试';
+  if (error.code === 'CHAT_ALREADY_RUNNING') return '当前会话仍在生成，草稿已保留，请等上一轮结束';
   if (error.code === 'BRANCH_NOT_FOUND') return '分支不存在';
   if (error.code === 'CANNOT_DELETE_ROOT_BRANCH') return '主线分支不可删除';
   if (error.code === 'CANNOT_DELETE_ACTIVE_BRANCH') return '不能删除当前活跃分支，请先切换到其他分支';

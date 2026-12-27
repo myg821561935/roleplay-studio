@@ -117,7 +117,7 @@ export function createStateTimeMachineController({
   }
 
   async function restoreSelected(mode = 'fork') {
-    if (!selectedId || pendingRestore) return;
+    if (!selectedId || pendingRestore || loadingDiff || !currentDiff || currentDiff.targetMessageInBranch === false) return;
     const selected = checkpoints.find((item) => item.checkpointId === selectedId);
     if (!selected) return;
 
@@ -138,14 +138,17 @@ export function createStateTimeMachineController({
           method: 'POST',
           body: {
             mode,
+            expectedBranchId: currentDiff?.branchId ?? activeBranchId,
+            expectedRevision: currentDiff?.storageRevision,
             label: mode === 'fork'
               ? `时光分叉 · ${selected.floorNumber === 0 ? '初始基线' : `第 ${selected.floorNumber} 幕`}`
               : ''
           }
         }
       );
+      if (String(getCurrentSessionId() || 'main') !== sessionId) return;
       if (payload?.session) {
-        replaceSession(payload.session, { fallback: state.session });
+        replaceSession(payload.session, { fallback: state.session, expectedSessionId: sessionId });
         renderMessages();
         refreshInspector?.();
       }

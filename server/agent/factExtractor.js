@@ -26,7 +26,7 @@ export function buildFactExtractionPrompt({ worldState, messages, narrativeConte
         '只有用户明确选择/确认，或已经形成不可逆且可观察后果的事实，stability 才能写 confirmed；仅由模型在单轮中提出的新支线一律写 candidate。',
         'supporting 条目必须写明 returnsToPillar，说明它回流到哪一项主线、资源、关系或证据；偏航内容标为 drift，不得写入 worldBook。',
         '资源和制度事实尽量写入 worldState.resourceLedger、worldState.obligations、worldState.institutionLedger；必须注明来源、当前持有者/责任人、权属或职权、限制和未清后果。',
-        '只输出新增或发生变化的字段，已校验物品与承诺账本无需复述。没有新事实时输出 {}。各列表不超过6条，避免长篇重复生成导致结构损坏。',
+        '只输出一个 JSON 对象，只可有 worldState、memoryCards、worldBook 三个顶层字段。resourceLedger 和其他账本只可放在 worldState 内。已校验物品与承诺账本无需复述。仅输出变化，各列表至多6条，没有变化输出 {}。',
         '只输出 JSON，不要输出解释。JSON 形如：{"worldState":{"protagonist":{},"location":{},"characters":[{"name":"","role":"","encountered":true,"status":""}],"relationships":[],"quests":[],"factions":[],"flags":{},"timeline":[],"resourceLedger":[],"obligations":[],"institutionLedger":[]},"memoryCards":[{"title":"","content":"","extensions":{"stability":"candidate","genre":"","narrativeRole":"supporting","returnsToPillar":""}}],"worldBook":[{"title":"","keywords":[],"content":"","depth":6,"extensions":{"stability":"confirmed","genre":"","narrativeRole":"core","returnsToPillar":""}}]}'
       ].join('\n')
     },
@@ -82,6 +82,33 @@ export function parseFactExtractionResult(content, {strict=false}={}) {
   if(parsed.worldState!==undefined && !isPlainObject(parsed.worldState))throw new Error('FACT_OUTPUT_INVALID_SCHEMA');
   for(const key of ['memoryCards','worldBook'])if(parsed[key]!==undefined && !Array.isArray(parsed[key]))throw new Error('FACT_OUTPUT_INVALID_SCHEMA');
   return parsed;
+}
+
+// 仅恢复提前关闭的外层对象。两段都必须能完整解析，字段位置明确且不相互覆盖。
+// 缺内容、多个独立对象、附带解释或不合规类型仍交给原来的失败路径。
+export function prepareExtractedFacts(content) {
+  try {
+    parseFactExtractionResult(content, { strict: true });
+    return { content, repaired: false };
+  } catch (error) {
+    if (error.message !== 'FACT_OUTPUT_INVALID_JSON') throw error;
+    const raw = String(content || '').trim().replace(/^```(?:json)?\s*/iu, '').replace(/\s*```$/u, '');
+    const bounds = [...raw.matchAll(/\}\s*,\s*(?="(?:memoryCards|worldBook)"\s*:)/gu)];
+    if (bounds.length > 4) throw error;
+    for (const boundary of bounds) {
+      const head = tryParseJson(raw.slice(0, boundary.index + 1));
+      const tail = tryParseJson('{' + raw.slice(boundary.index + boundary[0].length));
+      if (!isPlainObject(head?.worldState) || !isPlainObject(tail)) continue;
+      if (!Object.keys(tail).every(key => ['memoryCards', 'worldBook'].includes(key) && Array.isArray(tail[key]))) continue;
+      const { worldState, ...ledgers } = head;
+      if (!Object.keys(ledgers).every(key => ['resourceLedger', 'obligations', 'institutionLedger'].includes(key)
+        && Array.isArray(ledgers[key]) && !Object.hasOwn(worldState, key))) continue;
+      const repaired = JSON.stringify({ worldState: { ...worldState, ...ledgers }, ...tail });
+      parseFactExtractionResult(repaired, { strict: true });
+      return { content: repaired, repaired: true };
+    }
+    throw error;
+  }
 }
 
 export function normalizeDynamicWorldBookEntries(content, { narrativeContext, evidenceContext } = {}) {

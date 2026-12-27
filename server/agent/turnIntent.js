@@ -1,3 +1,14 @@
+// 只接受玩家亲自确认的单笔到账。询价、转述、未来计划和他人收款均不适用。
+export function declaredPlayerReceipt(userMessage, playerName) {
+  const user = String(userMessage?.content ?? userMessage ?? '');
+  const hit = user.match(/(?:^|[，,。；;\n])([\p{Script=Han}]{2,6})(?:将|把)([零一二两三四五六七八九十百\d]+(?:枚|两|块)?(?:铜钱|银两|灵石|金币|银币))(?:工钱|报酬|酬劳)?(?:付给|交给|给了)([\p{Script=Han}]{2,6})[，,。；;]\s*我已(?:经)?(?:收妥|收到|收下|收好|收讫)([^，,。！？?；;\n]*)([，,。；;\n]|$)/u);
+  if (!hit || hit[3] !== playerName || /若|假如|如果|打算|准备|计划|即将|要是|声称|以为|明天|没有|并未|还没|并非|并不|未曾|不会/u.test(hit[1])) return null;
+  const number = /[零一二两三四五六七八九十百\d]+/u;
+  const confirmed = hit[4].match(number)?.[0];
+  if (/[吗么呢]$|没有$/u.test(hit[4]) || (confirmed && confirmed !== hit[2].match(number)?.[0])) return null;
+  return { payer: hit[1], amount: hit[2], recipient: hit[3] };
+}
+
 // Shared by prompt assembly and the deterministic clock. Asking about an old
 // duration or handoff is not an instruction to spend that duration again.
 export function classifyGroundingRequest(userMessage = '') {

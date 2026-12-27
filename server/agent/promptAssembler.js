@@ -126,6 +126,13 @@ export function assemblePrompt({
   const conditionalResult = applyConditionalDirectives(playableWorldBook.entries, memory?.lightFrontendState || {});
   const safeWorldBook = conditionalResult.entries;
   const characterContentMode = resolveCharacterContentMode(characterCard, safeWorldBook);
+  // 主卡可以描述玩家自身，或只是承载多名 NPC 的剧本。此时默认卡名不代表本轮发言人。
+  const protagonistIdentity = resolveProtagonistIdentity(persona, memory);
+  const roleplayMode = normalizeRoleplayMode(options.roleplayMode);
+  const sameAsPlayer = roleplayMode !== 'director' && protagonistIdentity.name
+    && String(characterCard?.name || '').trim() === protagonistIdentity.name;
+  if ((sameAsPlayer || characterContentMode.kind === 'scenario-container')
+      && targetSpeaker && targetSpeaker === characterCard?.name) targetSpeaker = '';
   const rawSafeMessages = filterNarrativeContextMessages(messages, memory);
   const spatialCognition = applySpatialCognitionFilter({
     messages: rawSafeMessages,
@@ -325,7 +332,6 @@ export function assemblePrompt({
     messages: safeMessages,
     userMessage
   });
-  const roleplayMode = normalizeRoleplayMode(options.roleplayMode);
   const roleplayModePrompt = buildRoleplayModePrompt(roleplayMode);
   const interactionControl = buildInteractionControlPrompt({
     roleplayMode,
@@ -574,8 +580,7 @@ export function assemblePrompt({
       characterContentMode,
       userMessage
     }) : '',
-    actionProtocolPrompt,
-    mvuPatchPrompt
+    ...(options.pureProseWriter === true ? [] : [actionProtocolPrompt, mvuPatchPrompt])
   ].filter(Boolean);
 
   if (faithful && enhancements.actionSuggestions) interactionProtocolSections.push(renderRecommendationInstruction({ characterCard: expandedCharacterCard, groupMembers, memory, worldState: worldStateCompilation.worldState, characterContentMode, userMessage }));
@@ -894,6 +899,7 @@ export function assemblePrompt({
     assembledMessages.push({ role: 'system', _promptKind: 'character-anchor', content: [
       '# 本轮演绎校准',
       renderNarrationPerspective(narrationPerspective, promptUserName),
+      sameAsPlayer ? `「${protagonistIdentity.name}」由玩家扮演。主卡与玩家同名，主卡提供玩家背景，不能指定玩家作为答话人。请写在场其他角色的反应或使用旁白。` : '',
       renderExplicitTurnBoundary(userMessage),
       renderSourceExecutionPriority(),
       renderTurnGrounding(memory, userMessage),
@@ -902,8 +908,16 @@ export function assemblePrompt({
       '避免再次复述上一轮的环境开场、相同神态和比喻；优先写出这次行动引起的具体变化。不要为求新奇杜撰与设定冲突的秘密。',
       roleplayMode === 'director' ? '仅在玩家明确授权的共创范围内补写主角行为。' : '玩家未给出具体台词时，可概述其已声明的询问，不擅自增添自我介绍、承诺、情绪、内心或下一步行动。'
     ].filter(Boolean).join('\n') });
+    const stageManagerBrief = String(options.stageManagerBrief || '').trim().slice(0, 720);
+    if (stageManagerBrief) {
+      assembledMessages.push({
+        role: 'system',
+        _promptKind: 'stage-manager-brief',
+        content: `# 场记连续性预审与幕前分镜\n${stageManagerBrief}\n（仅对本轮生效；请严格遵守场记连续性红线并保持自然文风。）`
+      });
+    }
     assembledMessages.push(finalUserMessage);
-    const directorGuidance = String(options.transientDirectorGuidance || '').trim().slice(0, 400);
+    const directorGuidance = String(options.transientDirectorGuidance || '').trim().slice(0, 600);
     if (directorGuidance) {
       assembledMessages.push({
         role: 'system',
@@ -919,7 +933,7 @@ export function assemblePrompt({
   // to the player's current intent at the actual tail sent to the provider.
   if (turnIntent.pausePlot) assembledMessages.push({
     role: 'system', _promptKind: 'character-anchor',
-    content: buildResponseContractPrompt(responseLengthMode, { pausePlot: true })
+    content: buildResponseContractPrompt(responseLengthMode, { pausePlot: true, roleplayMode })
   });
   if (preserveSources) {
     const exampleText = expandedCharacterCard?.extensions?.local_roleplay_agent?.enrichment?.generatedFields?.includes('exampleDialog')
@@ -936,7 +950,6 @@ export function assemblePrompt({
   const qualityAudit = options.repairAudit || (lastAssistantIndex >= 0 ? inspectNarrativeQuality({ content: safeMessages[lastAssistantIndex].content, userMessage: [...safeMessages.slice(0, lastAssistantIndex)].reverse().find(m => m.role === 'user')?.content || '', messages: safeMessages.slice(0, lastAssistantIndex), playerName: promptUserName }) : { status: 'no-signal', issues: [] });
   const qualityGuidance = renderQualityGuidance(qualityAudit);
   if (qualityGuidance) assembledMessages.splice(Math.max(0, assembledMessages.length - 1), 0, { role: 'system', content: qualityGuidance, _promptKind: 'quality-guidance', _promptOptional: !options.repairAudit });
-  const protagonistIdentity = resolveProtagonistIdentity(persona, memory);
   const sceneContinuity = buildSceneContinuity({ messages: safeMessages, memory, worldBook: safeWorldBook, persona });
   const continuityGuidance = renderSceneContinuity(sceneContinuity);
   const calibrationIndex = assembledMessages.findLastIndex(message => message.content.startsWith('# 本轮演绎校准'));
@@ -1046,7 +1059,10 @@ export function assemblePrompt({
       pacingBeat: pacingDirective.beat,
       cognitivePlan: {
         ...cognitivePlan.trace,
-        triggeredLoreCount: retainedInjectedCardIds.length
+        triggeredLoreCount: retainedInjectedCardIds.length,
+        pipelineMode: String(options.narrativePipelineMode || 'standard'),
+        pureProseWriter: options.pureProseWriter === true,
+        stageGuardrailCount: Number(options.stageGuardrailCount || 0)
       },
       narrativeEnsemble: narrativeEnsemble.report,
       psychologicalProgression: psychologicalProgression.report,

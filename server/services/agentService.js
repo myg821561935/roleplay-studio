@@ -1,7 +1,16 @@
 import { inspectJourney, reconcileJourneyMenu } from '../agent/journeyGuard.js';
 import { buildActionSuggesterMessages, parseActionSuggesterResponse } from '../agent/actionSuggester.js';
-import { maybeRunCoDirectorPreflight } from '../agent/coDirectorPreflight.js';
-import { agreementScope, enforceAgreementReply } from '../agent/agreementGuard.js';
+import {
+  auditDraftContinuity,
+  buildPipelineReport,
+  healContinuityDraft,
+  resolveNarrativePipelineMode,
+  runStageManagerPreflight,
+  settleTurnStateWithFastBrain,
+  verifiedLocationReply,
+  replayPromiseUpdates
+} from '../agent/multiAgentNarrativePipeline.js';
+import { agreementScope, enforceAgreementReply, inspectAgreementReply } from '../agent/agreementGuard.js';
 import { renderTurnGrounding } from '../agent/turnGrounding.js';
 import { resolveProtagonistIdentity, normalizeProtagonistPresentation } from '../agent/protagonistIdentity.js';
 import { attachNarrativeQuality, inspectNarrativeQuality } from '../agent/narrativeQuality.js';
@@ -12,7 +21,7 @@ import { assemblePrompt } from '../agent/promptAssembler.js';
 import { estimateTokens } from '../agent/token.js';
 import { selectGroupSpeaker } from '../agent/groupSpeakerSelector.js';
 import { buildSummaryPrompt, parseSummaryResult, shouldSummarize } from '../agent/summaryScheduler.js';
-import { applyFactExtractionResult, buildFactExtractionPrompt, normalizeDynamicWorldBookEntries, parseFactExtractionResult } from '../agent/factExtractor.js';
+import { applyFactExtractionResult, buildFactExtractionPrompt, normalizeDynamicWorldBookEntries, prepareExtractedFacts } from '../agent/factExtractor.js';
 import { worldBookIdentity } from '../agent/factCards.js';
 import { VectorMemoryService } from '../agent/vectorMemory.js';
 import { resolveNarrativeContext } from '../agent/narrativeControl.js';
@@ -49,6 +58,7 @@ import {
   listTimelineBranches
 } from '../agent/timelineStore.js';
 import { ensureEventLog } from '../agent/sessionEventLog.js';
+import { BASELINE_MESSAGE_ID, matchesCheckpoint } from '../storage/sqliteStateTimeMachine.js';
 import { buildTurnViewSnapshot } from '../agent/turnViewSnapshot.js';
 import {
   getActiveProvider,
@@ -233,24 +243,16 @@ export class AgentService {
         ? buildContinuationRetrievalQuery(session.messages, userMessage.content)
         : userMessage.content
     });
-    const coDirectorGuidance = (!continuation && session.settings?.coDirectorPreflight === true)
-      ? await maybeRunCoDirectorPreflight({
-          enabled: true,
-          provider: getProviderForTask(globalConfig, session, 'suggest'),
-          fallbackChain,
-          completeFn: ({ provider: p, fallbackChain: fc, messages: msgs, taskKey: tk }) => (
-            this.completeWithToolLoop({ provider: p, fallbackChain: fc, messages: msgs, taskKey: tk, tools: [] })
-          ),
-          context: {
-            characterCard: activeConfig.characterCard,
-            recentMessages: session.messages,
-            userMessage: userMessage.content,
-            authoring: session.authoring,
-            pacingBeat
-          }
-        })
-      : '';
-    const { assistantMessage, assembled, actionEnvelope, actionError } = await this.generateAssistantMessage({
+    const preflight = await this.preparePipelinePreflight({
+      session,
+      globalConfig,
+      activeConfig,
+      userMessage,
+      resolvedSpeaker: targetSpeaker || '',
+      pacingBeat,
+      continuation
+    });
+    const { assistantMessage, assembled, actionEnvelope, actionError, selfHealSummary } = await this.generateAssistantMessage({
       config: activeConfig,
       session,
       provider,
@@ -262,11 +264,20 @@ export class AgentService {
       fallbackChain,
       vectorHits,
       memoryContext,
-      transientDirectorGuidance: coDirectorGuidance,
+      pipelinePreflight: preflight,
       generationType: continuation ? 'continue' : 'normal',
       pacingBeat,
       lifecyclePatches: userLifecycle.envelopes,
       lifecycleReports: [userLifecycle.report]
+    });
+
+    await this.maybeSettlePipelineTurn({
+      preflight,
+      selfHealSummary,
+      session,
+      globalConfig,
+      userMessage,
+      assistantMessage
     });
 
     await this.commitAssistantTurn({
@@ -288,13 +299,14 @@ export class AgentService {
     };
   }
 
-  async sendMessageStream({ sessionId = 'main', content, targetSpeaker, hideUserMessage = false, pacingBeat = '', onToken, onReasoning = null, onPhase, onTrace = null, onTurnReady, signal = null }) {
+  async sendMessageStream({ sessionId = 'main', content, targetSpeaker, hideUserMessage = false, pacingBeat = '', onToken, onReasoning = null, onPhase, onTrace = null, onTurnReady, onCommitStart, signal = null }) {
     const { globalConfig, session, activeConfig, provider, fallbackChain } = await this.prepareChatContext({ sessionId, taskKey: 'chat' });
     const continuation = isContinuationSignal(content);
     const userMessage = createMessage('user', content, {
       kind: continuation ? 'continuation' : isJourneySetupContent(content) ? 'journey-setup' : 'chat',
       hiddenFromChat: hideUserMessage
     });
+    const memoryBeforeGeneration = structuredClone(session.memory || {});
     const userLifecycle = applySessionLifecycle(session, activeConfig.lightFrontend, 'onUser');
     const { vectorHits, memoryContext } = await this.maybeRetrieveVectorMemory({
       session,
@@ -302,7 +314,6 @@ export class AgentService {
         ? buildContinuationRetrievalQuery(session.messages, userMessage.content)
         : userMessage.content
     });
-    const memoryBeforeGeneration = structuredClone(session.memory || {});
     this.worldSimulationService.prepareInteraction({ session, userMessage, generationType: continuation ? 'continue' : 'normal' });
     // 群聊发言者决策（p2-03b）：未指定时按策略选择（加权随机/顺序轮转），
     // 使「# 当前发言角色」指令与期望发言者一致，不再依赖模型自由发挥
@@ -316,23 +327,17 @@ export class AgentService {
       activationStrategy: activeConfig.settings?.groupSpeakerStrategy || session.settings?.groupSpeakerStrategy
     });
     const resolvedStreamSpeaker = speakerSelection.speaker;
-    const coDirectorGuidance = (!continuation && session.settings?.coDirectorPreflight === true)
-      ? await maybeRunCoDirectorPreflight({
-          enabled: true,
-          provider: getProviderForTask(globalConfig, session, 'suggest'),
-          fallbackChain,
-          completeFn: ({ provider: p, fallbackChain: fc, messages: msgs, taskKey: tk }) => (
-            this.completeWithToolLoop({ provider: p, fallbackChain: fc, messages: msgs, taskKey: tk, tools: [] })
-          ),
-          context: {
-            characterCard: activeConfig.characterCard,
-            recentMessages: session.messages,
-            userMessage: userMessage.content,
-            authoring: session.authoring,
-            pacingBeat
-          }
-        })
-      : '';
+    const preflight = await this.preparePipelinePreflight({
+      session,
+      globalConfig,
+      activeConfig,
+      userMessage,
+      resolvedSpeaker: resolvedStreamSpeaker,
+      pacingBeat,
+      continuation,
+      signal
+    });
+    signal?.throwIfAborted();
     const assembled = assemblePrompt({
       promptModules: activeConfig.promptModules,
       characterCard: activeConfig.characterCard,
@@ -352,18 +357,21 @@ export class AgentService {
       activationContext: { seed: session.id || sessionId, generationType: continuation ? 'continue' : 'normal' },
       options: {
         ...session.settings,
+        narrativePipelineMode: preflight.mode,
+        pureProseWriter: preflight.pureProseWriter,
+        stageGuardrailCount: preflight.guardrailCount,
         ...(pacingBeat ? { pacingBeat } : {}),
-        ...(coDirectorGuidance ? { transientDirectorGuidance: coDirectorGuidance } : {})
+        ...(preflight.stageManagerBrief ? { stageManagerBrief: preflight.stageManagerBrief } : {})
       }
     });
-    if (typeof onTrace === 'function' && (assembled.sections?.cognitivePlan || coDirectorGuidance)) {
+    if (typeof onTrace === 'function' && (assembled.sections?.cognitivePlan || preflight.outline)) {
       await onTrace({
         ...(assembled.sections?.cognitivePlan || {}),
-        ...(coDirectorGuidance ? { coDirectorOutline: coDirectorGuidance } : {})
+        ...(preflight.outline ? { coDirectorOutline: preflight.outline } : {})
       });
     }
 
-    const guardedAgreement = !!assembled.journey || agreementScope(session.memory, userMessage, session.settings).active || !!renderTurnGrounding(session.memory, userMessage);
+    const guardedAgreement = ['self-heal', 'dual'].includes(preflight.mode) || !!assembled.journey || agreementScope(session.memory, userMessage, session.settings).active || !!renderTurnGrounding(session.memory, userMessage);
     const streamFilter = createHiddenBlockStreamFilter(onToken);
     let assistantResult;
     try {
@@ -389,6 +397,7 @@ export class AgentService {
           worldBookActivation: assembled.sections.worldBookActivation,
           usage: buildUsageSnapshot({ provider, assembled, content: partialContent, providerResult: null })
         });
+        session.memory = memoryBeforeGeneration;
         session.messages.push(userMessage, abortedMessage);
         session.updatedAt = new Date().toISOString();
         await this.sessionService.saveSession(session);
@@ -400,6 +409,19 @@ export class AgentService {
       throw error;
     }
     assistantResult = await this.guardAgreementResult({ assistantResult, session, userMessage, assembled, provider, fallbackChain, signal });
+    const healOutcome = await this.maybeSelfHealAssistantResult({
+      preflight,
+      assistantResult,
+      session,
+      activeConfig,
+      userMessage,
+      assembled,
+      provider,
+      fallbackChain,
+      signal,
+      onPhase
+    });
+    assistantResult = healOutcome.assistantResult;
     if (guardedAgreement) await streamFilter.push(assistantResult.content);
     await streamFilter.end();
     await emitStreamPhase(onPhase, 'finalizing');
@@ -418,10 +440,22 @@ export class AgentService {
       lifecyclePatches: userLifecycle.envelopes,
       lifecycleReports: [userLifecycle.report]
     });
+    await this.maybeSettlePipelineTurn({
+      preflight,
+      selfHealSummary: healOutcome.selfHealSummary,
+      session,
+      globalConfig,
+      userMessage,
+      assistantMessage: finalized.assistantMessage,
+      signal,
+      onPhase
+    });
     await this.commitAssistantTurn({
       session,
       userMessage,
       ...finalized,
+      onCommitStart,
+      signal,
       activeConfig,
       speaker: resolvedStreamSpeaker || finalized.assistantMessage.speaker,
       provider,
@@ -495,11 +529,13 @@ export class AgentService {
       message.updatedAt = new Date().toISOString();
       session.messages = session.messages.slice(0, index + 1);
       this.invalidateVectorIndex(session);
-      this.restoreSessionStateToHistory(session, session.messages.slice(0, index), { rebuildFrom: index });
+      this.restoreSessionStateToHistory(session, session.messages.slice(0, index));
       session.turnViewSnapshot = buildTurnViewSnapshot({ session, assistantMessage: message });
       session.updatedAt = new Date().toISOString();
-      this.recordSessionCheckpoint(session, message, 'edit-assistant');
-      await this.sessionService.saveSession(session);
+      await this.sessionService.saveSession(session, {
+        invalidateAfter: index + 1,
+        checkpoints: [{ message, triggerKind: 'edit-assistant' }]
+      });
       return { session, reply: message };
     }
 
@@ -513,14 +549,21 @@ export class AgentService {
     message.updatedAt = new Date().toISOString();
     session.messages = session.messages.slice(0, index + 1);
     this.invalidateVectorIndex(session);
-    this.restoreSessionStateToHistory(session, session.messages.slice(0, index), { rebuildFrom: index });
+    this.restoreSessionStateToHistory(session, session.messages.slice(0, index));
 
     const { vectorHits, memoryContext } = await this.maybeRetrieveVectorMemory({
       session,
       userMessage: message.content
     });
-    const { assistantMessage, assembled, actionEnvelope, actionError } = await this.generateAssistantMessage({
+    const userLifecycle = applySessionLifecycle(session, activeConfig.lightFrontend, 'onUser');
+    const preflight = await this.preparePipelinePreflight({
+      session, globalConfig, activeConfig, userMessage: message, continuation: isContinuationSignal(message.content)
+    });
+    const { assistantMessage, assembled, actionEnvelope, actionError, selfHealSummary } = await this.generateAssistantMessage({
       config: activeConfig,
+      pipelinePreflight: preflight,
+      lifecyclePatches: userLifecycle.envelopes,
+      lifecycleReports: [userLifecycle.report],
       session,
       provider,
       userMessage: message,
@@ -533,6 +576,9 @@ export class AgentService {
       promptMessages: session.messages.slice(0, -1)
     });
 
+    await this.maybeSettlePipelineTurn({
+      preflight, selfHealSummary, session, globalConfig, userMessage: message, assistantMessage
+    });
     await this.commitAssistantTurn({
       session,
       userMessage: message,
@@ -544,7 +590,8 @@ export class AgentService {
       speaker: assistantMessage.speaker,
       provider,
       globalConfig,
-      appendUserMessage: false
+      appendUserMessage: false,
+      invalidateAfter: index
     });
     return { session, reply: assistantMessage, debug: assembled };
   }
@@ -568,14 +615,17 @@ export class AgentService {
       message.recommendedActionPresentation = { title: '天机选项', source: 'swipe-restored' };
     }
     message.updatedAt = new Date().toISOString();
-    const restoredSwipe = this.applyExactOrAncestorSwipeCheckpoint(session, message, index, targetIndex);
-    if (!restoredSwipe) {
-      session.memory = this.memoryService.rebuildRange({ session, messages: session.messages });
-    }
-    session.turnViewSnapshot = buildTurnViewSnapshot({ session, assistantMessage: message });
+    // A checkpoint for an earlier swipe does not contain the rest of the visible branch.
+    this.restoreSessionStateToHistory(session, session.messages.slice(0, index + 1));
+    const tail = session.messages.at(-1);
+    session.turnViewSnapshot = tail?.role === 'assistant' ? buildTurnViewSnapshot({ session, assistantMessage: tail }) : null;
     session.updatedAt = new Date().toISOString();
     this.invalidateVectorIndex(session);
-    await this.sessionService.saveSession(session);
+    await this.sessionService.saveSession(session, {
+      invalidateAfter: index + 1,
+      checkpoints: tail?.role === 'assistant' && !tail.contextExcluded && !tail.aborted
+        ? [{ message: tail, triggerKind: 'swipe' }] : []
+    });
     return { session };
   }
 
@@ -674,6 +724,16 @@ export class AgentService {
       session,
       userMessage: userMessage.content
     });
+    const userLifecycle = applySessionLifecycle(session, activeConfig.lightFrontend, 'onUser');
+    const regenPreflight = await this.preparePipelinePreflight({
+      session,
+      globalConfig,
+      activeConfig,
+      userMessage,
+      resolvedSpeaker: assistantMessage.speaker || '',
+      pacingBeat: '',
+      continuation: false
+    });
     const result = await this.generateAssistantMessage({
       config: activeConfig,
       session,
@@ -687,12 +747,23 @@ export class AgentService {
       memoryContext,
       repairAudit,
       transientDirectorGuidance: guidance,
+      pipelinePreflight: regenPreflight,
+      lifecyclePatches: userLifecycle.envelopes,
+      lifecycleReports: [userLifecycle.report],
       promptMessages: session.messages.slice(0, -1),
       targetSpeaker: assistantMessage.speaker,
       generationType: Array.isArray(activeConfig.groupMembers)
         && activeConfig.groupMembers.some((member) => member && member.enabled !== false)
         ? 'normal'
         : 'regenerate'
+    });
+    await this.maybeSettlePipelineTurn({
+      preflight: regenPreflight,
+      selfHealSummary: result.selfHealSummary,
+      session,
+      globalConfig,
+      userMessage,
+      assistantMessage: result.assistantMessage
     });
     if (guidance) result.assistantMessage.directorGuidance = guidance;
     const nextSwipe = result.assistantMessage.content;
@@ -727,8 +798,10 @@ export class AgentService {
     session.turnViewSnapshot = buildTurnViewSnapshot({ session, assistantMessage });
 
     session.updatedAt = new Date().toISOString();
-    this.recordSessionCheckpoint(session, assistantMessage, 'regenerate-swipe');
-    await this.sessionService.saveSession(session);
+    await this.sessionService.saveSession(session, {
+      invalidateAfter: index + 1,
+      checkpoints: [{ message: assistantMessage, triggerKind: 'regenerate-swipe' }]
+    });
     return { session, reply: assistantMessage, debug: result.assembled };
   }
 
@@ -748,6 +821,7 @@ export class AgentService {
     generationType = 'normal',
     repairAudit = null,
     transientDirectorGuidance = '',
+    pipelinePreflight = null,
     pacingBeat = '',
     lifecyclePatches = [],
     lifecycleReports = []
@@ -763,6 +837,15 @@ export class AgentService {
       presentActorNames: collectPresentActorNamesForSpeaker(session),
       activationStrategy: config.settings?.groupSpeakerStrategy || session.settings?.groupSpeakerStrategy
     }).speaker;
+    const activePreflight = pipelinePreflight || {
+      mode: resolveNarrativePipelineMode(session.settings),
+      preflightUsed: false,
+      outline: '',
+      stageManagerBrief: '',
+      guardrailCount: 0,
+      departedActors: [],
+      pureProseWriter: false
+    };
     const assembled = assemblePrompt({
       promptModules: config.promptModules,
       characterCard: config.characterCard,
@@ -780,7 +863,16 @@ export class AgentService {
       memoryContext,
       lightFrontend: config.lightFrontend,
       activationContext: { seed: session.id || '', generationType },
-      options: { ...session.settings, repairAudit, transientDirectorGuidance, ...(pacingBeat ? { pacingBeat } : {}) }
+      options: {
+        ...session.settings,
+        repairAudit,
+        transientDirectorGuidance,
+        narrativePipelineMode: activePreflight.mode,
+        pureProseWriter: activePreflight.pureProseWriter,
+        stageGuardrailCount: activePreflight.guardrailCount,
+        ...(activePreflight.stageManagerBrief ? { stageManagerBrief: activePreflight.stageManagerBrief } : {}),
+        ...(pacingBeat ? { pacingBeat } : {})
+      }
     });
 
     let assistantResult = await this.completeWithToolLoop({
@@ -789,7 +881,18 @@ export class AgentService {
       messages: assembled.messages
     });
     assistantResult = await this.guardAgreementResult({ assistantResult, session, userMessage, assembled, provider, fallbackChain });
-    return this.finalizeAssistantTurn({
+    const healOutcome = await this.maybeSelfHealAssistantResult({
+      preflight: activePreflight,
+      assistantResult,
+      session,
+      activeConfig: config,
+      userMessage,
+      assembled,
+      provider,
+      fallbackChain
+    });
+    assistantResult = healOutcome.assistantResult;
+    const finalized = this.finalizeAssistantTurn({
       config,
       session,
       provider,
@@ -803,6 +906,7 @@ export class AgentService {
       lifecyclePatches,
       lifecycleReports
     });
+    return { ...finalized, selfHealSummary: healOutcome.selfHealSummary };
   }
 
   async guardAgreementResult({ assistantResult, session, userMessage, assembled, provider, fallbackChain, signal }) {
@@ -824,6 +928,7 @@ export class AgentService {
       assistantResult = {...assistantResult, content:check.content};
     }
     return enforceAgreementReply({ result: assistantResult, memory: session.memory, userMessage, messages: assembled.messages, signal,
+      options: { roleplayMode: session.settings?.roleplayMode, playerName: assembled.sections?.protagonistIdentity?.name },
       complete: messages => this.completeWithFallback({ primaryProvider: provider, fallbackChain, messages, taskKey: 'chat', signal }) });
   }
 
@@ -979,8 +1084,12 @@ export class AgentService {
     provider,
     globalConfig,
     appendUserMessage = true,
+    invalidateAfter,
+    onCommitStart,
+    signal = null,
     onCommitted = null
   }) {
+    signal?.throwIfAborted();
     if (appendUserMessage) session.messages.push(userMessage);
     session.messages.push(assistantMessage);
     if (assistantMessage.contextExcluded !== true) {
@@ -1005,14 +1114,16 @@ export class AgentService {
     }
 
     const persistCommittedTurn = async () => {
+      signal?.throwIfAborted();
       if (assistantMessage.contextExcluded !== true) {
         session.turnViewSnapshot = buildTurnViewSnapshot({ session, assistantMessage });
       }
       session.updatedAt = new Date().toISOString();
-      if (assistantMessage.contextExcluded !== true) {
-        this.recordSessionCheckpoint(session, assistantMessage, 'turn-commit');
-      }
-      await this.sessionService.saveSession(session);
+      onCommitStart?.();
+      await this.sessionService.saveSession(session, {
+        invalidateAfter,
+        checkpoints: assistantMessage.contextExcluded ? [] : [{ message: assistantMessage, triggerKind: 'turn-commit' }]
+      });
     };
 
     if (typeof onCommitted === 'function') {
@@ -1140,6 +1251,13 @@ export class AgentService {
     });
     const rewrittenFragment = cleanRewriteText(result.content);
     const nextContent = rawContent.replace(selection, rewrittenFragment);
+    // A partial rewrite inherits the old swipe's metadata, but never later turns.
+    const previous = this.stateTimeMachine?.findCheckpoint({
+      sessionId, branchId: session.timeline?.activeBranchId || 'root',
+      messageId, swipeIndex: message.activeSwipeIndex || 0
+    });
+    const prefix = { ...session, messages: session.messages.slice(0, index + 1) };
+    if (previous && matchesCheckpoint(prefix.messages, previous)) this.applyHistoryCheckpoint(prefix, previous);
     message.swipes = normalizeSwipes(message.swipes, message.content);
     if (!message.swipes.includes(nextContent)) message.swipes.push(nextContent);
     message.content = nextContent;
@@ -1150,12 +1268,18 @@ export class AgentService {
 
     const usage = buildUsageSnapshot({ provider, messages, content: result.content, providerResult: result });
     appendUsageLedgerEntry(session, { taskKey: 'rewrite', messageId: message.id, usage, routing: result.routing });
-    session.memory = this.memoryService.rebuildRange({ session, messages: session.messages });
-    session.turnViewSnapshot = buildTurnViewSnapshot({ session, assistantMessage: message });
+    prefix.memory = this.memoryService.rebuildRange({ session: prefix, messages: prefix.messages });
+    session.memory = index === session.messages.length - 1
+      ? prefix.memory : this.memoryService.rebuildRange({ session, messages: session.messages });
+    const tail = session.messages.at(-1);
+    session.turnViewSnapshot = buildTurnViewSnapshot({ session, assistantMessage: tail });
     session.updatedAt = new Date().toISOString();
     this.invalidateVectorIndex(session);
-    this.recordSessionCheckpoint(session, message, 'partial-rewrite');
-    await this.sessionService.saveSession(session);
+    const checkpoints = [{ session: prefix, message, triggerKind: 'partial-rewrite' }];
+    if (tail !== message && tail?.role === 'assistant' && !tail.contextExcluded && !tail.aborted) {
+      checkpoints.push({ message: tail, triggerKind: 'history-replay' });
+    }
+    await this.sessionService.saveSession(session, { checkpoints, invalidateAfter: index + 1 });
     return { session, reply: message, text: rewrittenFragment, usage };
   }
 
@@ -1168,7 +1292,7 @@ export class AgentService {
     session.memory = this.memoryService.rebuildRange({ session, messages: session.messages });
     session.updatedAt = new Date().toISOString();
     this.invalidateVectorIndex(session);
-    await this.sessionService.saveSession(session);
+    await this.sessionService.saveSession(session, { invalidateAfter: index });
     return { session };
   }
 
@@ -1198,21 +1322,13 @@ export class AgentService {
     const forkIndex = sourceMessages.findIndex((item) => String(item?.id || '') === String(messageId || ''));
     const upToMessages = forkIndex >= 0 ? sourceMessages.slice(0, forkIndex + 1) : sourceMessages;
     const { branchId } = forkTimeline(session, { messageId, label, switchTo });
-    try {
-      this.stateTimeMachine?.cloneCheckpointsToBranch({
-        sessionId: session.id,
-        fromBranchId: sourceBranchId,
-        toBranchId: branchId,
-        upToMessages
-      });
-    } catch {}
+    const fork = { fromBranchId: sourceBranchId, toBranchId: branchId, upToMessages };
     if (switchTo) {
-      // 换轨即恢复：优先从 SQLite 检查点还原 MVU/伏笔/世界状态，缺失时退回重建
-      this.restoreSessionStateToHistory(session, session.messages);
-      this.invalidateVectorIndex(session);
+      this.restoreSessionStateToHistory(session, session.messages, sourceBranchId);
+      this.refreshHistoryView(session);
     }
     session.updatedAt = new Date().toISOString();
-    await this.sessionService.saveSession(session);
+    await this.sessionService.saveSession(session, { fork });
     const branch = listTimelineBranches(session).find((b) => b.id === branchId);
     return { session, branchId, branch };
   }
@@ -1222,7 +1338,7 @@ export class AgentService {
     const { switched } = switchTimelineBranch(session, branchId);
     if (switched) {
       this.restoreSessionStateToHistory(session, session.messages);
-      this.invalidateVectorIndex(session);
+      this.refreshHistoryView(session);
     }
     session.updatedAt = new Date().toISOString();
     await this.sessionService.saveSession(session);
@@ -1233,9 +1349,22 @@ export class AgentService {
     const session = await this.sessionService.getSession(sessionId);
     const activeBranchId = session.timeline?.activeBranchId || 'root';
     const resolvedBranchId = branchId ? String(branchId) : activeBranchId;
+    if (resolvedBranchId !== activeBranchId && !session.timeline?.branches?.some(b => b.id === resolvedBranchId)) {
+      throw new Error('BRANCH_NOT_FOUND');
+    }
+    this.sessionService.reconcileStateIndex?.(session);
     let checkpoints = this.stateTimeMachine
       ? this.stateTimeMachine.listCheckpoints(session.id, { branchId: resolvedBranchId })
       : [];
+    if (resolvedBranchId === activeBranchId) {
+      // 兼容旧版在 JSON 写失败前已生成的孤立记录，不在列表里暴露未提交正文。
+      checkpoints = checkpoints.filter(point => {
+        if (point.messageId === BASELINE_MESSAGE_ID) return point.floorNumber === 0;
+        const message = session.messages[point.floorNumber - 1];
+        return message && !message.aborted && message.id === point.messageId
+          && (point.swipeIndex === (message.activeSwipeIndex || 0) || typeof message.swipes?.[point.swipeIndex] === 'string');
+      });
+    }
     // 存量 1.x 老会话首次打开时光机时，自动为当前分支末尾幕补记一条实时锚点快照（不改动原 JSON 存档）
     if (
       this.stateTimeMachine
@@ -1244,7 +1373,8 @@ export class AgentService {
       && Array.isArray(session.messages)
       && session.messages.length > 0
     ) {
-      const anchorMsg = [...session.messages].reverse().find((m) => m?.role === 'assistant') || session.messages.at(-1);
+      const tail = session.messages.at(-1);
+      const anchorMsg = tail?.role === 'assistant' && !tail.aborted && !tail.contextExcluded && !tail.excluded ? tail : null;
       if (anchorMsg?.id) {
         try {
           this.stateTimeMachine.recordCheckpoint({
@@ -1253,8 +1383,11 @@ export class AgentService {
             branchId: resolvedBranchId,
             triggerKind: 'turn-commit'
           });
-          checkpoints = this.stateTimeMachine.listCheckpoints(session.id, { branchId: resolvedBranchId });
-        } catch {}
+          checkpoints = this.stateTimeMachine.listCheckpoints(session.id, { branchId: resolvedBranchId })
+            .filter(point => point.messageId === anchorMsg.id && point.swipeIndex === (anchorMsg.activeSwipeIndex || 0));
+        } catch (error) {
+          console.warn('[checkpoint] legacy anchor failed', error?.code || error?.name);
+        }
       }
     }
     return {
@@ -1265,111 +1398,68 @@ export class AgentService {
     };
   }
 
-  async diffStateCheckpoint({ sessionId = 'main', checkpointId } = {}) {
-    if (!this.stateTimeMachine) throw new Error('CHECKPOINT_NOT_FOUND');
-    const session = await this.sessionService.getSession(sessionId);
-    const checkpoint = this.stateTimeMachine.getCheckpoint(session.id, checkpointId);
+  requireBranchCheckpoint(session, checkpointId) {
+    const checkpoint = this.stateTimeMachine?.getCheckpoint(session.id, checkpointId);
     if (!checkpoint) throw new Error('CHECKPOINT_NOT_FOUND');
+    if (checkpoint.branchId !== (session.timeline?.activeBranchId || 'root')
+        || !matchesCheckpoint(session.messages, checkpoint)) {
+      throw new Error('CHECKPOINT_MESSAGE_NOT_IN_BRANCH');
+    }
+    return checkpoint;
+  }
+
+  async diffStateCheckpoint({ sessionId = 'main', checkpointId } = {}) {
+    const session = await this.sessionService.getSession(sessionId);
+    const checkpoint = this.requireBranchCheckpoint(session, checkpointId);
     const diff = this.stateTimeMachine.diffSessionAgainstCheckpoint(session, checkpoint);
     const { state: _omit, ...publicCheckpoint } = checkpoint;
     return { checkpoint: publicCheckpoint, diff };
   }
 
-  async restoreStateCheckpoint({ sessionId = 'main', checkpointId, mode = 'rewind', branchLabel = '' } = {}) {
-    if (!this.stateTimeMachine) throw new Error('CHECKPOINT_NOT_FOUND');
+  async restoreStateCheckpoint({
+    sessionId = 'main', checkpointId, mode = 'rewind', branchLabel = '', expectedBranchId, expectedRevision
+  } = {}) {
+    if (!['fork', 'rewind'].includes(mode)) throw new Error('INVALID_CHECKPOINT_MODE');
     const session = await this.sessionService.getSession(sessionId);
-    const checkpoint = this.stateTimeMachine.getCheckpoint(session.id, checkpointId);
-    if (!checkpoint) throw new Error('CHECKPOINT_NOT_FOUND');
-    const requestedMode = mode === 'fork' ? 'fork' : 'rewind';
-    const isBaseline = checkpoint.messageId === '__baseline__';
-
-    if (requestedMode === 'fork') {
-      if (isBaseline) {
-        const firstMsg = session.messages[0];
-        if (!firstMsg?.id) throw new Error('CHECKPOINT_MESSAGE_NOT_IN_BRANCH');
-        const forkRes = await this.forkTimelineAtMessage({
-          sessionId: session.id,
-          messageId: firstMsg.id,
-          label: branchLabel || '时光分叉 · 初始基线',
-          switchTo: true
-        });
-        const forkedSession = forkRes.session;
-        forkedSession.messages = [];
-        this.stateTimeMachine.applyCheckpointToSession(forkedSession, checkpoint);
-        forkedSession.turnViewSnapshot = null;
-        forkedSession.updatedAt = new Date().toISOString();
-        this.invalidateVectorIndex(forkedSession);
-        await this.sessionService.saveSession(forkedSession);
-        const { state: _omit, ...publicCheckpoint } = checkpoint;
-        return { mode: 'fork', branchId: forkRes.branchId, checkpoint: publicCheckpoint, session: forkedSession };
-      }
-      const targetIdx = session.messages.findIndex((item) => String(item?.id || '') === String(checkpoint.messageId));
-      if (targetIdx < 0) throw new Error('CHECKPOINT_MESSAGE_NOT_IN_BRANCH');
-      const sourceBranchId = session.timeline?.activeBranchId || 'root';
-      const upToMessages = session.messages.slice(0, targetIdx + 1);
+    const sourceBranchId = session.timeline?.activeBranchId || 'root';
+    if ((expectedBranchId !== undefined && expectedBranchId !== sourceBranchId)
+        || (expectedRevision !== undefined && expectedRevision !== (session.storageRevision || ''))) {
+      throw new Error('CHECKPOINT_STALE_PREVIEW');
+    }
+    const checkpoint = this.requireBranchCheckpoint(session, checkpointId);
+    const baseline = checkpoint.messageId === BASELINE_MESSAGE_ID;
+    const upToMessages = session.messages.slice(0, checkpoint.floorNumber);
+    let fork;
+    if (mode === 'fork') {
       const { branchId } = forkTimeline(session, {
         messageId: checkpoint.messageId,
-        label: String(branchLabel || '').trim() || `时光分叉 · 第 ${checkpoint.floorNumber || targetIdx + 1} 幕`,
+        fromBaseline: baseline,
+        label: String(branchLabel || '').trim() || (baseline ? '时光分叉 · 初始基线' : '时光分叉 · 第 ' + checkpoint.floorNumber + ' 幕'),
         switchTo: true
       });
-      this.stateTimeMachine.cloneCheckpointsToBranch({
-        sessionId: session.id,
-        fromBranchId: sourceBranchId,
-        toBranchId: branchId,
-        upToMessages
-      });
-      const targetMessage = session.messages[targetIdx];
-      if (targetMessage) {
-        const swipes = normalizeSwipes(targetMessage.swipes, targetMessage.content);
-        if (checkpoint.swipeIndex >= 0 && checkpoint.swipeIndex < swipes.length) {
-          targetMessage.swipes = swipes;
-          targetMessage.swipeMetadata = normalizeSwipeMetadata(targetMessage, swipes);
-          targetMessage.activeSwipeIndex = checkpoint.swipeIndex;
-          targetMessage.content = swipes[checkpoint.swipeIndex];
-          applySwipeMetadata(targetMessage, targetMessage.swipeMetadata[checkpoint.swipeIndex]);
-        }
-      }
-      this.stateTimeMachine.applyCheckpointToSession(session, checkpoint);
-      if (session.messages.at(-1)?.role === 'assistant') {
-        session.turnViewSnapshot = buildTurnViewSnapshot({ session, assistantMessage: session.messages.at(-1) });
-      }
-      session.updatedAt = new Date().toISOString();
-      this.invalidateVectorIndex(session);
-      await this.sessionService.saveSession(session);
-      const { state: _omit, ...publicCheckpoint } = checkpoint;
-      return { mode: 'fork', branchId, checkpoint: publicCheckpoint, session };
-    }
-
-    // rewind 模式：原地回溯正文与全部叙事状态至此检查点
-    if (isBaseline) {
-      session.messages = [];
-      this.stateTimeMachine.applyCheckpointToSession(session, checkpoint);
-      session.turnViewSnapshot = null;
+      fork = { fromBranchId: sourceBranchId, toBranchId: branchId, upToMessages };
     } else {
-      const targetIdx = session.messages.findIndex((item) => String(item?.id || '') === String(checkpoint.messageId));
-      if (targetIdx < 0) throw new Error('CHECKPOINT_MESSAGE_NOT_IN_BRANCH');
-      session.messages = session.messages.slice(0, targetIdx + 1);
-      const targetMessage = session.messages[targetIdx];
-      if (targetMessage) {
-        const swipes = normalizeSwipes(targetMessage.swipes, targetMessage.content);
-        if (checkpoint.swipeIndex >= 0 && checkpoint.swipeIndex < swipes.length) {
-          targetMessage.swipes = swipes;
-          targetMessage.swipeMetadata = normalizeSwipeMetadata(targetMessage, swipes);
-          targetMessage.activeSwipeIndex = checkpoint.swipeIndex;
-          targetMessage.content = swipes[checkpoint.swipeIndex];
-          applySwipeMetadata(targetMessage, targetMessage.swipeMetadata[checkpoint.swipeIndex]);
-        }
-      }
-      this.stateTimeMachine.applyCheckpointToSession(session, checkpoint);
-      if (targetMessage?.role === 'assistant') {
-        session.turnViewSnapshot = buildTurnViewSnapshot({ session, assistantMessage: targetMessage });
+      session.messages = upToMessages;
+    }
+    if (!baseline) {
+      const target = session.messages.at(-1);
+      const swipes = normalizeSwipes(target.swipes, target.content);
+      const index = checkpoint.swipeIndex;
+      if (index >= swipes.length) throw new Error('CHECKPOINT_MESSAGE_NOT_IN_BRANCH');
+      if (index !== (target.activeSwipeIndex || 0)) {
+        target.swipes = swipes;
+        target.swipeMetadata = normalizeSwipeMetadata(target, swipes);
+        target.activeSwipeIndex = index;
+        target.content = swipes[index];
+        applySwipeMetadata(target, target.swipeMetadata[index]);
       }
     }
+    this.applyHistoryCheckpoint(session, checkpoint);
+    this.refreshHistoryView(session);
     session.updatedAt = new Date().toISOString();
-    this.invalidateVectorIndex(session);
-    await this.sessionService.saveSession(session);
+    await this.sessionService.saveSession(session, { fork, invalidateAfter: checkpoint.floorNumber });
     const { state: _omit, ...publicCheckpoint } = checkpoint;
-    return { mode: 'rewind', checkpoint: publicCheckpoint, session };
+    return { mode, ...(fork ? { branchId: fork.toBranchId } : {}), checkpoint: publicCheckpoint, session };
   }
 
   async renameTimelineBranchLabel({ sessionId = 'main', branchId, label }) {
@@ -1384,7 +1474,7 @@ export class AgentService {
     const session = await this.sessionService.getSession(sessionId);
     deleteTimelineBranch(session, branchId);
     session.updatedAt = new Date().toISOString();
-    await this.sessionService.saveSession(session);
+    await this.sessionService.saveSession(session, { removedBranch: branchId });
     return { session };
   }
 
@@ -1399,7 +1489,7 @@ export class AgentService {
     return compareTimelineBranches(session, leftBranchId, rightBranchId);
   }
 
-  async continueMessage({ sessionId = 'main', onToken, onReasoning = null, onPhase, onTrace = null, onTurnReady, signal = null }) {
+  async continueMessage({ sessionId = 'main', onToken, onReasoning = null, onPhase, onTrace = null, onTurnReady, onCommitStart, signal = null }) {
     const { globalConfig, session, activeConfig, provider, fallbackChain } = await this.prepareChatContext({ sessionId, taskKey: 'chat' });
 
     const messages = Array.isArray(session.messages) ? session.messages : [];
@@ -1614,7 +1704,11 @@ export class AgentService {
     const persistContinuation = async () => {
       session.turnViewSnapshot = buildTurnViewSnapshot({ session, assistantMessage: lastMessage });
       session.updatedAt = new Date().toISOString();
-      await this.sessionService.saveSession(session);
+      signal?.throwIfAborted();
+      onCommitStart?.();
+      await this.sessionService.saveSession(session, {
+        checkpoints: [{ message: lastMessage, triggerKind: 'continue' }]
+      });
     };
 
     if (typeof onTurnReady === 'function') {
@@ -1691,14 +1785,14 @@ export class AgentService {
         usage,
         routing: result.routing
       });
-      parseFactExtractionResult(result.content, { strict:true });
+      const facts = prepareExtractedFacts(result.content);
       const latestAssistant = [...(Array.isArray(session.messages) ? session.messages : [])]
         .reverse()
         .find((message) => message?.role === 'assistant' && message?.excluded !== true && message?.contextExcluded !== true);
       const allowWorldStatePatch = latestAssistant?.adjudication?.unresolvedItemRejection !== true
         && (turnFrameAllowsFactAdmission(latestAssistant?.turnFrame)
           || ['accepted', 'partial'].includes(String(latestAssistant?.adjudication?.status || '')));
-      session.memory = applyFactExtractionResult(session.memory, result.content, {
+      session.memory = applyFactExtractionResult(session.memory, facts.content, {
         narrativeContext,
         allowWorldStatePatch,
         evidenceContext: buildFactEvidenceContext(session.config, recent),
@@ -1711,10 +1805,12 @@ export class AgentService {
           turnId: latestAssistant?.id
         }
       });
+      session.memory.lastFactExtractionRepaired = facts.repaired;
       if (allowWorldStatePatch) {
-        await this.appendDynamicWorldBookEntries({ session, content: result.content, narrativeContext });
+        await this.appendDynamicWorldBookEntries({ session, content: facts.content, narrativeContext });
       }
     } catch (error) {
+      session.memory.lastFactExtractionRepaired = false;
       session.memory.lastFactExtractionError = error.message;
     }
   }
@@ -1839,74 +1935,245 @@ export class AgentService {
     });
   }
 
-  recordSessionCheckpoint(session, message = null, triggerKind = 'turn-commit') {
-    if (!this.stateTimeMachine || !session?.id) return null;
-    try {
-      return this.stateTimeMachine.recordCheckpoint({
-        session,
-        message,
-        triggerKind
-      });
-    } catch {
-      return null;
+  refreshHistoryView(session) {
+    const tail = session.messages.at(-1);
+    session.turnViewSnapshot = tail?.role === 'assistant'
+      ? buildTurnViewSnapshot({ session, assistantMessage: tail }) : null;
+    this.invalidateVectorIndex(session);
+  }
+
+  applyHistoryCheckpoint(session, checkpoint) {
+    this.stateTimeMachine.applyCheckpointToSession(session, checkpoint);
+    if (!Array.isArray(checkpoint.state?.memory?.eventLedger)) {
+      // v1 snapshots have no event ledger. Rebuild only the missing projection.
+      session.memory.eventLedger = this.memoryService.rebuildRange({
+        session, messages: session.messages.slice(0, checkpoint.floorNumber)
+      }).eventLedger;
     }
   }
 
-  restoreSessionStateToHistory(session, survivingMessages = [], { rebuildFrom = null } = {}) {
-    const messages = Array.isArray(session.messages) ? session.messages : [];
-    const lookupMessages = Array.isArray(survivingMessages) ? survivingMessages : messages;
-    if (this.stateTimeMachine && session?.id) {
-      try {
-        const hit = this.stateTimeMachine.findNearestAncestorCheckpoint({
-          sessionId: session.id,
-          branchId: session.timeline?.activeBranchId || 'root',
-          survivingMessages: lookupMessages
-        });
-        if (hit?.checkpoint) {
-          this.stateTimeMachine.applyCheckpointToSession(session, hit.checkpoint);
-          const expectedEnd = lookupMessages.length - 1;
-          const tailStart = Number.isInteger(rebuildFrom)
-            ? rebuildFrom
-            : (hit.matchedIndex < expectedEnd ? hit.matchedIndex + 1 : messages.length);
-          const hasAssistantAfterCheckpoint = messages.slice(Math.max(0, tailStart)).some((m) => m?.role === 'assistant');
-          if (hasAssistantAfterCheckpoint && typeof this.memoryService?.rebuildRange === 'function') {
-            session.memory = this.memoryService.rebuildRange({
-              session,
-              messages: messages.slice(Math.max(0, tailStart))
-            });
-          }
-          return { restored: true, checkpoint: hit.checkpoint };
-        }
-      } catch {
-        // 检查点查询失败时优雅降级到全量重建
-      }
+  restoreSessionStateToHistory(session, survivingMessages, branchId = session.timeline?.activeBranchId || 'root') {
+    const messages = session.messages;
+    const hit = this.stateTimeMachine?.findNearestAncestorCheckpoint({
+      sessionId: session.id, branchId, survivingMessages
+    });
+    if (hit?.checkpoint) {
+      this.applyHistoryCheckpoint(session, hit.checkpoint);
+      if (!messages.slice(hit.matchedIndex + 1).some(m => m.role === 'assistant')) return;
     }
+    // rebuildRange expects the whole history, including each assistant's user
+    // message. Passing a suffix would discard earlier MVU updates and episodes.
     session.memory = this.memoryService.rebuildRange({ session, messages });
-    return { restored: false, checkpoint: null };
+    if (hit?.checkpoint) replayPromiseUpdates(session, messages.slice(hit.matchedIndex + 1));
   }
 
-  applyExactOrAncestorSwipeCheckpoint(session, message, messageIndex, swipeIndex) {
-    if (!this.stateTimeMachine || !session?.id || !message?.id) return false;
-    try {
-      const branchId = session.timeline?.activeBranchId || 'root';
-      const exact = this.stateTimeMachine.findCheckpoint({
-        sessionId: session.id,
-        branchId,
-        messageId: message.id,
-        swipeIndex
-      });
-      if (exact && messageIndex === session.messages.length - 1) {
-        this.stateTimeMachine.applyCheckpointToSession(session, exact);
-        return true;
+  async preparePipelinePreflight({
+    session,
+    globalConfig,
+    activeConfig,
+    userMessage,
+    resolvedSpeaker = '',
+    pacingBeat = '',
+    continuation = false,
+    signal = null
+  }) {
+    const mode = resolveNarrativePipelineMode(session.settings);
+    // 1.5 仅开启副导演的用户沿用原有 suggest 路由，不自动启用改稿和结算。
+    const legacy = !session.settings?.narrativePipelineMode && session.settings?.coDirectorPreflight === true;
+    const task = legacy ? 'suggest' : 'preflight';
+    let fastProvider = null;
+    let fastFallback = [];
+    if (mode === 'dual' && !continuation) {
+      try {
+        fastProvider = getProviderForTask(globalConfig, session, task);
+        fastFallback = getProviderChain(globalConfig, session, fastProvider, task).slice(1);
+      } catch {
+        fastProvider = null;
       }
-      if (exact && messageIndex < session.messages.length - 1) {
-        this.stateTimeMachine.applyCheckpointToSession(session, exact);
-        return true;
-      }
-    } catch {
-      return false;
     }
-    return false;
+    const result = await runStageManagerPreflight({
+      mode,
+      continuation,
+      isJourney: isJourneySetupContent(userMessage?.content || ''),
+      session,
+      activeConfig,
+      userMessage,
+      resolvedSpeaker,
+      pacingBeat,
+      fastProvider,
+      fallbackChain: fastFallback,
+      signal,
+      completeFn: ({ provider: p, fallbackChain: fc, messages: msgs }) => (
+        this.completeWithFallback({ primaryProvider: p, fallbackChain: fc, messages: msgs, taskKey: task, signal })
+      )
+    });
+    if (result.providerResult && result.messages && fastProvider) {
+      const usage = buildUsageSnapshot({
+        provider: fastProvider,
+        messages: result.messages,
+        content: result.providerResult.content || '',
+        providerResult: result.providerResult
+      });
+      appendUsageLedgerEntry(session, { taskKey: task, usage, routing: result.providerResult.routing });
+    }
+    const mvuEnabled = Boolean(session?.memory?.lightFrontendState?.enabled);
+    const hasPromises = Array.isArray(session?.authoring?.promises) && session.authoring.promises.some((p) => p && (p.status === 'open' || p.status === 'advanced'));
+    if (legacy) return { ...result, mode: 'preflight', pureProseWriter: false };
+    const pureProseWriter = mode === 'dual' && !continuation && (mvuEnabled || hasPromises);
+    return { ...result, pureProseWriter };
+  }
+
+  async maybeSelfHealAssistantResult({
+    preflight,
+    assistantResult,
+    session,
+    activeConfig,
+    userMessage,
+    assembled,
+    provider,
+    fallbackChain = [],
+    signal = null,
+    onPhase = null
+  }) {
+    const mode = preflight?.mode || 'standard';
+    if ((mode !== 'self-heal' && mode !== 'dual') || assembled?.journey) {
+      return { assistantResult, selfHealSummary: null };
+    }
+    const playerName = activeConfig?.persona?.name || session?.memory?.worldState?.protagonist?.name || '';
+    const roleplayMode = String(activeConfig?.settings?.roleplayMode || session?.settings?.roleplayMode || 'dm');
+    const checkAgency = roleplayMode !== 'director';
+    const audit = auditDraftContinuity({
+      rawContent: assistantResult?.content || '',
+      memory: session.memory,
+      userMessage,
+      playerName,
+      departedActors: preflight?.departedActors || [],
+      checkAgency
+    });
+    if (audit.passed) return { assistantResult, selfHealSummary: null };
+
+    await emitStreamPhase(onPhase, 'self-healing');
+    const healed = await healContinuityDraft({
+      rawContent: assistantResult?.content || '',
+      audit,
+      userMessage,
+      characterName: activeConfig?.characterCard?.name || '',
+      memory: session.memory,
+      playerName,
+      departedActors: preflight?.departedActors || [],
+      checkAgency,
+      provider,
+      fallbackChain,
+      completeFn: (opts) => this.completeWithFallback(opts),
+      signal
+    });
+    if (healed.providerResult && healed.messages) {
+      const usage = buildUsageSnapshot({
+        provider,
+        messages: healed.messages,
+        content: healed.providerResult.content || '',
+        providerResult: healed.providerResult
+      });
+      appendUsageLedgerEntry(session, { taskKey: 'chat', usage, routing: healed.providerResult.routing });
+    }
+    signal?.throwIfAborted();
+    let content = healed.healed ? healed.content : '';
+    let final = content && inspectAgreementReply(content, session.memory, userMessage, { roleplayMode, playerName });
+    if (!content || final.issues.length) {
+      content = verifiedLocationReply(session.memory, userMessage);
+      final = content && inspectAgreementReply(content, session.memory, userMessage, { roleplayMode, playerName });
+      const safe = content && !final.issues.length && auditDraftContinuity({
+        rawContent: content, memory: session.memory, userMessage, playerName,
+        departedActors: preflight?.departedActors || [], checkAgency
+      }).passed;
+      if (!safe) {
+        const error = new Error('CONTINUITY_REPAIR_FAILED');
+        error.code = error.message;
+        error.issues = final?.issues?.length ? final.issues : audit.violations;
+        throw error;
+      }
+      healed.groundedFallback = true;
+      healed.healed = true;
+      healed.resolvedViolations = audit.violations;
+      healed.remainingViolations = [];
+    }
+    return {
+      assistantResult: {
+        ...assistantResult,
+        content,
+        agreementIntegrity: {
+          ...assistantResult.agreementIntegrity,
+          checked: Boolean(final.active || assistantResult.agreementIntegrity?.checked),
+          finalRechecked: true
+        }
+      },
+      selfHealSummary: healed
+    };
+  }
+
+  async maybeSettlePipelineTurn({
+    preflight,
+    selfHealSummary = null,
+    session,
+    globalConfig,
+    userMessage,
+    assistantMessage,
+    signal = null,
+    onPhase = null
+  }) {
+    if (!assistantMessage) return null;
+    const mode = preflight?.mode || 'standard';
+    let settlement = null;
+    if (mode === 'dual' && assistantMessage.contextExcluded !== true) {
+      let fastProvider = null;
+      let fastFallback = [];
+      try {
+        fastProvider = getProviderForTask(globalConfig, session, 'settlement');
+        fastFallback = getProviderChain(globalConfig, session, fastProvider, 'settlement').slice(1);
+      } catch {
+        fastProvider = null;
+      }
+      if (fastProvider) {
+        await emitStreamPhase(onPhase, 'settling');
+        settlement = await settleTurnStateWithFastBrain({
+          session,
+          assistantMessage,
+          userMessage,
+          fastProvider,
+          fallbackChain: fastFallback,
+          completeFn: (opts) => this.completeWithFallback(opts),
+          signal
+        });
+        if (settlement?.providerResult && settlement?.messages) {
+          const usage = buildUsageSnapshot({
+            provider: fastProvider,
+            messages: settlement.messages,
+            content: settlement.providerResult.content || '',
+            providerResult: settlement.providerResult
+          });
+          appendUsageLedgerEntry(session, {
+            taskKey: 'settlement',
+            messageId: assistantMessage.id,
+            usage,
+            routing: settlement.providerResult.routing
+          });
+        }
+      }
+    }
+
+    assistantMessage.pipelineReport = buildPipelineReport({
+      preflight,
+      pureProseWriter: preflight?.pureProseWriter === true,
+      selfHeal: selfHealSummary,
+      settlement
+    });
+    if (Array.isArray(assistantMessage.swipeMetadata)) {
+      const activeIdx = Math.max(0, Math.min(Number(assistantMessage.activeSwipeIndex || 0), assistantMessage.swipeMetadata.length - 1));
+      if (assistantMessage.swipeMetadata[activeIdx]) {
+        assistantMessage.swipeMetadata[activeIdx] = metadataFromMessage(assistantMessage);
+      }
+    }
+    return assistantMessage.pipelineReport;
   }
 
   invalidateVectorIndex(session) {
@@ -1944,6 +2211,7 @@ const SESSION_LOCKED_METHODS = [
   'switchTimeline',
   'renameTimelineBranchLabel',
   'removeTimelineBranch',
+  'listStateCheckpoints',
   'restoreStateCheckpoint'
 ];
 for (const methodName of SESSION_LOCKED_METHODS) {

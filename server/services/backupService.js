@@ -1,5 +1,7 @@
 import crypto from 'node:crypto';
-import { mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { DatabaseSync } from 'node:sqlite';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { migrateData } from '../data/migrations.js';
 import { APP_NAME, APP_VERSION, DATA_SCHEMA_VERSION } from '../releaseInfo.js';
@@ -220,13 +222,55 @@ export class BackupService {
   }
 }
 
+const SQLITE_FILES = new Set(['state-timemachine.sqlite', 'knowledge-graph.sqlite', 'rag-memory.sqlite']);
+
+// VACUUM INTO reads a consistent snapshot, including committed WAL pages, even
+// for CLI backups made while the application has an open writer connection.
+async function snapshotDatabase(filePath, revisions) {
+  const dir = await mkdtemp(path.join(tmpdir(), 'lingshu-backup-'));
+  const dest = path.join(dir, 'snapshot.sqlite');
+  try {
+    const source = new DatabaseSync(filePath, { readOnly: true });
+    try {
+      source.exec('PRAGMA busy_timeout = 5000');
+      source.prepare('VACUUM INTO ?').run(dest);
+    } finally {
+      source.close();
+    }
+    const snapshot = new DatabaseSync(dest, { readOnly: true });
+    try {
+      if (snapshot.prepare('PRAGMA quick_check').get().quick_check !== 'ok') throw new Error('invalid snapshot');
+      if (revisions) {
+        for (const row of snapshot.prepare('SELECT session_id, storage_revision FROM session_snapshots').all()) {
+          revisions.set(row.session_id, row.storage_revision);
+        }
+      }
+    } finally {
+      snapshot.close();
+    }
+    return await readFile(dest);
+  } catch {
+    throw new BackupError('BACKUP_SQLITE_SNAPSHOT_FAILED', 500);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
 async function collectBackupFiles(dataDir, includePaths) {
+  const revisions = new Map();
+  const sessions = new Map();
   const files = [];
   const missingPaths = [];
   const collectFile = async (filePath) => {
     if (/\.(?:tmp|pending)$|\.sqlite-(?:shm|wal)$/.test(filePath)) return;
-    const content = await readFile(filePath);
     const relativePath = toPortablePath(path.relative(dataDir, filePath));
+    const content = SQLITE_FILES.has(relativePath)
+      ? await snapshotDatabase(filePath, relativePath === 'state-timemachine.sqlite' ? revisions : null)
+      : await readFile(filePath);
+    if (/^sessions\/[^/]+\.json$/.test(relativePath)) {
+      const session = JSON.parse(content);
+      if (session?.id) sessions.set(session.id, session.storageRevision || '');
+    }
     files.push({
       path: relativePath,
       bytes: content.byteLength,
@@ -252,6 +296,11 @@ async function collectBackupFiles(dataDir, includePaths) {
     }
   } else {
     await walk(dataDir, collectFile);
+  }
+  for (const [id, revision] of revisions) {
+    if ((!Array.isArray(includePaths) || sessions.has(id)) && sessions.get(id) !== revision) {
+      throw new BackupError('BACKUP_SESSION_REVISION_CHANGED', 409);
+    }
   }
   files.sort((left, right) => left.path.localeCompare(right.path));
   missingPaths.sort((left, right) => left.localeCompare(right));

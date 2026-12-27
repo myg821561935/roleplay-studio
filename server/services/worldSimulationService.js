@@ -151,6 +151,7 @@ export class WorldSimulationService {
     const swipeMetadata = Array.isArray(assistantMessage.swipeMetadata) ? assistantMessage.swipeMetadata : [];
     while (swipeMetadata.length <= swipeIndex) swipeMetadata.push({});
     swipeMetadata[swipeIndex] = {
+      ...swipeMetadata[swipeIndex],
       actionEnvelope: assistantMessage.actionEnvelope ? structuredClone(assistantMessage.actionEnvelope) : null,
       actionError: assistantMessage.actionError ? structuredClone(assistantMessage.actionError) : null,
       mvuPatches: Array.isArray(assistantMessage.mvuPatches) ? structuredClone(assistantMessage.mvuPatches) : [],

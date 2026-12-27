@@ -18,6 +18,14 @@ export function renderStreamingAgentPulse(preview, trace = {}, documentObject = 
   strip.append(lead);
 
   const pills = [];
+  if (trace.pipelineMode === 'dual') {
+    pills.push(trace.pureProseWriter ? '🧠 双脑 · 纯文学主笔' : '🧠 快慢双脑');
+  } else if (trace.pipelineMode === 'self-heal') {
+    pills.push('🛡️ 穿帮自愈');
+  }
+  if (Number(trace.stageGuardrailCount) > 0) {
+    pills.push(`场记红线 ×${trace.stageGuardrailCount}`);
+  }
   if (trace.phaseLabel) {
     pills.push(`局势 · ${trace.phaseLabel}${Number.isFinite(Number(trace.tensionScore)) ? ` ${trace.tensionScore}%` : ''}`);
   }

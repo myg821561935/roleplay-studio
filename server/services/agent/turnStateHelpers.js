@@ -83,6 +83,9 @@ export function createMessage(role, content, extras = {}) {
   if (extras.agentTrace && typeof extras.agentTrace === 'object' && !Array.isArray(extras.agentTrace)) {
     message.agentTrace = structuredClone(extras.agentTrace);
   }
+  if (extras.pipelineReport && typeof extras.pipelineReport === 'object' && !Array.isArray(extras.pipelineReport)) {
+    message.pipelineReport = structuredClone(extras.pipelineReport);
+  }
   message.swipeMetadata = [metadataFromMessage(message)];
   return message;
 }
@@ -233,7 +236,10 @@ export function normalizeSwipeMetadataEntry(value) {
     reasoning: value.reasoning ? String(value.reasoning) : '',
     usage: value.usage && typeof value.usage === 'object' ? structuredClone(value.usage) : null,
     emotion: value.emotion ? String(value.emotion).slice(0, 40) : '',
-    directorGuidance: value.directorGuidance ? String(value.directorGuidance).slice(0, 400) : ''
+    directorGuidance: value.directorGuidance ? String(value.directorGuidance).slice(0, 400) : '',
+    pipelineReport: value.pipelineReport && typeof value.pipelineReport === 'object' && !Array.isArray(value.pipelineReport)
+      ? structuredClone(value.pipelineReport)
+      : null
   };
 }
 
@@ -259,7 +265,8 @@ export function metadataFromMessage(message) {
     reasoning: message?.reasoning,
     usage: message?.usage,
     emotion: message?.emotion,
-    directorGuidance: message?.directorGuidance
+    directorGuidance: message?.directorGuidance,
+    pipelineReport: message?.pipelineReport
   });
 }
 
@@ -284,7 +291,8 @@ export function emptySwipeMetadata() {
     reasoning: '',
     usage: null,
     emotion: '',
-    directorGuidance: ''
+    directorGuidance: '',
+    pipelineReport: null
   };
 }
 
@@ -321,6 +329,7 @@ export function applySwipeMetadata(message, metadata) {
   if (normalized.usage) message.usage = normalized.usage;
   if (normalized.emotion) message.emotion = normalized.emotion;
   if (normalized.directorGuidance) message.directorGuidance = normalized.directorGuidance;
+  if (normalized.pipelineReport) message.pipelineReport = normalized.pipelineReport;
 }
 
 export function clearMessageWorldUpdate(message) {
@@ -343,6 +352,7 @@ export function clearMessageWorldUpdate(message) {
   delete message.usage;
   delete message.emotion;
   delete message.directorGuidance;
+  delete message.pipelineReport;
 }
 
 export function buildContinuationRetrievalQuery(messages, fallback = '') {

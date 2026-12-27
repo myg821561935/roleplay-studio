@@ -149,7 +149,6 @@ export function createApp({ rootDir = process.cwd(), providerClient: providerCli
   const resolvedDnsLookup = dnsLookup || (fetchImpl ? null : undefined);
   const backupService = new BackupService({
     rootDir: appRoot,
-    onBeforeBackup: () => { stateTimeMachine.checkpointWal(); },
     onBeforeRestore: () => { graphRepository.close(); ragRepository.close(); stateTimeMachine.close(); },
     onAfterRestore: () => {
       configService._invalidateCache();
